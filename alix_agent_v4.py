@@ -238,10 +238,14 @@ class AlixAgentV4:
             steps.append(AgentStep(sid, "code_ast_tool", {"path": target_code, "action": "audit_ast"}, "Audit syntaxique & AST des scripts Python"))
             sid += 1
 
-        # I. Web contrôlé (URL explicite)
+        # I. Web contrôlé (URL explicite OU enrichissement scientifique ArXiv/Wikipedia/OpenAlex)
         m_url = re.search(r"(https?://[^\s\"']+)", goal, re.IGNORECASE)
         if m_url:
             steps.append(AgentStep(sid, "web_fetch_safe", {"url": m_url.group(1)}, "Lecture Web sécurisée (anti-SSRF, HTTPS seul)"))
+            sid += 1
+        m_web_enrich = re.search(r"(?:enrichis|cherche\s+sur\s+le\s+web|web\s*:)\s*(.+?)(?:$|[,.])", goal, re.IGNORECASE)
+        if m_web_enrich and not m_url:
+            steps.append(AgentStep(sid, "web_enrich_cathedrale", {"query": m_web_enrich.group(1).strip()}, "Enrichissement Web ArXiv/Wikipedia/OpenAlex + gravure shard_05"))
             sid += 1
 
         # J. Rapport Obsidian de synthèse
@@ -397,6 +401,10 @@ class AlixAgentV4:
             clean = re.sub(r"\s+", " ", clean).strip()
             return {"url": url, "status": 200, "chars": len(clean), "preview": clean[:300]}
 
+        if t == "web_enrich_cathedrale":
+            from cerveau_web_enrichisseur import enrichir_depuis_web
+            return enrichir_depuis_web(a["query"], graver_shard05=True)
+
         if t == "write_note_obsidian":
             p = Path(a["path"])
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -443,6 +451,8 @@ class AlixAgentV4:
             return f"patched={out.get('patched')} {out.get('error', '')}"
         if tool == "web_fetch_safe":
             return f"HTTP {out.get('status')} ({out.get('chars')} chars) | {out.get('preview', '')[:80]}"
+        if tool == "web_enrich_cathedrale":
+            return f"{out.get('status')} ({out.get('findings_count', 0)} source(s), +{out.get('edges_added', 0)} arêtes, cache={out.get('cache_hit')})"
         if tool == "write_note_obsidian":
             return f"écrit {out.get('written')} ({out.get('bytes')} o)"
         return json.dumps(out, ensure_ascii=False)[:140]

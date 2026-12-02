@@ -9,4 +9,5 @@ __pycache__/
 *.pyc
 *.pyo
 *.bak
-journal_agent_v4.jsonl
+*.jsonl
+etat_evolution_6paliers.json
