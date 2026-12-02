@@ -1,0 +1,13 @@
+{
+  "horodatage": "2026-12-01 16:53:53",
+  "elapsed_ms": 74.98,
+  "shards_audited": 7,
+  "tier1_intact": true,
+  "sanctuary_isolated": true,
+  "shard05_edges_before": 23,
+  "tombstones_purged": 0,
+  "emergent_bridges_woven": 0,
+  "emergent_bridges_sample": [],
+  "compacted": false,
+  "tms_deps_remapped": 0
+}

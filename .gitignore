@@ -1,0 +1,12 @@
+# Shards binaires mmap (recompilables via build_cerveau_alix_v4.py)
+*.bin
+*.ht
+*.str
+*.soff
+
+# Caches & temporaires
+__pycache__/
+*.pyc
+*.pyo
+*.bak
+journal_agent_v4.jsonl
