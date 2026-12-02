@@ -248,7 +248,12 @@ class AlixAgentV4:
             steps.append(AgentStep(sid, "web_enrich_cathedrale", {"query": m_web_enrich.group(1).strip()}, "Enrichissement Web ArXiv/Wikipedia/OpenAlex + gravure shard_05"))
             sid += 1
 
-        # J. Rapport Obsidian de synthèse
+        # J. Ambassade / Vitrine publique (génération prêt-à-publier, validation humaine requise)
+        if any(k in low for k in ("vitrine", "ambassade", "annonce", "pub", "readme public", "export seed")):
+            steps.append(AgentStep(sid, "brain_ambassade", {}, "Régénérer la vitrine publique (README, HTML, annonces, Seed SHA-256)"))
+            sid += 1
+
+        # K. Rapport Obsidian de synthèse
         if any(k in low for k in ("rapport", "obsidian", "synthese", "ecris une note", "consigne")):
             ts = time.strftime("%Y-%m-%d_%H%M%S")
             steps.append(
@@ -405,6 +410,10 @@ class AlixAgentV4:
             from cerveau_web_enrichisseur import enrichir_depuis_web
             return enrichir_depuis_web(a["query"], graver_shard05=True)
 
+        if t == "brain_ambassade":
+            from cerveau_ambassade_v4 import run_ambassade
+            return run_ambassade()
+
         if t == "write_note_obsidian":
             p = Path(a["path"])
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -453,6 +462,8 @@ class AlixAgentV4:
             return f"HTTP {out.get('status')} ({out.get('chars')} chars) | {out.get('preview', '')[:80]}"
         if tool == "web_enrich_cathedrale":
             return f"{out.get('status')} ({out.get('findings_count', 0)} source(s), +{out.get('edges_added', 0)} arêtes, cache={out.get('cache_hit')})"
+        if tool == "brain_ambassade":
+            return f"{out.get('status')} ({len(out.get('files', []))} fichiers prêts dans {out.get('vitrine_dir')})"
         if tool == "write_note_obsidian":
             return f"écrit {out.get('written')} ({out.get('bytes')} o)"
         return json.dumps(out, ensure_ascii=False)[:140]
