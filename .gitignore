@@ -12,3 +12,4 @@ __pycache__/
 *.jsonl
 *.zip
 etat_evolution_6paliers.json
+opportunites_contrats/

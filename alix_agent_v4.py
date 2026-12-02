@@ -248,9 +248,12 @@ class AlixAgentV4:
             steps.append(AgentStep(sid, "web_enrich_cathedrale", {"query": m_web_enrich.group(1).strip()}, "Enrichissement Web ArXiv/Wikipedia/OpenAlex + gravure shard_05"))
             sid += 1
 
-        # J. Ambassade / Vitrine publique (génération prêt-à-publier, validation humaine requise)
+        # J. Ambassade / Vitrine publique & Veille Contrats (validation humaine requise)
         if any(k in low for k in ("vitrine", "ambassade", "annonce", "pub", "readme public", "export seed")):
             steps.append(AgentStep(sid, "brain_ambassade", {}, "Régénérer la vitrine publique (README, HTML, annonces, Seed SHA-256)"))
+            sid += 1
+        if any(k in low for k in ("contrat", "contrats", "opportunite", "prospection", "client")):
+            steps.append(AgentStep(sid, "brain_veille_contrats", {}, "Veille publique d'opportunités + propositions 1-page avec Alix Seed"))
             sid += 1
 
         # K. Rapport Obsidian de synthèse
@@ -414,6 +417,10 @@ class AlixAgentV4:
             from cerveau_ambassade_v4 import run_ambassade
             return run_ambassade()
 
+        if t == "brain_veille_contrats":
+            from cerveau_veille_contrats_v4 import run_veille_contrats
+            return run_veille_contrats()
+
         if t == "write_note_obsidian":
             p = Path(a["path"])
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -464,6 +471,8 @@ class AlixAgentV4:
             return f"{out.get('status')} ({out.get('findings_count', 0)} source(s), +{out.get('edges_added', 0)} arêtes, cache={out.get('cache_hit')})"
         if tool == "brain_ambassade":
             return f"{out.get('status')} ({len(out.get('files', []))} fichiers prêts dans {out.get('vitrine_dir')})"
+        if tool == "brain_veille_contrats":
+            return f"{out.get('status')} ({out.get('pistes_trouvees', 0)} piste(s), {out.get('propositions_generees', 0)} proposition(s) Seed)"
         if tool == "write_note_obsidian":
             return f"écrit {out.get('written')} ({out.get('bytes')} o)"
         return json.dumps(out, ensure_ascii=False)[:140]
