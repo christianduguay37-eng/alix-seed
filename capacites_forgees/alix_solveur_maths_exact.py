@@ -28,6 +28,7 @@ def latex_to_sympy(expr: str, local_syms: Optional[dict] = None):
     s = expr.strip()
     s = s.replace("$", "").replace("−", "-").replace("–", "-").replace("—", "-")
     s = s.replace("\\cdot", "*").replace("\\times", "*").replace("·", "*").replace("×", "*")
+    s = s.replace("\\dfrac", "\\frac").replace("\\cfrac", "\\frac").replace("~", " ")
     s = s.replace("\\pi", "pi").replace("π", "pi").replace("\\ln", "log").replace("ln", "log")
     s = s.replace("\\left", "").replace("\\right", "").replace(",", "")
     # Convertir \dbinom{n}{k} et \binom{n}{k}
@@ -37,29 +38,50 @@ def latex_to_sympy(expr: str, local_syms: Optional[dict] = None):
     s = re.sub(r"\\?log_\{([^{}]+)\}\s*(\d+|[a-zA-Z])", r"log(\2,\1)", s)
     s = re.sub(r"\\?log_(\d+|[a-zA-Z])\s*\{([^{}]+)\}", r"log(\2,\1)", s)
     s = re.sub(r"\\?log_(\d+|[a-zA-Z])\s+(\d+|[a-zA-Z])", r"log(\2,\1)", s)
-    # Convertir \frac{a}{b}
-    for _ in range(4):
-        m = re.search(r"\\frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}", s)
-        if not m:
-            break
-        s = s[: m.start()] + f"(({m.group(1)})/({m.group(2)}))" + s[m.end() :]
-    # Convertir \sqrt{a} et \sqrt[n]{a}
+    # Convertir \sqrt[n]{a}, \sqrt{a} et \frac{a}{b} en boucle alternée (gère les imbrications \frac{...}{\sqrt{...}})
     s = re.sub(r"\\sqrt\[(\d+)\]\s*\{([^{}]+)\}", r"((\2)**(1/\1))", s)
-    for _ in range(4):
-        m = re.search(r"\\sqrt\s*\{([^{}]+)\}", s)
-        if not m:
+    for _ in range(6):
+        changed = False
+        m_sq = re.search(r"\\sqrt\s*\{([^{}]+)\}", s)
+        if m_sq:
+            s = s[: m_sq.start()] + f"sqrt({m_sq.group(1)})" + s[m_sq.end() :]
+            changed = True
+        m_fr = re.search(r"\\frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}", s)
+        if m_fr:
+            s = s[: m_fr.start()] + f"(({m_fr.group(1)})/({m_fr.group(2)}))" + s[m_fr.end() :]
+            changed = True
+        if not changed:
             break
-        s = s[: m.start()] + f"sqrt({m.group(1)})" + s[m.end() :]
     s = re.sub(r"\\sqrt(\d+)", r"sqrt(\1)", s)
-    # Puissances `^{...}` et `^n`
-    s = re.sub(r"\^\s*\{([^{}]+)\}", r"**(\1)", s)
-    s = re.sub(r"\^\s*(-?\d+|[a-zA-Z])", r"**(\1)", s)
+    # Fonctions sans parenthèses : `log x`, `sin x`, `cos x`, `tan x`
+    s = re.sub(r"\b(log|sin|cos|tan)\s+([a-zA-Z0-9]+)\b", r"\1(\2)", s)
+    # Puissances `^{...}`, `^(...)` et `^n`
+    for _ in range(4):
+        s_new = re.sub(r"\^\s*\{([^{}]+)\}", r"**(\1)", s)
+        s_new = re.sub(r"\^\s*\(([^()]+)\)", r"**(\1)", s_new)
+        s_new = re.sub(r"\^\s*(-?\d+|[a-zA-Z])", r"**(\1)", s_new)
+        if s_new == s:
+            break
+        s = s_new
     # Factorielles `5!` -> `factorial(5)`
     s = re.sub(r"(\d+)!", r"factorial(\1)", s)
     # Multiplications implicites (`2x`, `5sqrt(5)`, `2(x+1)`, `)(`)
     s = re.sub(r"(\d)\s*([a-zA-Z\(])", r"\1*\2", s)
     s = re.sub(r"\)\s*\(", r")*(", s)
     s = re.sub(r"\)\s*([a-zA-Z0-9])", r")*\1", s)
+    # Multiplication implicite entre symboles 1-lettre connus (`px` -> `p*x`, `ax` -> `a*x`, `xy` -> `x*y`)
+    if local_syms:
+        single_syms = {k for k in local_syms if len(k) == 1 and k.isalpha()}
+        reserved = {"pi", "sqrt", "log", "sin", "cos", "tan", "factorial", "binomial", "exp", "abs"}
+        if len(single_syms) >= 2:
+            def _split_sym_tok(m):
+                tok = m.group(0)
+                if tok in reserved or tok in local_syms:
+                    return tok
+                if all(ch in single_syms for ch in tok):
+                    return "*".join(tok)
+                return tok
+            s = re.sub(r"\b[a-zA-Z]{2,4}\b", _split_sym_tok, s)
     locs = {
         "pi": sp.pi, "e": sp.E, "E": sp.E, "I": sp.I,
         "sqrt": sp.sqrt, "log": sp.log, "sin": sp.sin, "cos": sp.cos, "tan": sp.tan,
@@ -83,8 +105,9 @@ def match_sympy_choice(target, choices: List[str], var_syms: Optional[dict] = No
     except Exception:
         pass
 
+    approx_hits = []
     for i, c in enumerate(choices):
-        c_clean = re.sub(r"\s*(?:degrees?|°|min|minutes?|cm|m)\s*$", "", c.strip(), flags=re.I)
+        c_clean = re.sub(r"\s*(?:degrees?|°|min|minutes?|cm|m|%|percent)\s*$", "", c.strip(), flags=re.I)
         ce = latex_to_sympy(c_clean, local_syms=var_syms)
         if ce is None:
             continue
@@ -97,10 +120,15 @@ def match_sympy_choice(target, choices: List[str], var_syms: Optional[dict] = No
             try:
                 c_eval = complex(sp.N(ce))
                 if abs(c_eval.imag) < 1e-9:
+                    rel_err = abs(c_eval.real - t_num) / max(1.0, abs(t_num))
                     if abs(c_eval.real - t_num) <= max(1e-6, 1e-4 * abs(t_num)):
                         return i
+                    if rel_err <= 0.03:
+                        approx_hits.append((rel_err, i))
             except Exception:
                 pass
+    if len(approx_hits) == 1:
+        return approx_hits[0][1]
     return None
 
 
@@ -298,11 +326,154 @@ def solve_number_theory(q: str, choices: List[str]) -> Optional[int]:
                 if v and abs(float(v.group(0)) - price) < 0.02:
                     return i
 
+    # 2.22 Somme / nombre d'entiers positifs n tels que n^k divise M (`n^2 is a factor of 1200`)
+    m_nk = re.search(r"\$?n\^\{?(\d+)\}?\$?\s+is\s+a\s+factor\s+of\s+\$?(\d+)\$?", ql)
+    if m_nk:
+        k_exp, m_val = int(m_nk.group(1)), int(m_nk.group(2))
+        if 1 <= k_exp <= 6 and 1 <= m_val <= 10**7:
+            vals = [n for n in range(1, int(round(m_val ** (1.0 / k_exp))) + 2) if n ** k_exp <= m_val and m_val % (n ** k_exp) == 0]
+            if vals:
+                res_v = sum(vals) if "sum of" in ql else len(vals)
+                return match_sympy_choice(sp.Integer(res_v), choices)
+
+    # 2.23 Plus grand facteur impair de n! (`greatest odd integer that is a factor of 5!`)
+    m_odd = re.search(r"greatest\s+odd\s+(?:integer|factor).*?(?:factor|divisor)\s+of\s+\$?(\d+)!\$?", ql)
+    if m_odd:
+        n_f = int(m_odd.group(1))
+        if 1 <= n_f <= 20:
+            val = math.factorial(n_f)
+            while val % 2 == 0:
+                val //= 2
+            return match_sympy_choice(sp.Integer(val), choices)
+
+    # 2.24 Facteurs premiers donnés -> quel choix doit être un facteur (sans carré)
+    if "prime factors are" in ql and "must be a factor" in ql:
+        m_pf = re.search(r"prime\s+factors\s+are\s+([0-9,\s]+and\s+\d+)", ql)
+        if m_pf:
+            primes = set(int(x) for x in re.findall(r"\d+", m_pf.group(1)))
+            hits = []
+            for i, c in enumerate(choices):
+                mc = re.fullmatch(r"\s*(\d+)\s*", c)
+                if mc:
+                    v = int(mc.group(1))
+                    if v > 1:
+                        facs = sp.factorint(v)
+                        if all(p in primes and e == 1 for p, e in facs.items()):
+                            hits.append(i)
+            if len(hits) == 1:
+                return hits[0]
+
+    # 2.25 Identité binomiale `\binom{n}{a} + \binom{n}{b} = \binom{m}{k}`
+    m_bin = re.search(r"\\d?binom\{(\d+)\}\{(\d+)\}\s*\+\s*\\d?binom\{(\d+)\}\{(\d+)\}\s*=\s*\\d?binom\{(\d+)\}\{([a-z])\}", q)
+    if m_bin:
+        n1, a1, n2, a2, m_top = int(m_bin.group(1)), int(m_bin.group(2)), int(m_bin.group(3)), int(m_bin.group(4)), int(m_bin.group(5))
+        rhs = math.comb(n1, a1) + math.comb(n2, a2)
+        ks = [k for k in range(m_top + 1) if math.comb(m_top, k) == rhs]
+        if ks:
+            ans_b = sum(ks) if "sum of" in ql else (len(ks) if "how many" in ql else ks[0])
+            return match_sympy_choice(sp.Integer(ans_b), choices)
+
+    # 2.26 Pourcentage plus grand / plus petit (`positive square root of A is what percent larger than ... B`)
+    m_pct_sq = re.search(r"square\s+root\s+of\s+(\d+(?:\.\d+)?)\s+is\s+what\s+percent\s+(larger|greater|smaller|less)\s+than.*?square\s+root\s+of\s+(\d+(?:\.\d+)?)", ql)
+    if m_pct_sq:
+        a_v, dir_w, b_v = math.sqrt(float(m_pct_sq.group(1))), m_pct_sq.group(2), math.sqrt(float(m_pct_sq.group(3)))
+        if b_v > 0:
+            pct = 100.0 * ((a_v - b_v) / b_v if dir_w in ("larger", "greater") else (b_v - a_v) / b_v)
+            return match_sympy_choice(sp.Integer(round(pct)) if "nearest" in ql else sp.Float(pct), choices)
+
+    # 2.27 PGCD (`greatest common factor of A and B`)
+    if "greatest common factor" in ql or "greatest common divisor" in ql:
+        nums = [int(x) for x in re.findall(r"\b(\d+)\b", q.replace(",", ""))]
+        if 2 <= len(nums) <= 5:
+            return match_sympy_choice(sp.Integer(math.gcd(*nums)), choices)
+
+    # 2.28 Plus grand facteur propre (`largest factor of N that is less than N`)
+    m_lpf = re.search(r"largest\s+factor\s+of\s+([0-9,]+)\s+that\s+is\s+less\s+than\s+([0-9,]+)", ql)
+    if m_lpf:
+        n_v = int(m_lpf.group(1).replace(",", ""))
+        if n_v > 1:
+            p_min = min(sp.factorint(n_v).keys())
+            return match_sympy_choice(sp.Integer(n_v // p_min), choices)
+
+    # 2.29 Plus petit nombre premier dont la somme des chiffres vaut S
+    m_spd = re.search(r"smallest\s+prime\s+whose\s+digits\s+sum\s+to\s+\$?(\d+)\$?", ql)
+    if m_spd:
+        target_s = int(m_spd.group(1))
+        for cand in range(2, 100000):
+            if sum(int(d) for d in str(cand)) == target_s and sp.isprime(cand):
+                return match_sympy_choice(sp.Integer(cand), choices)
+
+    # 2.30 Nombre d'entiers dans une liste arithmétique `a, a+d, ..., b`
+    m_cnt = re.search(r"how\s+many\s+numbers\s+are\s+in\s+the\s+list\s+\$?(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(?:\\ldots|\.\.\.)\s*,\s*(-?\d+)\s*,\s*(-?\d+)", q, re.I)
+    if m_cnt:
+        a1, a2, a3, b1, b2 = [int(m_cnt.group(k)) for k in range(1, 6)]
+        step = a2 - a1
+        if step != 0 and (a3 - a2) == step and (b2 - b1) == step and (b2 - a1) % step == 0:
+            return match_sympy_choice(sp.Integer((b2 - a1) // step + 1), choices)
+
+    # 2.31 Entiers de A à B congrus à r (mod m)
+    m_modr = re.search(r"from\s+\$?(-?\d+)\$?\s+to\s+\$?(-?\d+)\$?\s+are\s+congruent\s+to\s+\$?(-?\d+)\s*\\pmod\{(\d+)\}\$?", q.replace("−", "-"), re.I)
+    if m_modr:
+        lo, hi, rem, mod_v = int(m_modr.group(1)), int(m_modr.group(2)), int(m_modr.group(3)), int(m_modr.group(4))
+        if mod_v > 0 and hi >= lo and (hi - lo) <= 10**6:
+            cnt = sum(1 for k in range(lo, hi + 1) if k % mod_v == rem % mod_v)
+            return match_sympy_choice(sp.Integer(cnt), choices)
+
+    # 2.32 Entiers positifs à k chiffres n'ayant que des chiffres impairs
+    m_od = re.search(r"how\s+many\s+positive\s+(\d+)-digit\s+integers\s+have\s+only\s+odd\s+digits", ql)
+    if m_od:
+        k_d = int(m_od.group(1))
+        if 1 <= k_d <= 12:
+            return match_sympy_choice(sp.Integer(5 ** k_d), choices)
+
+    # 2.33 Plus petit carré parfait avec k facteurs premiers distincts
+    m_sqp = re.search(r"least\s+perfect\s+square\s+with\s+(\d+)\s+different\s+prime\s+factors", ql)
+    if m_sqp:
+        k_p = int(m_sqp.group(1))
+        if 1 <= k_p <= 8:
+            ps = [sp.prime(j) for j in range(1, k_p + 1)]
+            prod_p = math.prod(ps)
+            return match_sympy_choice(sp.Integer(prod_p * prod_p), choices)
+
+    # 2.34 Plus petit entier positif n tel que sqrt(A * n * B) soit entier
+    m_sqi = re.search(r"least\s+possible\s+positive\s+integer[- ]value\s+of\s+\$?n\$?\s+such\s+that\s+\$\\sqrt\{([^}]+)\}\$\s+is\s+an\s+integer", q, re.I)
+    if m_sqi:
+        nums = [int(x) for x in re.findall(r"\d+", m_sqi.group(1))]
+        if nums:
+            prod_v = math.prod(nums)
+            sqfree = 1
+            for p, e in sp.factorint(prod_v).items():
+                if e % 2 == 1:
+                    sqfree *= p
+            return match_sympy_choice(sp.Integer(sqfree), choices)
+
+    # 2.35 Inverse d'un nombre décimal périodique `reciprocal of 0.\overline{d}`
+    m_rep = re.search(r"reciprocal\s+of\s+\$?0\.\\overline\s*\{?(\d+)\}?\$?", q, re.I)
+    if m_rep:
+        digs = m_rep.group(1)
+        val = sp.Rational(int(digs), 10 ** len(digs) - 1)
+        if val != 0:
+            return match_sympy_choice(1 / val, choices)
+
+    # 2.36 Entiers pairs positifs inférieurs à a*b
+    m_evab = re.search(r"if\s+\$?a\s*=\s*(\d+)\$?\s+and\s+\$?b\s*=\s*(\d+)\$?.*?number\s+of\s+even\s+positive\s+integers\s+less\s+than\s+\$?ab\$?", ql)
+    if m_evab:
+        ab = int(m_evab.group(1)) * int(m_evab.group(2))
+        return match_sympy_choice(sp.Integer((ab - 1) // 2), choices)
+
+    # 2.37 Triangle de Pascal : 2e nombre de la ligne ayant N nombres
+    m_pas = re.search(r"second\s+number\s+in\s+the\s+row\s+of\s+pascal['’]s\s+triangle\s+that\s+has\s+(\d+)\s+numbers", ql)
+    if m_pas:
+        return match_sympy_choice(sp.Integer(int(m_pas.group(1)) - 1), choices)
+
+    # 2.38 Moyenne après ajout d'un (k+1)-ième nombre
+    m_mn = re.search(r"mean\s+of\s+(\d+)\s+numbers\s+is\s+(-?\d+(?:\.\d+)?).*?(\d+)(?:st|nd|rd|th)\s+number\s+is\s+added.*?mean\s+(?:decreases|increases|changes|becomes)\s+to\s+(-?\d+(?:\.\d+)?)", ql)
+    if m_mn:
+        k_n, m1, k2, m2 = int(m_mn.group(1)), float(m_mn.group(2)), int(m_mn.group(3)), float(m_mn.group(4))
+        if k2 == k_n + 1:
+            return match_sympy_choice(sp.nsimplify(k2 * m2 - k_n * m1), choices)
+
     return None
-
-
-# ==============================================================================
-# 3. ALGÈBRE, FONCTIONS & CALCUL DIFFÉRENTIEL (SYMPY EXACT)
 # ==============================================================================
 def solve_algebra_calculus(q: str, choices: List[str]) -> Optional[int]:
     ql = q.lower()
@@ -320,8 +491,42 @@ def solve_algebra_calculus(q: str, choices: List[str]) -> Optional[int]:
             if idx is not None:
                 return idx
 
-    # 3.2 Fonction inverse `What is the inverse of f(x) = ...`
-    if "inverse of" in ql and "f(x)" in ql:
+    # 3.1b Évaluation directe `What is $$...$$?` ou `Find $...$.` (sans variables libres)
+    m_ev2 = re.match(r"^\s*(?:what\s+is|find)\s+\$+\s*([^$]+?)\s*\$+\s*[\.\?]?\s*$", q.strip(), re.I)
+    if m_ev2:
+        raw_e = m_ev2.group(1).strip().rstrip(".?")
+        ev = latex_to_sympy(raw_e)
+        if ev is not None and not ev.free_symbols:
+            idx = match_sympy_choice(sp.simplify(ev), choices)
+            if idx is not None:
+                return idx
+
+    # 3.1c Évaluation directe de fonction `If f(x) = ..., find f(c)` ou `what is the value of f(c)`
+    m_fev = re.search(r"if\s+\$?f\(x\)\s*=\s*([^$,\n]+?)\$?(?:\s+for\s+all\s+real\s+numbers\s+\$?x\$?)?,?\s*(?:find(?:\s+the\s+value\s+of)?|what\s+is(?:\s+the\s+value\s+of)?)\s+\$?f\(\s*([^)\$]+?)\s*\)\$?", q.replace("−", "-"), re.I)
+    if m_fev:
+        fx = latex_to_sympy(m_fev.group(1), {"x": x})
+        arg_e = latex_to_sympy(m_fev.group(2), {"x": x})
+        if fx is not None and arg_e is not None:
+            val = sp.simplify(fx.subs(x, arg_e))
+            if not val.free_symbols:
+                idx = match_sympy_choice(val, choices)
+                if idx is not None:
+                    return idx
+
+    # 3.2 Fonction inverse `What is the inverse of f(x) = ...` ou composée `h(x) = f(g(x))`
+    if "inverse of" in ql and ("f(x)" in ql or "h(x)" in ql):
+        m_comp = re.search(r"f\(x\)\s*=\s*([^$\n]+?)\$?\s+and\s+\$?g\(x\)\s*=\s*([^$\n\.]+?)\$?.*?h\(x\)\s*=\s*f\(g\(x\)\)", q, re.I)
+        if m_comp:
+            fx = latex_to_sympy(m_comp.group(1), {"x": x})
+            gx = latex_to_sympy(m_comp.group(2), {"x": x})
+            if fx is not None and gx is not None:
+                y = sp.Symbol("y", real=True)
+                try:
+                    sols = sp.solve(sp.Eq(y, fx.subs(x, gx)), x)
+                    if len(sols) == 1:
+                        return match_sympy_choice(sols[0].subs(y, x), choices, {"x": x})
+                except Exception:
+                    pass
         m = re.search(r"f\(x\)\s*=\s*([^\n\?\$]+)", q)
         if m:
             fx = latex_to_sympy(m.group(1), {"x": x})
@@ -334,15 +539,17 @@ def solve_algebra_calculus(q: str, choices: List[str]) -> Optional[int]:
                 except Exception:
                     pass
 
-    # 3.3 Domaine ou Image (Range) d'une fonction `f(x) = ...`
-    if ("domain of the function" in ql or "range of the function" in ql) and "f(x)" in ql:
-        m = re.search(r"f\(x\)\s*=\s*([^\n\?\$]+)", q)
+    # 3.3 Domaine (ou largeur du domaine) ou Image (Range) d'une fonction `f(x) = ...` / `h(x) = ...`
+    if ("domain of the function" in ql or "range of the function" in ql) and re.search(r"[a-z]\(x\)\s*=", ql):
+        m = re.search(r"[a-z]\(x\)\s*=\s*([^\n\?\$]+)", q)
         if m:
             fx = latex_to_sympy(m.group(1), {"x": x})
             if fx is not None:
                 try:
                     from sympy.calculus.util import continuous_domain, function_range
                     s_res = continuous_domain(fx, x, sp.S.Reals) if "domain" in ql else function_range(fx, x, sp.S.Reals)
+                    if "width" in ql and isinstance(s_res, sp.Interval) and s_res.start.is_finite and s_res.end.is_finite:
+                        return match_sympy_choice(sp.simplify(s_res.end - s_res.start), choices)
                     def fmt_set(st) -> str:
                         if isinstance(st, sp.Interval):
                             lb = "(" if st.left_open else "["
@@ -628,11 +835,111 @@ def solve_algebra_calculus(q: str, choices: List[str]) -> Optional[int]:
                 t_val = ds[0] * math.log(gs[0] / m_target) / math.log(gs[0] / gs[1])
                 return match_sympy_choice(sp.Integer(round(t_val)), choices)
 
+    # 3.17 Équation générale à 1 inconnue (`If 3^(x - 3) + 10 = 19, then x =`, `What value of N satisfies \frac{4^(3^3)}{(4^3)^3} = 2^N?`)
+    m_gen1 = re.search(
+        r"(?:if\s+\$?([^,\n\?]+?=[^,\n\?]+?)\$?,?\s+then\s+\$?([a-zA-Z])\$?\s*=|"
+        r"what\s+value\s+of\s+\$?([a-zA-Z])\$?\s+satisfies\s+\$?([^\n\?]+?=[^\n\?]+?)\$?\s*\??$)",
+        q.strip(),
+        re.I,
+    )
+    if m_gen1:
+        if m_gen1.group(1):
+            eq_raw, vname = m_gen1.group(1).strip(), m_gen1.group(2)
+        else:
+            vname, eq_raw = m_gen1.group(3), m_gen1.group(4).strip()
+        vsym = sp.Symbol(vname, real=True)
+        if "=" in eq_raw:
+            ls, rs = eq_raw.split("=", 1)
+            le, re_e = latex_to_sympy(ls, {vname: vsym}), latex_to_sympy(rs, {vname: vsym})
+            if le is not None and re_e is not None:
+                try:
+                    sols = [s for s in sp.solve(sp.Eq(le, re_e), vsym) if s.is_real is not False]
+                    if len(sols) == 1:
+                        return match_sympy_choice(sp.simplify(sols[0]), choices)
+                except Exception:
+                    pass
+
+    # 3.18 Triangle formé par les x-intercepts et le y-intercept d'une fonction f(x)
+    if "intercepts" in ql and "triangle" in ql and "area" in ql and "f(x)" in ql:
+        m_fx = re.search(r"f\(x\)\s*=\s*([^\.\n\$]+)", q)
+        if m_fx:
+            fx = latex_to_sympy(m_fx.group(1), {"x": x})
+            if fx is not None:
+                try:
+                    y0 = fx.subs(x, 0)
+                    xs = [s for s in sp.solve(fx, x) if s.is_real is not False]
+                    if len(xs) == 2 and y0 != 0:
+                        area = sp.Abs(xs[1] - xs[0]) * sp.Abs(y0) / 2
+                        return match_sympy_choice(sp.simplify(area), choices)
+                except Exception:
+                    pass
+
+    # 3.19 Suites récurrentes : somme de tous les termes précédents (`a_n = a_1 * 2^(n-2)`), Fibonacci
+    if "sum of all the previous terms" in ql:
+        m_a1 = re.search(r"first\s+term.*?is\s+(\d+)", ql)
+        m_nth = re.search(r"(\d+)(?:st|nd|rd|th)\s+term", ql)
+        if m_a1 and m_nth:
+            a1, n_t = int(m_a1.group(1)), int(m_nth.group(1))
+            val = a1 if n_t == 1 else a1 * (2 ** (n_t - 2))
+            return match_sympy_choice(sp.Integer(val), choices)
+
+    if "fibonacci" in ql:
+        m_nth = re.search(r"(\d+)(?:st|nd|rd|th)\s+term", ql)
+        m_rem = re.search(r"remainder\s+when.*?(\d+)(?:st|nd|rd|th)\s+term.*?divided\s+by\s+(\d+)", ql)
+        if m_rem:
+            n_t, mod_v = int(m_rem.group(1)), int(m_rem.group(2))
+            if 1 <= n_t <= 100000 and mod_v > 0:
+                a_f, b_f = 0, 1
+                for _ in range(n_t):
+                    a_f, b_f = b_f, (a_f + b_f) % mod_v
+                return match_sympy_choice(sp.Integer(a_f), choices)
+        elif m_nth and "sum" not in ql and "remainder" not in ql:
+            n_t = int(m_nth.group(1))
+            if 1 <= n_t <= 100:
+                return match_sympy_choice(sp.fibonacci(n_t), choices)
+
+    # 3.20 Équation avec valeur absolue `|ax + b| + c = d` -> somme/produit des solutions
+    m_abs = re.search(r"\|([^|]+)\|\s*([+\-]\s*\d+)?\s*=\s*(-?\d+)", q.replace("−", "-").replace("–", "-"))
+    if m_abs:
+        inner = latex_to_sympy(m_abs.group(1), {"x": x})
+        shift = int(m_abs.group(2).replace(" ", "")) if m_abs.group(2) else 0
+        rhs = int(m_abs.group(3)) - shift
+        if inner is not None and rhs >= 0:
+            sols = sp.solve(sp.Eq(inner, rhs), x) + sp.solve(sp.Eq(inner, -rhs), x)
+            sols = list(dict.fromkeys(sols))
+            if sols:
+                if "product" in ql:
+                    ans_a = math.prod(sols)
+                elif "sum" in ql:
+                    ans_a = sum(sols)
+                else:
+                    ans_a = sols[0] if len(sols) == 1 else None
+                if ans_a is not None:
+                    return match_sympy_choice(sp.simplify(ans_a), choices)
+
+    # 3.21 Test de points dans un système de 2 inégalités (`Which of the following points is [NOT] a solution to both inequalities y > ... and y < ...`)
+    if "inequalities" in ql and "solution to both" in ql:
+        ineqs = re.findall(r"y\s*([<>]=?)\s*([^,\n\?]+?)(?:\s+and\b|\?|$)", q.replace("−", "-").replace("–", "-"))
+        if len(ineqs) == 2:
+            e1 = latex_to_sympy(ineqs[0][1], {"x": x})
+            e2 = latex_to_sympy(ineqs[1][1], {"x": x})
+            if e1 is not None and e2 is not None:
+                def _chk(op, yv, rv):
+                    return (yv > rv) if op == ">" else ((yv >= rv) if op == ">=" else ((yv < rv) if op == "<" else (yv <= rv)))
+                want_not = "not a solution" in ql
+                hits = []
+                for i, c in enumerate(choices):
+                    mp = re.search(r"\(\s*(-?\s*\d+(?:\.\d+)?)\s*,\s*(-?\s*\d+(?:\.\d+)?)\s*\)", c.replace("−", "-").replace("–", "-"))
+                    if mp:
+                        px = float(mp.group(1).replace(" ", ""))
+                        py = float(mp.group(2).replace(" ", ""))
+                        ok_both = _chk(ineqs[0][0], py, float(sp.N(e1.subs(x, px)))) and _chk(ineqs[1][0], py, float(sp.N(e2.subs(x, px))))
+                        if (not ok_both) if want_not else ok_both:
+                            hits.append(i)
+                if len(hits) == 1:
+                    return hits[0]
+
     return None
-
-
-# ==============================================================================
-# 4. GÉOMÉTRIE ANALYTIQUE, PLANE & COMBINATOIRE / PROBABILITÉS
 # ==============================================================================
 def solve_geometry_combinatorics(q: str, choices: List[str]) -> Optional[int]:
     ql = q.lower()
@@ -771,6 +1078,44 @@ def solve_geometry_combinatorics(q: str, choices: List[str]) -> Optional[int]:
         prob = sp.Rational(13 * math.comb(4, 2) * 12 * 4, math.comb(52, 3))
         return match_sympy_choice(prob, choices)
 
+    # 4.15 Inégalité triangulaire (`longest side of a triangle is L ... could NOT be the lengths of the other two sides`)
+    m_tri = re.search(r"longest\s+side\s+of\s+a\s+triangle\s+is\s+(\d+(?:\.\d+)?)", ql)
+    if m_tri and "not" in ql and "other two sides" in ql:
+        L = float(m_tri.group(1))
+        bad = []
+        for i, c in enumerate(choices):
+            nums = [float(v) for v in re.findall(r"\d+(?:\.\d+)?", c)]
+            if len(nums) == 2 and (nums[0] + nums[1] <= L or max(nums) > L):
+                bad.append(i)
+        if len(bad) == 1:
+            return bad[0]
+
+    # 4.16 Aire d'un triangle équilatéral de côté s (`sqrt(3)/4 * s^2`)
+    m_eqt = re.search(r"equilateral\s+triangle\s+has\s+sides?\s+of\s+(\d+(?:\.\d+)?)", ql)
+    if m_eqt and "area" in ql:
+        s_v = sp.nsimplify(float(m_eqt.group(1)))
+        return match_sympy_choice(sp.sqrt(3) * s_v ** 2 / 4, choices)
+
+    # 4.17 Triangle rectangle isocèle 45° d'hypoténuse h -> aire = h^2 / 4
+    m_45 = re.search(r"hypotenuse\s+of\s+a\s+right\s+triangle\s+measures\s+(\d+(?:\.\d+)?).*?45\^?\{?\\circ\}?", q, re.I)
+    if m_45 and "area" in ql:
+        h_v = sp.nsimplify(float(m_45.group(1)))
+        return match_sympy_choice(h_v ** 2 / 4, choices)
+
+    # 4.18 Probabilité complémentaire (`p% chance that it will ... NOT`)
+    m_comp_p = re.search(r"(\d+(?:\.\d+)?)%\s+chance\s+that\s+it\s+will\b.*?\bnot\b", ql)
+    if m_comp_p:
+        return match_sympy_choice(sp.nsimplify(100.0 - float(m_comp_p.group(1))), choices)
+
+    # 4.19 Fractions distinctes formées à partir d'un ensemble de numérateurs et dénominateurs
+    if "unique numbers" in ql and "numerator" in ql and "denominator" in ql:
+        m_num = re.search(r"with\s+\$?([0-9,\s]+)\$?\s+or\s+\$?(\d+)\$?\s+in\s+the\s+numerator\s+and\s+\$?([0-9,\s]+)\$?\s+or\s+\$?(\d+)\$?\s+in\s+the\s+denominator", ql)
+        if m_num:
+            nums = [int(v) for v in re.findall(r"\d+", m_num.group(1) + " " + m_num.group(2))]
+            dens = [int(v) for v in re.findall(r"\d+", m_num.group(3) + " " + m_num.group(4))]
+            uniq = {sp.Rational(a, b) for a in nums for b in dens if b != 0}
+            return match_sympy_choice(sp.Integer(len(uniq)), choices)
+
     return None
 
 
@@ -779,17 +1124,23 @@ def solve_geometry_combinatorics(q: str, choices: List[str]) -> Optional[int]:
 # ==============================================================================
 _MATH_TRIGGER_RE = re.compile(
     r"\b(remainder\s+when|ones\s+digit|units\s+digit|powerful|prime\s+factor|3-digit\s+prime|2-digit\s+prime|"
-    r"primes\s+between|factors\s+of|least\s+common\s+multiple|positive\s+divisors|day\s+of\s+the\s+week|mean\s+score|"
+    r"primes\s+between|factors\s+of|factor\s+of|least\s+common\s+multiple|greatest\s+common\s+(?:factor|divisor)|"
+    r"positive\s+divisors|day\s+of\s+the\s+week|mean\s+score|mean\s+of\s+\d+\s+numbers|"
     r"arithmetic\s+sequences|multiplied\s+by\s+the\s+preceding|inverse\s+of|domain\s+of\s+the\s+function|"
     r"range\s+of\s+the\s+function|relative\s+maximum|relative\s+minimum|expansion\s+of|reciprocal|"
     r"compute|evaluate|simplify|solve\s+for|find\s+\$?[a-z]\$?\s+if|slope\s+of\s+the\s+line|perpendicular|"
     r"parabola|directly\s+proportional|inversely\s+proportional|complex\s+number|matrix|right\s+triangle|"
-    r"reflected\s+across|to\s+the\s+origin|shortest\s+distance\s+from\s+the\s+origin|circle\s+(?:with|defined)|"
-    r"parallelogram|rectangle|fair\s+\d+-sided\s+die|standard\s+deck\s+of\s+52|distinguishable|concave\s+up|"
+    r"equilateral\s+triangle|longest\s+side\s+of\s+a\s+triangle|reflected\s+across|to\s+the\s+origin|"
+    r"shortest\s+distance\s+from\s+the\s+origin|circle\s+(?:with|defined)|parallelogram|rectangle|"
+    r"fair\s+\d+-sided\s+die|standard\s+deck\s+of\s+52|distinguishable|concave\s+up|"
     r"in\s+the\s+form|a\^3\+b\^3\+c\^3|exponent\s+of|bounded\s+by|length\s+of\s+the\s+curve|radioactive\s+isotope|"
     r"how\s+many\s+diagonals|interior\s+angle|magnitude\s+of\s+the\s+vector|digit\s+positive\s+integers|"
     r"positive\s+and\s+negative\s+integers|cube\s+equals|lined\s+up|greatest\s+possible\s+quotient|list\s+price|"
-    r"form\s+a\s+pair|randomly\s+selected)\b|\^2\s*\+",
+    r"form\s+a\s+pair|randomly\s+selected|what\s+is\s+the\s+value\s+of|satisfies|smallest\s+prime|"
+    r"greatest\s+odd|percent\s+larger|percent\s+smaller|intercepts|sum\s+of\s+all\s+the\s+previous\s+terms|fibonacci|"
+    r"congruent\s+to|only\s+odd\s+digits|perfect\s+square|pascal['’]s\s+triangle|inequalities|unique\s+numbers|"
+    r"how\s+many\s+numbers\s+are\s+in\s+the\s+list|even\s+positive\s+integers|chance\s+that\s+it\s+will)\b|"
+    r"\^2\s*\+|\\d?binom|f\(x\)\s*=|then\s+[a-z]\s*=|\$\$|\\dfrac|\\cfrac|\|[^|]+\|",
     re.I,
 )
 

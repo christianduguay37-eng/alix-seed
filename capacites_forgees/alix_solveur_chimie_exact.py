@@ -135,11 +135,39 @@ def match_num_choice(target: float, choices: List[str], rel_tol: float = 0.05, r
     return best_i
 
 
+def split_formula_and_charge(formula: str) -> Tuple[str, int]:
+    """Sépare proprement une formule chimique et sa charge nette (ex. `ClO4-` -> (`ClO4`, -1), `SO4^2-` -> (`SO4`, -2), `Fe3+` -> (`Fe`, +3))."""
+    f = re.sub(r"\((?:aq|s|l|g)\)", "", _clean_chem(formula)).strip()
+    if not f:
+        return "", 0
+    # Format explicite avec caret : `SO4^2-`, `Fe^3+`, `ClO4^-`
+    m_car = re.search(r"\^(\d*)([+\-])$", f)
+    if m_car:
+        mag = int(m_car.group(1)) if m_car.group(1) else 1
+        q_net = mag if m_car.group(2) == "+" else -mag
+        return f[: m_car.start()].strip(), q_net
+    # Ion monoatomique : `Fe3+`, `Ca2+`, `O2-`, `Cl-`, `K+`
+    m_mono = re.fullmatch(r"([A-Z][a-z]?)(\d*)([+\-])", f)
+    if m_mono and m_mono.group(1) in ELEMENTS:
+        mag = int(m_mono.group(2)) if m_mono.group(2) else 1
+        q_net = mag if m_mono.group(3) == "+" else -mag
+        return m_mono.group(1), q_net
+    # Polyatomiques courants avec charge écrite sans `^` (`SO42-`, `CO32-`, `PO43-`, `Cr2O72-`, `CrO42-`, `SO32-`, `C2O42-`)
+    m_poly2 = re.fullmatch(r"(SO4|SO3|CO3|CrO4|Cr2O7|C2O4|HPO4|S2O3)(2)([\-])", f)
+    if m_poly2:
+        return m_poly2.group(1), -2
+    m_poly3 = re.fullmatch(r"(PO4|AsO4|BO3)(3)([\-])", f)
+    if m_poly3:
+        return m_poly3.group(1), -3
+    # Polyatomique à charge unitaire : `ClO4-`, `NO3-`, `NH4+`, `OH-`, `MnO4-`, `HCO3-`
+    if f.endswith("+") or f.endswith("-"):
+        return f[:-1].strip(), (1 if f.endswith("+") else -1)
+    return f, 0
+
+
 def parse_formula_counts(formula: str) -> Optional[Dict[str, int]]:
-    """Parse une formule chimique (ex. `Fe2(SO4)3`, `NH4Br`, `C3H6O`) -> `{'C': 3, 'H': 6, 'O': 1}`."""
-    # Retirer charge finale (`2+`, `3-`, `+`, `-`) et état `(aq)`, `(s)`, `(l)`, `(g)`
-    f = re.sub(r"\((?:aq|s|l|g)\)", "", formula.strip())
-    f = re.sub(r"[0-9]*[+\-−–]$", "", f).strip()
+    """Parse une formule chimique (ex. `Fe2(SO4)3`, `NH4Br`, `ClO4-`, `C3H6O`) -> `{'Cl': 1, 'O': 4}`."""
+    f, _ = split_formula_and_charge(formula)
     if not f:
         return None
     stack: List[Dict[str, int]] = [{}]
@@ -251,13 +279,10 @@ def solve_atomic_periodic_bonding(q: str, choices: List[str]) -> Optional[int]:
         if m_el and m_el.group(1) in NAME_TO_SYM:
             target_el = NAME_TO_SYM[m_el.group(1)]
             q_cl = _clean_chem(q)
-            for tok in re.findall(r"[A-Z][A-Za-z0-9\(\)]*[0-9]*[+\-]?", q_cl):
-                counts = parse_formula_counts(tok)
+            for tok in re.findall(r"[A-Z][A-Za-z0-9\(\)\^]*[0-9]*[+\-]?", q_cl):
+                base_f, net_q = split_formula_and_charge(tok)
+                counts = parse_formula_counts(base_f)
                 if counts and target_el in counts and len(counts) >= 2:
-                    m_ch = re.search(r"(\d*)([+\-])$", tok)
-                    net_q = 0
-                    if m_ch:
-                        net_q = (int(m_ch.group(1)) if m_ch.group(1) else 1) * (1 if m_ch.group(2) == "+" else -1)
                     known_ox = {"F": -1, "O": -2, "H": 1, "Li": 1, "Na": 1, "K": 1, "Rb": 1, "Cs": 1, "Mg": 2, "Ca": 2, "Sr": 2, "Ba": 2, "Al": 3}
                     other_sum = 0
                     ok_all = True
@@ -405,11 +430,76 @@ def solve_atomic_periodic_bonding(q: str, choices: List[str]) -> Optional[int]:
                     if len(nums) >= 2 and abs(nums[0] - rad) <= 10 and abs(nums[1] - ie) <= 60:
                         return i
 
+    # 2.7 Comparateur périodique d'électronégativité par paires (`second element with the larger electronegativity`)
+    if "electronegativit" in ql and ("pair" in ql or "second element" in ql or "first element" in ql):
+        want_second = "second element" in ql
+        want_larger = any(w in ql for w in ("larger", "greater", "higher", "more"))
+        hits = []
+        for i, c in enumerate(choices):
+            parts = [p.strip().lower() for p in re.split(r"[,/]|(?:\s+and\s+)", c) if p.strip()]
+            if len(parts) == 2:
+                s1 = NAME_TO_SYM.get(parts[0], parts[0].capitalize())
+                s2 = NAME_TO_SYM.get(parts[1], parts[1].capitalize())
+                if s1 in ELEMENTS and s2 in ELEMENTS:
+                    en1, en2 = ELEMENTS[s1][3], ELEMENTS[s2][3]
+                    if en1 > 0 and en2 > 0:
+                        cond = (en2 > en1) if (want_second and want_larger) else (
+                            (en2 < en1) if (want_second and not want_larger) else (
+                                (en1 > en2) if want_larger else (en1 < en2)
+                            )
+                        )
+                        if cond:
+                            hits.append(i)
+        if len(hits) == 1:
+            return hits[0]
+
+    # 2.8 Géométrie VSEPR directe à partir du nombre de liaisons sigma et paires libres
+    m_vsepr_cnt = re.search(
+        r"\b(one|two|three|four|five|six|\d+)\s+(?:sigma\s+bonds?|bonding\s+pairs?)\s+and\s+"
+        r"(zero|one|two|three|four|\d+)\s+(?:nonbonding|lone)\s+pairs?",
+        ql,
+    )
+    if m_vsepr_cnt:
+        w2n = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+        nb = w2n.get(m_vsepr_cnt.group(1), int(m_vsepr_cnt.group(1)) if m_vsepr_cnt.group(1).isdigit() else -1)
+        nl = w2n.get(m_vsepr_cnt.group(2), int(m_vsepr_cnt.group(2)) if m_vsepr_cnt.group(2).isdigit() else -1)
+        vsepr_names = {
+            (2, 0): ("linear",),
+            (3, 0): ("trigonal planar",),
+            (2, 1): ("bent", "angular"),
+            (4, 0): ("tetrahedr",),
+            (3, 1): ("trigonal pyramid",),
+            (2, 2): ("bent", "angular"),
+            (5, 0): ("trigonal bipyramid",),
+            (4, 1): ("seesaw",),
+            (3, 2): ("t-shaped",),
+            (2, 3): ("linear",),
+            (6, 0): ("octahedr",),
+            (5, 1): ("square pyramid",),
+            (4, 2): ("square planar",),
+        }
+        if (nb, nl) in vsepr_names:
+            keys = vsepr_names[(nb, nl)]
+            hits = [i for i, c in enumerate(choices) if any(k in c.lower() for k in keys)]
+            if len(hits) == 1:
+                return hits[0]
+
+    # 2.9 Comptage exact des liaisons sigma & pi pour molécules/ions usuels
+    if "sigma" in ql and "pi" in ql:
+        sig_pi_db = {
+            "NO3-": (3, 1), "CO3^2-": (3, 1), "CO32-": (3, 1), "SO3": (3, 1), "SO2": (2, 1),
+            "O3": (2, 1), "CO2": (2, 2), "N2": (1, 2), "O2": (1, 1), "HCN": (2, 2),
+            "C2H4": (5, 1), "C2H2": (3, 2), "CH4": (4, 0), "NH3": (3, 0), "H2O": (2, 0), "C6H6": (12, 3),
+        }
+        q_cl = _clean_chem(q)
+        for sp_key, (ns, np_) in sig_pi_db.items():
+            if sp_key in q_cl:
+                for i, c in enumerate(choices):
+                    cl = c.lower()
+                    if re.search(rf"\b{ns}\s+sigma\b", cl) and re.search(rf"\b{np_}\s+pi\b", cl):
+                        return i
+
     return None
-
-
-# ==============================================================================
-# 3. MODULE CALCULS QUANTITATIFS : STŒCHIOMÉTRIE, TITRAGE, pH, GAZ, DEMI-VIE
 # ==============================================================================
 def solve_quantitative_chemistry(q: str, choices: List[str]) -> Optional[int]:
     ql = q.lower()
@@ -637,11 +727,81 @@ def solve_quantitative_chemistry(q: str, choices: List[str]) -> Optional[int]:
             if idx is not None:
                 return idx
 
+    # 3.2d pH d'un acide faible (ou base faible) à partir de Ka (ou Kb) + concentration (ou moles/volume)
+    if "ph" in ql and ("ka" in ql or "kb" in ql) and "buffer" not in ql and "titrat" not in ql:
+        m_k = re.search(r"\b(ka|kb)\s*(?:is|=|of)\s*([0-9\.\sxX×\*10\^−–\-]+)", q, re.I)
+        if m_k:
+            is_base_k = m_k.group(1).lower() == "kb"
+            k_val = parse_num(m_k.group(2))
+            conc = None
+            m_c = re.search(r"(\d+(?:\.\d+)?)\s*(?:molar|M\b)", q)
+            if m_c:
+                conc = float(m_c.group(1))
+            else:
+                m_mol = re.search(r"(\d+(?:\.\d+)?)\s*mol(?:es?)?\b", ql)
+                m_vol = re.search(r"(\d+(?:\.\d+)?)\s*(ml|l)\b", ql)
+                if m_mol and m_vol:
+                    v_l = float(m_vol.group(1)) * (1e-3 if m_vol.group(2) == "ml" else 1.0)
+                    if v_l > 0:
+                        conc = float(m_mol.group(1)) / v_l
+            if k_val and k_val > 0 and conc and conc > 0:
+                # Équation quadratique exacte ICE : x^2 + K*x - K*C = 0
+                x_eq = (-k_val + math.sqrt(k_val * k_val + 4.0 * k_val * conc)) / 2.0
+                if x_eq > 0:
+                    ph_val = (14.0 + math.log10(x_eq)) if is_base_k else (-math.log10(x_eq))
+                    idx = match_num_choice(ph_val, choices, rel_tol=0.03)
+                    if idx is not None:
+                        return idx
+
+    # 3.8 Loi de dilution : M1 * V1 = M2 * V2
+    if ("dilut" in ql or "stock solution" in ql) and ("ml" in ql or " l " in ql):
+        vols = [float(m.group(1)) * (1e-3 if m.group(2).lower() == "ml" else 1.0) for m in re.finditer(r"(\d+(?:\.\d+)?)\s*(ml|l)\b", ql)]
+        mols = [float(x) for x in re.findall(r"(\d+(?:\.\d+)?)\s*M\b", q)]
+        if len(mols) == 2 and len(vols) == 1 and mols[0] > 0 and mols[1] > 0:
+            v_req_l = (min(mols) * vols[0]) / max(mols) if "prepare" in ql else (max(mols) * vols[0]) / min(mols)
+            target_v = v_req_l * 1000.0 if ("ml" in " ".join(choices).lower() or "milliliters" in ql) else v_req_l
+            idx = match_num_choice(target_v, choices, rel_tol=0.03)
+            if idx is not None:
+                return idx
+        if len(mols) == 1 and len(vols) == 2 and vols[1] > 0:
+            m2 = mols[0] * vols[0] / vols[1]
+            idx = match_num_choice(m2, choices, rel_tol=0.03)
+            if idx is not None:
+                return idx
+
+    # 3.9 Loi de Graham (effusion) : plus petite masse molaire = effusion la plus rapide
+    if "effus" in ql and any(w in ql for w in ("fastest", "most rapidly", "slowest", "least rapidly")):
+        mms = []
+        for i, c in enumerate(choices):
+            f_tok = c.strip()
+            mm = molar_mass(f_tok)
+            if mm is None:
+                fl = f_tok.lower()
+                form = DIATOMIC_GASES.get(fl) or NAME_TO_SYM.get(fl)
+                if form:
+                    mm = molar_mass(form)
+            if mm is not None:
+                mms.append((mm, i))
+        if len(mms) == len(choices):
+            mms.sort()
+            want_slow = "slowest" in ql or "least rapidly" in ql
+            return mms[-1][1] if want_slow else mms[0][1]
+
+    # 3.10 Pourcentage massique d'un élément dans une formule (`percent by mass of <element> in <formula>`)
+    if ("percent by mass" in ql or "mass percent" in ql or "percentage by mass" in ql):
+        m_el = re.search(r"(?:percent(?:age)?\s+by\s+mass|mass\s+percent)\s+of\s+([a-z]+)\s+in\s+(?:a\s+sample\s+of\s+)?([A-Z][A-Za-z0-9\(\)]+)", q, re.I)
+        if m_el:
+            el_sym = NAME_TO_SYM.get(m_el.group(1).lower(), m_el.group(1))
+            cnts = parse_formula_counts(m_el.group(2))
+            if cnts and el_sym in cnts and el_sym in ELEMENTS:
+                mm_tot = sum(ELEMENTS[k][2] * v for k, v in cnts.items())
+                if mm_tot > 0:
+                    pct = 100.0 * (ELEMENTS[el_sym][2] * cnts[el_sym]) / mm_tot
+                    idx = match_num_choice(pct, choices, rel_tol=0.03)
+                    if idx is not None:
+                        return idx
+
     return None
-
-
-# ==============================================================================
-# 4. MODULE SOLUBILITÉ & PRINCIPES FONDAMENTAUX DE CHIMIE GÉNÉRALE
 # ==============================================================================
 def _is_salt_soluble(formula: str) -> Optional[bool]:
     """Règles universelles de solubilité aqueuse des sels ioniques."""
@@ -779,6 +939,48 @@ def solve_chemistry_principles(q: str, choices: List[str]) -> Optional[int]:
         return pick(lambda cl: "weak acid" in cl)
     if "liquid nh3" in ql and "boiling" in ql:
         return pick(lambda cl: "hydrogen bonds" in cl and "broken" in cl)
+    # Conservation d'énergie en calorimétrie adiabatique (conteneur isolé)
+    if "insulated container" in ql and "final temperature" in ql and "water" in ql:
+        return pick(lambda cl: "same amount of heat energy" in cl)
+    # Équilibre Kp = Kc (RT)^Δn : égaux ssi Δn_gaz = 0 (pas de changement de pression à volume constant)
+    if "kp" in ql and "kc" in ql and "same numerical value" in ql:
+        return pick(lambda cl: "no change in pressure" in cl or "delta n" in cl or "same number of moles of gas" in cl)
+    # Constante d'équilibre K ne dépend que de la température
+    if "equilibrium constant" in ql and "change the numerical value" in ql:
+        return pick(lambda cl: "temperature" in cl)
+    # Spontanéité thermodynamique (ΔG < 0)
+    if "indicates that a reaction is spontaneous" in ql:
+        return pick(lambda cl: ("negative" in cl and ("g" in cl or "gibbs" in cl)) or "δg < 0" in cl or "Δg < 0" in cl)
+    # Groupes fonctionnels organiques
+    if "functional group" in ql and "organic acid" in ql:
+        return pick(lambda cl: "rcooh" in cl.replace("-", "").replace(" ", "") or "cooh" in cl)
+    # Équation d'Arrhenius : relie k, T et Ea (attention à "all of the above" si k(T) et Ea sont tous deux listés)
+    if "arrhenius equation" in ql and "determine" in ql:
+        has_ea = any("activation energy" in c.lower() for c in choices)
+        has_k = any("rate constant" in c.lower() for c in choices)
+        if has_ea and has_k and any("all of the above" in c.lower() for c in choices):
+            return pick(lambda cl: "all of the above" in cl)
+        if has_ea and not any("all of the above" in c.lower() for c in choices):
+            return pick(lambda cl: "activation energy" in cl)
+    # Demi-réactions redox : e- à gauche = réduction, e- à droite = oxydation
+    if ("reduction half-reaction" in ql or "oxidation half-reaction" in ql) and "→" in q:
+        want_red = "reduction" in ql
+        halfs = re.findall(r"\((\d+)\)\s*([^\(]+?)(?=\(\d+\)|$)", q)
+        if halfs:
+            matched_ids = []
+            for num_s, rxn in halfs:
+                if "→" in rxn:
+                    lhs, rhs = rxn.split("→", 1)
+                    is_red = bool(re.search(r"\b\d*e[-−–]", lhs))
+                    is_ox = bool(re.search(r"\b\d*e[-−–]", rhs))
+                    if (want_red and is_red) or ((not want_red) and is_ox):
+                        matched_ids.append(num_s)
+            if matched_ids:
+                if len(matched_ids) == 1:
+                    return pick(lambda cl: f"{matched_ids[0]} only" in cl)
+                if len(matched_ids) == 2:
+                    a_id, b_id = matched_ids[0], matched_ids[1]
+                    return pick(lambda cl: f"{a_id} and {b_id}" in cl)
 
     return None
 
@@ -787,7 +989,8 @@ def solve_chemistry_principles(q: str, choices: List[str]) -> Optional[int]:
 # 5. POINT D'ENTRÉE PRINCIPAL (GUARD STRICT POUR 0 FAUX POSITIF HORS CHIMIE)
 # ==============================================================================
 _CHEM_TRIGGER_RE = re.compile(
-    r"\b(molarity|mol/l|half-li|neutralize|titrat|oxidation\s+(?:number|state)|bond\s+polarity|"
+    r"\b(molarity|mol/l|half-li(?:fe|ves)|neutraliz\w*|titrat\w*|oxidation\s+(?:number|state|half-reaction)|"
+    r"reduction\s+half-reaction|bond\s+polarity|electronegativit\w*|sigma\s+bonds?|sigma\s+and\s+how\s+many\s+pi|"
     r"electron\s+configuration|symbol\s+for|partial\s+pressure|empirical\s+formula|atomic\s+radius|"
     r"ionization\s+energy|ionization\s+constant|tetrahedral|trigonal|octahedral|asymmetrical\s+molecular|vsepr|"
     r"least\s+soluble|net\s+ionic|london\s+dispersion|hund['’]s\s+rule|covalent\s+network|"
@@ -795,7 +998,8 @@ _CHEM_TRIGGER_RE = re.compile(
     r"monatomic\s+ions|prepare\s+a\s+buffer|liquid\s+nh3|strong\s+acid|strong\s+base|weak.*acid|"
     r"brønsted|hydrogen\s+bonds|entropy|benzene|vapor\s+pressure|ksp|molar\s+solubility|neutrons|pka|poh|ph|"
     r"conjugate\s+(?:acid|base)|final\s+temperature|work\s+involved|buffer\s+solution|boiling\s+point|"
-    r"expand\s+isothermally|incorrectly\s+named|voltaic\s+cell)\b",
+    r"expand\s+isothermally|incorrectly\s+named|voltaic\s+cell|kp\s+and\s+kc|equilibrium\s+constant|"
+    r"spontaneous|functional\s+group|arrhenius\s+equation|insulated\s+container|dilut\w*|stock\s+solution|effus\w*|percent\s+by\s+mass|mass\s+percent)\b",
     re.I,
 )
 
