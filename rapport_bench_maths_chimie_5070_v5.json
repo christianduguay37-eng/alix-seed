@@ -1,0 +1,48 @@
+{
+  "mmlu_hs_math_270": {
+    "score": 162,
+    "total": 270,
+    "pct": 60.0,
+    "score_100": 74,
+    "exact_ok": 115,
+    "exact_hits": 115,
+    "p50_ms": 134.34,
+    "elapsed_s": 35.53,
+    "tokens": 0
+  },
+  "mmlu_hs_chem_203": {
+    "score": 98,
+    "total": 203,
+    "pct": 48.28,
+    "score_100": 66,
+    "exact_ok": 65,
+    "exact_hits": 68,
+    "p50_ms": 129.93,
+    "elapsed_s": 21.1,
+    "tokens": 0
+  },
+  "mmlu_formal_logic_126": {
+    "score": 125,
+    "total": 126,
+    "pct": 99.21,
+    "score_100": 100,
+    "exact_ok": 124,
+    "exact_hits": 124,
+    "p50_ms": 0.11,
+    "elapsed_s": 0.3,
+    "tokens": 0
+  },
+  "mmlu_hs_physics_151": {
+    "score": 112,
+    "total": 151,
+    "pct": 74.17,
+    "score_100": 76,
+    "exact_ok": 98,
+    "exact_hits": 100,
+    "p50_ms": 0.24,
+    "elapsed_s": 9.31,
+    "tokens": 0
+  },
+  "new_math_16": 16,
+  "new_chem_16": 16
+}

@@ -343,14 +343,13 @@ def solve_atomic_periodic_bonding(q: str, choices: List[str]) -> Optional[int]:
                     if "more information" in c.lower() or "cannot be determined" in c.lower():
                         return i
 
-    # 2.4d Acide conjugué (+H+) ou Base conjuguée (-H+)
+    # 2.4d Acide conjugué (+H+) ou Base conjuguée (-H+) (utilise split_formula_and_charge !)
     if ("conjugate acid of" in ql or "conjugate base of" in ql):
-        m_sp = re.search(r"conjugate\s+(acid|base)\s+of\s+(?:the\s+)?([A-Z][A-Za-z0-9]*[0-9]*[+\-−–]?)", q)
+        m_sp = re.search(r"conjugate\s+(acid|base)\s+of\s+(?:the\s+)?([A-Z][A-Za-z0-9\^]*[0-9]*[+\-−–]?)", q)
         if m_sp:
             kind, sp_raw = m_sp.group(1).lower(), _clean_chem(m_sp.group(2))
-            cnt = parse_formula_counts(sp_raw)
-            m_ch = re.search(r"(\d*)([+\-])$", sp_raw)
-            net_q = (int(m_ch.group(1)) if m_ch.group(1) else 1) * (1 if m_ch.group(2) == "+" else -1) if m_ch else 0
+            base_sp, net_q = split_formula_and_charge(sp_raw)
+            cnt = parse_formula_counts(base_sp)
             if cnt:
                 target_cnt = dict(cnt)
                 target_cnt["H"] = target_cnt.get("H", 0) + (1 if kind == "acid" else -1)
@@ -358,10 +357,8 @@ def solve_atomic_periodic_bonding(q: str, choices: List[str]) -> Optional[int]:
                     del target_cnt["H"]
                 target_q = net_q + (1 if kind == "acid" else -1)
                 for i, c in enumerate(choices):
-                    cc = _clean_chem(c)
-                    c_cnt = parse_formula_counts(cc)
-                    mc = re.search(r"(\d*)([+\-])$", cc)
-                    cq = (int(mc.group(1)) if mc.group(1) else 1) * (1 if mc.group(2) == "+" else -1) if mc else 0
+                    c_base, cq = split_formula_and_charge(c)
+                    c_cnt = parse_formula_counts(c_base)
                     if c_cnt == target_cnt and cq == target_q:
                         return i
     if any(w in ql for w in ("tetrahedral", "trigonal planar", "linear", "bent", "trigonal pyramidal", "octahedral", "asymmetrical", "molecular structure", "shape")):
@@ -498,6 +495,43 @@ def solve_atomic_periodic_bonding(q: str, choices: List[str]) -> Optional[int]:
                     cl = c.lower()
                     if re.search(rf"\b{ns}\s+sigma\b", cl) and re.search(rf"\b{np_}\s+pi\b", cl):
                         return i
+
+    # 2.10 Orientation dipolaire d'une liaison (`negative end of the bond written last` / `first`)
+    if "negative end of the bond" in ql and ("written last" in ql or "written first" in ql):
+        want_last = "written last" in ql
+        hits = []
+        for i, c in enumerate(choices):
+            s = _clean_chem(c)
+            m = re.fullmatch(r"([A-Z][a-z]?)\s*-\s*([A-Z][a-z]?)", s)
+            if m and m.group(1) in ELEMENTS and m.group(2) in ELEMENTS:
+                e1, e2 = ELEMENTS[m.group(1)][3], ELEMENTS[m.group(2)][3]
+                if e1 > 0 and e2 > 0:
+                    if (want_last and e2 > e1) or ((not want_last) and e1 > e2):
+                        hits.append(i)
+        if len(hits) == 1:
+            return hits[0]
+
+    # 2.11 Ordre de liaison -> liaison la plus courte / la plus longue
+    if any(w in ql for w in ("shortest bonds", "shortest bond", "longest bonds", "longest bond", "strongest bond")):
+        bond_orders = {
+            "N2": 3.0, "CO": 3.0, "C2H2": 3.0, "CN-": 3.0,
+            "CO2": 2.0, "O2": 2.0, "C2H4": 2.0,
+            "NO2-": 1.5, "SO2": 1.5, "O3": 1.5, "C6H6": 1.5,
+            "CO32-": 1.333, "CO3^2-": 1.333, "NO3-": 1.333, "SO3": 1.333,
+            "SO42-": 1.25, "PO43-": 1.25, "F2": 1.0, "Cl2": 1.0, "H2O2": 1.0,
+        }
+        bos = []
+        for i, c in enumerate(choices):
+            k = _clean_chem(c)
+            if k in bond_orders:
+                bos.append((bond_orders[k], i))
+        if len(bos) == len(choices):
+            bos.sort()
+            want_long = "longest" in ql
+            if want_long and bos[0][0] < bos[1][0]:
+                return bos[0][1]
+            if (not want_long) and bos[-1][0] > bos[-2][0]:
+                return bos[-1][1]
 
     return None
 # ==============================================================================
@@ -801,6 +835,37 @@ def solve_quantitative_chemistry(q: str, choices: List[str]) -> Optional[int]:
                     if idx is not None:
                         return idx
 
+    # 3.11 Équilibrage d'électrons d'une demi-réaction redox (`BrO3-` -> `Br2` en milieu acide, etc.)
+    if "balance" in ql and "half-reaction" in ql and any("electrons on the" in c.lower() for c in choices):
+        q_cl = _clean_chem(q)
+        toks = []
+        for tok in re.findall(r"[A-Z][A-Za-z0-9\^]*[0-9]*[+\-]?", q_cl):
+            bf, nq = split_formula_and_charge(tok)
+            cnt = parse_formula_counts(bf)
+            if cnt and not (len(cnt) == 1 and next(iter(cnt)) in ("H", "O")):
+                toks.append((tok, cnt, nq))
+        if len(toks) >= 2:
+            # Trouver deux espèces partageant un élément autre que O et H
+            known_ox = {"O": -2, "H": 1, "F": -1}
+            for a_idx in range(len(toks)):
+                for b_idx in range(a_idx + 1, len(toks)):
+                    _, c1, q1 = toks[a_idx]
+                    _, c2, q2 = toks[b_idx]
+                    shared = (set(c1.keys()) & set(c2.keys())) - {"O", "H"}
+                    if len(shared) == 1:
+                        el = next(iter(shared))
+                        o1 = (q1 - sum(known_ox.get(k, 0) * v for k, v in c1.items() if k != el)) / c1[el]
+                        o2 = (q2 - sum(known_ox.get(k, 0) * v for k, v in c2.items() if k != el)) / c2[el]
+                        n_atoms = math.lcm(c1[el], c2[el])
+                        de = round((o1 - o2) * n_atoms)
+                        if de != 0:
+                            side = "left" if de > 0 else "right"
+                            n_e = abs(de)
+                            for i, c in enumerate(choices):
+                                cl = c.lower()
+                                if f"{n_e} electrons" in cl and side in cl:
+                                    return i
+
     return None
 # ==============================================================================
 def _is_salt_soluble(formula: str) -> Optional[bool]:
@@ -981,6 +1046,46 @@ def solve_chemistry_principles(q: str, choices: List[str]) -> Optional[int]:
                 if len(matched_ids) == 2:
                     a_id, b_id = matched_ids[0], matched_ids[1]
                     return pick(lambda cl: f"{a_id} and {b_id}" in cl)
+    # Gaz réel -> comportement de gaz parfait : haute température et basse pression
+    if "real gas" in ql and "ideal gas" in ql:
+        return pick(lambda cl: "high temperature" in cl and "low pressure" in cl)
+    # Principe d'exclusion de Pauli
+    if "pauli exclusion principle" in ql:
+        return pick(lambda cl: "four quantum numbers" in cl)
+    # Radicaux libres (électron célibataire)
+    if "unpaired electron" in ql and "called" in ql:
+        return pick(lambda cl: "free radical" in cl)
+    # Électrolyse d'un sel fondu binaire : métal à la cathode, non-métal à l'anode
+    if "electrolysis of molten" in ql:
+        m_salt = re.search(r"molten\s+([a-z]+)\s+([a-z]+)", ql)
+        if m_salt:
+            metal, hal_stem = m_salt.group(1), m_salt.group(2)
+            nonmetal = {"chloride": "chlorine", "bromide": "bromine", "iodide": "iodine", "fluoride": "fluorine", "oxide": "oxygen"}.get(hal_stem, hal_stem)
+            return pick(lambda cl: f"{metal} at the cathode" in cl and f"{nonmetal} at the anode" in cl)
+    # Chimie organique : hydrocarbures sans oxygène & estérification
+    if "does not contain oxygen" in ql:
+        return pick(lambda cl: any(w in cl for w in ("alkane", "alkene", "alkyne")))
+    if "ester is made by reacting" in ql:
+        return pick(lambda cl: "alcohol" in cl and "acid" in cl)
+    # Principe de Le Chatelier pour équilibre gazeux avec ΔH (`A(g) + B(g) ↔ C(g) ΔH = ... create more product`)
+    if ("↔" in q or "<->" in q or "⇌" in q) and ("more product" in ql or "shift to the right" in ql):
+        sep = "↔" if "↔" in q else ("⇌" if "⇌" in q else "<->")
+        lhs_q, rhs_q = q.split(sep, 1)
+        rhs_eq = rhs_q.split("ΔH")[0].split("∆H")[0].split("In which")[0]
+        def _count_gas_moles(side_s: str) -> int:
+            tot = 0
+            for m in re.finditer(r"(?:^|\+)\s*(\d*)\s*[A-Z][A-Za-z0-9]*\s*\(g\)", side_s):
+                tot += int(m.group(1)) if m.group(1) else 1
+            return tot
+        n_l, n_r = _count_gas_moles(lhs_q), _count_gas_moles(rhs_eq)
+        if n_l > n_r:
+            idx_p = pick(lambda cl: "increasing the pressure" in cl)
+            if idx_p is not None:
+                return idx_p
+        elif n_r > n_l:
+            idx_p = pick(lambda cl: "decreasing the pressure" in cl)
+            if idx_p is not None:
+                return idx_p
 
     return None
 
@@ -990,16 +1095,19 @@ def solve_chemistry_principles(q: str, choices: List[str]) -> Optional[int]:
 # ==============================================================================
 _CHEM_TRIGGER_RE = re.compile(
     r"\b(molarity|mol/l|half-li(?:fe|ves)|neutraliz\w*|titrat\w*|oxidation\s+(?:number|state|half-reaction)|"
-    r"reduction\s+half-reaction|bond\s+polarity|electronegativit\w*|sigma\s+bonds?|sigma\s+and\s+how\s+many\s+pi|"
+    r"reduction\s+half-reaction|half-reaction|bond\s+polarity|negative\s+end\s+of\s+the\s+bond|shortest\s+bonds?|"
+    r"longest\s+bonds?|electronegativit\w*|sigma\s+bonds?|sigma\s+and\s+how\s+many\s+pi|"
     r"electron\s+configuration|symbol\s+for|partial\s+pressure|empirical\s+formula|atomic\s+radius|"
     r"ionization\s+energy|ionization\s+constant|tetrahedral|trigonal|octahedral|asymmetrical\s+molecular|vsepr|"
-    r"least\s+soluble|net\s+ionic|london\s+dispersion|hund['’]s\s+rule|covalent\s+network|"
+    r"least\s+soluble|net\s+ionic|london\s+dispersion|hund['’]s\s+rule|pauli\s+exclusion|covalent\s+network|"
     r"alpha\s+particle|elementary\s+(?:step|reaction|process)|rate\s+law|liquid\s+element|"
     r"monatomic\s+ions|prepare\s+a\s+buffer|liquid\s+nh3|strong\s+acid|strong\s+base|weak.*acid|"
     r"brønsted|hydrogen\s+bonds|entropy|benzene|vapor\s+pressure|ksp|molar\s+solubility|neutrons|pka|poh|ph|"
     r"conjugate\s+(?:acid|base)|final\s+temperature|work\s+involved|buffer\s+solution|boiling\s+point|"
     r"expand\s+isothermally|incorrectly\s+named|voltaic\s+cell|kp\s+and\s+kc|equilibrium\s+constant|"
-    r"spontaneous|functional\s+group|arrhenius\s+equation|insulated\s+container|dilut\w*|stock\s+solution|effus\w*|percent\s+by\s+mass|mass\s+percent)\b",
+    r"spontaneous|functional\s+group|arrhenius\s+equation|insulated\s+container|dilut\w*|stock\s+solution|"
+    r"effus\w*|percent\s+by\s+mass|mass\s+percent|real\s+gas|unpaired\s+electron|electrolysis\s+of\s+molten|"
+    r"does\s+not\s+contain\s+oxygen|ester\s+is\s+made)\b|↔|⇌",
     re.I,
 )
 

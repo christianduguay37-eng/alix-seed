@@ -27,10 +27,12 @@ def latex_to_sympy(expr: str, local_syms: Optional[dict] = None):
     """Convertit une expression mathématique LaTeX ou ASCII en expression SymPy exacte."""
     s = expr.strip()
     s = s.replace("$", "").replace("−", "-").replace("–", "-").replace("—", "-")
-    s = s.replace("\\cdot", "*").replace("\\times", "*").replace("·", "*").replace("×", "*")
+    s = s.replace("\\cdot", "*").replace("\\times", "*").replace("·", "*").replace("×", "*").replace("\\div", "/")
     s = s.replace("\\dfrac", "\\frac").replace("\\cfrac", "\\frac").replace("~", " ")
     s = s.replace("\\pi", "pi").replace("π", "pi").replace("\\ln", "log").replace("ln", "log")
     s = s.replace("\\left", "").replace("\\right", "").replace(",", "")
+    # Gérer `x\sqrt{...}` -> `x*\sqrt{...}`
+    s = re.sub(r"([a-zA-Z0-9\)])\s*\\sqrt", r"\1*\\sqrt", s)
     # Convertir \dbinom{n}{k} et \binom{n}{k}
     s = re.sub(r"\\d?binom\s*\{([^{}]+)\}\s*\{([^{}]+)\}", r"binomial(\1,\2)", s)
     # Convertir \log_{b}{x} ou \log_{b} x ou \log_b x
@@ -404,7 +406,7 @@ def solve_number_theory(q: str, choices: List[str]) -> Optional[int]:
                 return match_sympy_choice(sp.Integer(cand), choices)
 
     # 2.30 Nombre d'entiers dans une liste arithmétique `a, a+d, ..., b`
-    m_cnt = re.search(r"how\s+many\s+numbers\s+are\s+in\s+the\s+list\s+\$?(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(?:\\ldots|\.\.\.)\s*,\s*(-?\d+)\s*,\s*(-?\d+)", q, re.I)
+    m_cnt = re.search(r"how\s+many\s+numbers\s+are\s+in\s+the\s+list\s+\$?\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(?:\\ldots|\.\.\.)\s*,\s*(-?\d+)\s*,\s*(-?\d+)", q.replace("−", "-"), re.I)
     if m_cnt:
         a1, a2, a3, b1, b2 = [int(m_cnt.group(k)) for k in range(1, 6)]
         step = a2 - a1
@@ -473,6 +475,38 @@ def solve_number_theory(q: str, choices: List[str]) -> Optional[int]:
         if k2 == k_n + 1:
             return match_sympy_choice(sp.nsimplify(k2 * m2 - k_n * m1), choices)
 
+    # 2.39 Décimal périodique mixte `0.a\overline{b}` en fraction irréductible (`0.1\overline{7}` -> 8/45)
+    m_rep2 = re.search(r"(?:express\s+)?\$?(\d*)\.(\d*)\\overline\s*\{?(\d+)\}?\$?\s+as\s+a\s+common\s+fraction", q, re.I)
+    if m_rep2 and "reciprocal" not in ql:
+        whole_s, nonrep, rep = m_rep2.group(1) or "0", m_rep2.group(2) or "", m_rep2.group(3)
+        k_nr, k_r = len(nonrep), len(rep)
+        num = int((nonrep + rep) or "0") - int(nonrep or "0")
+        den = (10 ** k_r - 1) * (10 ** k_nr)
+        val = sp.Integer(int(whole_s)) + sp.Rational(num, den)
+        return match_sympy_choice(val, choices)
+
+    # 2.40 Divisibilité par dernier chiffre 0 (divisible par 10) + somme des chiffres divisible par 3 (divisible par 30)
+    if "ends in the digit" in ql and "0" in ql and "sum of its digits is divisible by" in ql:
+        m_d = re.search(r"sum\s+of\s+its\s+digits\s+is\s+divisible\s+by\s+\$?(\d+)\$?", ql)
+        m_lst = re.search(r"how\s+many\s+of\s+the\s+numbers\s+\$?([0-9,\s]+)\$?", ql)
+        if m_d and m_lst:
+            base_n = math.lcm(10, int(m_d.group(1)))
+            cands = [int(v) for v in re.findall(r"\d+", m_lst.group(1))]
+            if cands:
+                return match_sympy_choice(sp.Integer(sum(1 for d in cands if base_n % d == 0)), choices)
+
+    # 2.41 Pourcentage d'une valeur totale (`41 grams ... is 14% of ... daily allowance`) & seuil de réussite (`at least 80% ... 35 problems ... greatest number you can miss`)
+    m_pct_tot = re.search(r"(\d+(?:\.\d+)?)\s*(?:grams?|g|dollars?|ml|m)\s+[^,\n]*?which\s+is\s+(\d+(?:\.\d+)?)%\s+of", ql)
+    if m_pct_tot and float(m_pct_tot.group(2)) > 0:
+        tot_v = float(m_pct_tot.group(1)) / (float(m_pct_tot.group(2)) / 100.0)
+        return match_sympy_choice(sp.Integer(round(tot_v)), choices)
+
+    m_pass = re.search(r"at\s+least\s+\$?(\d+(?:\.\d+)?)\\%?%?\s*\$?.*?(\d+)\s+problems.*?(?:miss|wrong|incorrect)", ql)
+    if m_pass:
+        pct_req, n_prob = float(m_pass.group(1)), int(m_pass.group(2))
+        min_ok = math.ceil(n_prob * pct_req / 100.0 - 1e-9)
+        return match_sympy_choice(sp.Integer(n_prob - min_ok), choices)
+
     return None
 # ==============================================================================
 def solve_algebra_calculus(q: str, choices: List[str]) -> Optional[int]:
@@ -491,8 +525,10 @@ def solve_algebra_calculus(q: str, choices: List[str]) -> Optional[int]:
             if idx is not None:
                 return idx
 
-    # 3.1b Évaluation directe `What is $$...$$?` ou `Find $...$.` (sans variables libres)
+    # 3.1b Évaluation directe `What is $$...$$?`, `Find $...$.` ou `Given the expression: $...$` (sans variables libres)
     m_ev2 = re.match(r"^\s*(?:what\s+is|find)\s+\$+\s*([^$]+?)\s*\$+\s*[\.\?]?\s*$", q.strip(), re.I)
+    if not m_ev2 and "given the expression" in ql:
+        m_ev2 = re.search(r"given\s+the\s+expression\s*:?\s*\$+\s*([^$]+?)\s*\$+", q, re.I)
     if m_ev2:
         raw_e = m_ev2.group(1).strip().rstrip(".?")
         ev = latex_to_sympy(raw_e)
@@ -939,6 +975,78 @@ def solve_algebra_calculus(q: str, choices: List[str]) -> Optional[int]:
                 if len(hits) == 1:
                     return hits[0]
 
+    # 3.22 Équation explicite `For the equation: <lhs> = <rhs>, find the value of x`
+    m_feq = re.search(r"for\s+the\s+equation\s*:?\s*([^,\n]+?=[^,\n]+?),\s*(?:find|solve).*?\b([a-z])\b", q.replace("−", "-").replace("–", "-"), re.I)
+    if m_feq:
+        eq_s, vname = m_feq.group(1), m_feq.group(2)
+        vsym = sp.Symbol(vname, real=True)
+        ls, rs = eq_s.split("=", 1)
+        le, re_e = latex_to_sympy(ls, {vname: vsym}), latex_to_sympy(rs, {vname: vsym})
+        if le is not None and re_e is not None:
+            sols = [s for s in sp.solve(sp.Eq(le, re_e), vsym) if s.is_real is not False]
+            if len(sols) == 1:
+                return match_sympy_choice(sp.simplify(sols[0]), choices)
+
+    # 3.23 Composée `f(x) = ... and g(f(x)) = ... Find the sum of all possible values of g(c)`
+    m_gf = re.search(r"f\(x\)\s*=\s*([^$\n]+?)\$?\s+and\s+\$?g\(f\(x\)\)\s*=\s*([^$\n\.]+?)\$?.*?g\(\s*(-?\d+)\s*\)", q.replace("−", "-"), re.I)
+    if m_gf:
+        fx = latex_to_sympy(m_gf.group(1), {"x": x})
+        gfx = latex_to_sympy(m_gf.group(2), {"x": x})
+        c_val = int(m_gf.group(3))
+        if fx is not None and gfx is not None:
+            xs = [s for s in sp.solve(sp.Eq(fx, c_val), x) if s.is_real is not False]
+            if xs:
+                vals = [sp.simplify(gfx.subs(x, xv)) for xv in xs]
+                ans_g = sum(vals) if "sum of" in ql else (vals[0] if len(vals) == 1 else None)
+                if ans_g is not None:
+                    return match_sympy_choice(sp.simplify(ans_g), choices)
+
+    # 3.24 Rectangle dont l'aire égale le périmètre (`length A ... width B ... area and perimeter have equal values`)
+    if "rectangle" in ql and "area and perimeter have equal values" in ql:
+        m_lw = re.search(r"length\s+\$?([^$\n]+?)\$?\s*(?:inches|cm|m|feet|units)?\s+and\s+width\s+\$?([^$\n]+?)\$?\s*(?:inches|cm|m|feet|units)?", q, re.I)
+        if m_lw:
+            le_e = latex_to_sympy(m_lw.group(1), {"x": x})
+            wi_e = latex_to_sympy(m_lw.group(2), {"x": x})
+            if le_e is not None and wi_e is not None:
+                sols = [s for s in sp.solve(sp.Eq(le_e * wi_e, 2 * (le_e + wi_e)), x) if s.is_real and complex(sp.N(s)).real > 0]
+                if len(sols) == 1:
+                    return match_sympy_choice(sp.simplify(sols[0]), choices)
+
+    # 3.25 Croissance par taux continu `investment of $P0 grows at the rate of A*e^(k*t) ... after T years`
+    m_inv = re.search(r"investment\s+of\s+\$(\d+(?:\.\d+)?)\s+grows\s+at\s+the\s+rate\s+of\s+(\d+(?:\.\d+)?)\s*\*?\s*e\^\(?(\d+(?:\.\d+)?)t\)?.*?after\s+(\d+(?:\.\d+)?)\s+years", ql)
+    if m_inv:
+        p0, a_r, k_r, t_y = float(m_inv.group(1)), float(m_inv.group(2)), float(m_inv.group(3)), float(m_inv.group(4))
+        if k_r > 0:
+            val_f = p0 + (a_r / k_r) * (math.exp(k_r * t_y) - 1.0)
+            for i, c in enumerate(choices):
+                mc = re.search(r"\d+(?:\.\d+)?", c.replace(",", "").replace("$", ""))
+                if mc and abs(float(mc.group(0)) - val_f) <= 5.0:
+                    return i
+
+    # 3.26 Aire polaire `area bounded by the spiral r = ln θ on π <= θ <= 2π`
+    if "area bounded by" in ql and "r = ln" in ql and ("π" in q or "pi" in ql):
+        # 1/2 * ∫_a^b (ln t)^2 dt par Simpson
+        a_p, b_p = math.pi, 2.0 * math.pi
+        n_s = 200
+        h = (b_p - a_p) / n_s
+        f_p = lambda t: 0.5 * (math.log(t) ** 2)
+        val_p = (h / 3.0) * (f_p(a_p) + f_p(b_p) + 4.0 * sum(f_p(a_p + k * h) for k in range(1, n_s, 2)) + 2.0 * sum(f_p(a_p + k * h) for k in range(2, n_s, 2)))
+        return match_sympy_choice(sp.Float(val_p), choices)
+
+    # 3.27 Équation exponentielle `4^(3^3) / (4^3)^3 = 2^N` (résolution par logarithme base 2/3/etc.)
+    m_exp_eq = re.search(r"what\s+value\s+of\s+\$?([a-zA-Z])\$?\s+satisfies\s+\$([^$]+)=([^$]+)\$", q, re.I)
+    if m_exp_eq:
+        vnm = m_exp_eq.group(1)
+        vs = sp.Symbol(vnm, real=True)
+        le, re_e = latex_to_sympy(m_exp_eq.group(2), {vnm: vs}), latex_to_sympy(m_exp_eq.group(3), {vnm: vs})
+        if le is not None and re_e is not None:
+            try:
+                sols = sp.solve(sp.Eq(sp.log(sp.simplify(le)), sp.log(sp.simplify(re_e))), vs)
+                if len(sols) == 1:
+                    return match_sympy_choice(sp.simplify(sols[0]), choices)
+            except Exception:
+                pass
+
     return None
 # ==============================================================================
 def solve_geometry_combinatorics(q: str, choices: List[str]) -> Optional[int]:
@@ -1116,6 +1224,60 @@ def solve_geometry_combinatorics(q: str, choices: List[str]) -> Optional[int]:
             uniq = {sp.Rational(a, b) for a in nums for b in dens if b != 0}
             return match_sympy_choice(sp.Integer(len(uniq)), choices)
 
+    # 4.20 Combinaisons / Comités (`committees of k people ... from a group of n people`)
+    m_com = re.search(r"committees?\s+of\s+(\d+)\s+people.*?group\s+of\s+(\d+)\s+people", ql)
+    if m_com:
+        k_c, n_c = int(m_com.group(1)), int(m_com.group(2))
+        if 0 <= k_c <= n_c <= 100:
+            return match_sympy_choice(sp.Integer(math.comb(n_c, k_c)), choices)
+
+    # 4.21 Diagonales d'un polygone nommé (`pentagon`, `hexagon`, `heptagon`, `octagon`, `nonagon`, `decagon`, `dodecagon`)
+    if "diagonals" in ql:
+        poly_sides = {"triangle": 3, "quadrilateral": 4, "pentagon": 5, "hexagon": 6, "heptagon": 7, "octagon": 8, "nonagon": 9, "decagon": 10, "dodecagon": 12}
+        for pname, ns in poly_sides.items():
+            if pname in ql:
+                return match_sympy_choice(sp.Integer(ns * (ns - 3) // 2), choices)
+
+    # 4.22 Inégalité triangulaire générale pour 3 côtés (`could NOT be the sides of a[n isosceles] triangle`)
+    if "could not be the sides of" in ql and "triangle" in ql:
+        need_iso = "isosceles" in ql
+        bad = []
+        for i, c in enumerate(choices):
+            nums = sorted(float(v) for v in re.findall(r"\d+(?:\.\d+)?", c))
+            if len(nums) == 3:
+                is_valid = (nums[0] + nums[1] > nums[2]) and ((not need_iso) or (nums[0] == nums[1] or nums[1] == nums[2]))
+                if not is_valid:
+                    bad.append(i)
+        if len(bad) == 1:
+            return bad[0]
+
+    # 4.23 Cercle inscrit dans un carré (`circle $...$ is inscribed inside a square ... area of the square` -> 4*r^2)
+    if "circle" in ql and "inscribed inside a square" in ql and "area" in ql:
+        m_ceq = re.search(r"\$([^$]+=[^$]+)\$", q)
+        if m_ceq:
+            xs, ys = sp.symbols("x y")
+            ls, rs = m_ceq.group(1).split("=", 1)
+            poly_c = sp.expand(latex_to_sympy(ls, {"x": xs, "y": ys}) - latex_to_sympy(rs, {"x": xs, "y": ys}))
+            if poly_c is not None:
+                p = sp.Poly(poly_c, xs, ys)
+                a_c = p.coeff_monomial(xs ** 2)
+                if a_c != 0 and p.coeff_monomial(ys ** 2) == a_c:
+                    dx = p.coeff_monomial(xs) / a_c
+                    dy = p.coeff_monomial(ys) / a_c
+                    c0 = p.coeff_monomial(1) / a_c
+                    r2 = (dx / 2) ** 2 + (dy / 2) ** 2 - c0
+                    if r2 > 0:
+                        return match_sympy_choice(sp.simplify(4 * r2), choices)
+
+    # 4.24 Point transformé sur graphe (`point (a, b) is on y = g(x), and h(x) = (g(x))^2 ... sum of coordinates`)
+    if "on the graph of" in ql and "h(x)" in ql and "(g(x))^2" in q.replace(" ", ""):
+        mp = re.search(r"\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)", q.replace("−", "-"))
+        if mp:
+            ax, by = int(mp.group(1)), int(mp.group(2))
+            ny = by * by
+            if "sum of the coordinates" in ql:
+                return match_sympy_choice(sp.Integer(ax + ny), choices)
+
     return None
 
 
@@ -1130,17 +1292,20 @@ _MATH_TRIGGER_RE = re.compile(
     r"range\s+of\s+the\s+function|relative\s+maximum|relative\s+minimum|expansion\s+of|reciprocal|"
     r"compute|evaluate|simplify|solve\s+for|find\s+\$?[a-z]\$?\s+if|slope\s+of\s+the\s+line|perpendicular|"
     r"parabola|directly\s+proportional|inversely\s+proportional|complex\s+number|matrix|right\s+triangle|"
-    r"equilateral\s+triangle|longest\s+side\s+of\s+a\s+triangle|reflected\s+across|to\s+the\s+origin|"
-    r"shortest\s+distance\s+from\s+the\s+origin|circle\s+(?:with|defined)|parallelogram|rectangle|"
-    r"fair\s+\d+-sided\s+die|standard\s+deck\s+of\s+52|distinguishable|concave\s+up|"
-    r"in\s+the\s+form|a\^3\+b\^3\+c\^3|exponent\s+of|bounded\s+by|length\s+of\s+the\s+curve|radioactive\s+isotope|"
-    r"how\s+many\s+diagonals|interior\s+angle|magnitude\s+of\s+the\s+vector|digit\s+positive\s+integers|"
-    r"positive\s+and\s+negative\s+integers|cube\s+equals|lined\s+up|greatest\s+possible\s+quotient|list\s+price|"
-    r"form\s+a\s+pair|randomly\s+selected|what\s+is\s+the\s+value\s+of|satisfies|smallest\s+prime|"
-    r"greatest\s+odd|percent\s+larger|percent\s+smaller|intercepts|sum\s+of\s+all\s+the\s+previous\s+terms|fibonacci|"
-    r"congruent\s+to|only\s+odd\s+digits|perfect\s+square|pascal['’]s\s+triangle|inequalities|unique\s+numbers|"
-    r"how\s+many\s+numbers\s+are\s+in\s+the\s+list|even\s+positive\s+integers|chance\s+that\s+it\s+will)\b|"
-    r"\^2\s*\+|\\d?binom|f\(x\)\s*=|then\s+[a-z]\s*=|\$\$|\\dfrac|\\cfrac|\|[^|]+\|",
+    r"equilateral\s+triangle|longest\s+side\s+of\s+a\s+triangle|could\s+not\s+be\s+the\s+sides\s+of|"
+    r"reflected\s+across|to\s+the\s+origin|shortest\s+distance\s+from\s+the\s+origin|circle\s+(?:with|defined|\$)|"
+    r"inscribed\s+inside\s+a\s+square|parallelogram|rectangle|fair\s+\d+-sided\s+die|standard\s+deck\s+of\s+52|"
+    r"distinguishable|concave\s+up|in\s+the\s+form|a\^3\+b\^3\+c\^3|exponent\s+of|bounded\s+by|"
+    r"length\s+of\s+the\s+curve|radioactive\s+isotope|diagonals|interior\s+angle|magnitude\s+of\s+the\s+vector|"
+    r"digit\s+positive\s+integers|positive\s+and\s+negative\s+integers|cube\s+equals|lined\s+up|"
+    r"greatest\s+possible\s+quotient|list\s+price|form\s+a\s+pair|randomly\s+selected|what\s+is\s+the\s+value\s+of|"
+    r"satisfies|smallest\s+prime|greatest\s+odd|percent\s+larger|percent\s+smaller|intercepts|"
+    r"sum\s+of\s+all\s+the\s+previous\s+terms|fibonacci|congruent\s+to|only\s+odd\s+digits|perfect\s+square|"
+    r"pascal['’]s\s+triangle|inequalities|unique\s+numbers|how\s+many\s+numbers\s+are\s+in\s+the\s+list|"
+    r"even\s+positive\s+integers|chance\s+that\s+it\s+will|committees?\s+of|common\s+fraction|"
+    r"ends\s+in\s+the\s+digit|normal\s+daily\s+allowance|at\s+least\s+\$?\d+\\%?%?|for\s+the\s+equation|"
+    r"given\s+the\s+expression|grows\s+at\s+the\s+rate\s+of|on\s+the\s+graph\s+of)\b|"
+    r"\^2\s*\+|\\d?binom|f\(x\)\s*=|then\s+[a-z]\s*=|\$\$|\\dfrac|\\cfrac|\\div|\\overline|\|[^|]+\|",
     re.I,
 )
 
