@@ -728,17 +728,19 @@ class AlixCerveauV4:
                 nxt_sid, _ = unpack_gid(nxt_gid)
                 if self.shards[nxt_sid].is_sanctuary and not include_imaginaire:
                     continue
-                if nxt_gid == dst_gid and (rel == REL_CONTREDIT or fl == FLAG_CONTRADICTED):
-                    elapsed_us = (time.perf_counter() - t0) * 1e6
-                    return {
-                        "status": "CONTREDIT",
-                        "hops": len(path) + 1,
-                        "weight": round(math.exp(-(cost - math.log(max(w, 1e-4)))), 4),
-                        "path": path + [(e_uid, cur_gid, nxt_gid, rel)],
-                        "labels": [self.get_label(p[1]) for p in path] + [self.get_label(cur_gid), self.get_label(nxt_gid)],
-                        "rels": [REL_NAMES.get(p[3], str(p[3])) for p in path] + [REL_NAMES.get(rel, str(rel))],
-                        "elapsed_us": round(elapsed_us, 2),
-                    }
+                if rel == REL_CONTREDIT or fl == FLAG_CONTRADICTED:
+                    if len(path) == 0 and nxt_gid == dst_gid:
+                        elapsed_us = (time.perf_counter() - t0) * 1e6
+                        return {
+                            "status": "CONTREDIT",
+                            "hops": 1,
+                            "weight": round(math.exp(-(cost - math.log(max(w, 1e-4)))), 4),
+                            "path": [(e_uid, cur_gid, nxt_gid, rel)],
+                            "labels": [self.get_label(cur_gid), self.get_label(nxt_gid)],
+                            "rels": [REL_NAMES.get(rel, str(rel))],
+                            "elapsed_us": round(elapsed_us, 2),
+                        }
+                    continue
                 if fl != FLAG_VALID or rel not in TRAVERSABLE_RELS:
                     continue
                 nc = cost - math.log(max(w, 1e-4))

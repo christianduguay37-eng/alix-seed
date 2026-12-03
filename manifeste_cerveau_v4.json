@@ -1,9 +1,9 @@
 {
   "version": "ALIX_CERVEAU_V4.0",
   "built_at": "2026-12-01 16:23:03",
-  "total_nodes": 4418050,
-  "total_edges": 8847084,
-  "total_mb": 958.13,
+  "total_nodes": 4441143,
+  "total_edges": 8879046,
+  "total_mb": 961.57,
   "build_s": 84.76,
   "shards": [
     {
@@ -93,6 +93,20 @@
       "build_s": 0.01
     },
     {
+      "shard_id": 6,
+      "name": "physique_logique",
+      "domain_desc": "physique chimie biologie astronomie openstax openphi sciq qasc openbookqa causalite lois scientifiques",
+      "shard_flags": 0,
+      "stem": "shard_06_physique_logique",
+      "nodes": 23093,
+      "edges": 31962,
+      "node_cap": 23093,
+      "edge_cap": 31962,
+      "ht_cap": 65536,
+      "total_mb": 3.44,
+      "build_s": 0.04
+    },
+    {
       "shard_id": 99,
       "name": "imaginaire",
       "domain_desc": "sanctuaire imaginaire temporia romans mythes litterature fiction etanche",
@@ -106,5 +120,6 @@
       "total_mb": 1.92,
       "build_s": 0.01
     }
-  ]
+  ],
+  "updated_at": "2026-12-03 00:23:59"
 }

@@ -1,0 +1,15 @@
+{
+  "engine": "ALIX OS KERNEL (MoteurDeductifCausal v10 + SymPy + Stoichiometry) + DeBERTa-v3-Large-NLI + Shard06 + P17(638k) + P15(392k) + QSIM",
+  "device": "GPU",
+  "tokens_generated": 0,
+  "results": {
+    "ARC-Challenge FULL (1172)": {
+      "correct": 624,
+      "total": 1172,
+      "pct": 53.2,
+      "p50_ms": 251.5,
+      "total_s": 325.0,
+      "kernel_hits": 397
+    }
+  }
+}

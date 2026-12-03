@@ -1,0 +1,70 @@
+{
+  "endpoint": "http://127.0.0.1:5070/cerveau/resoudre",
+  "audit": "59/59",
+  "tokens_generated": 0,
+  "results": {
+    "MMLU-Sociology (test, 100)": {
+      "correct": 41,
+      "total": 100,
+      "pct": 41.0,
+      "chance_pct": 25.0,
+      "gain_over_chance": 16.0,
+      "p50_ms": 205.4,
+      "total_s": 20.6
+    },
+    "MMLU-HS Physics (test, 100)": {
+      "correct": 19,
+      "total": 100,
+      "pct": 19.0,
+      "chance_pct": 25.0,
+      "gain_over_chance": -6.0,
+      "p50_ms": 222.8,
+      "total_s": 23.2
+    },
+    "MMLU-Formal Logic (test, 100)": {
+      "correct": 25,
+      "total": 100,
+      "pct": 25.0,
+      "chance_pct": 25.0,
+      "gain_over_chance": 0.0,
+      "p50_ms": 220.5,
+      "total_s": 22.8
+    },
+    "MMLU-Philosophy (test, 100)": {
+      "correct": 38,
+      "total": 100,
+      "pct": 38.0,
+      "chance_pct": 25.0,
+      "gain_over_chance": 13.0,
+      "p50_ms": 200.0,
+      "total_s": 20.8
+    },
+    "HellaSwag (val, 100)": {
+      "correct": 56,
+      "total": 100,
+      "pct": 56.0,
+      "chance_pct": 25.0,
+      "gain_over_chance": 31.0,
+      "p50_ms": 208.9,
+      "total_s": 21.3
+    },
+    "WinoGrande-XL (val, 100)": {
+      "correct": 63,
+      "total": 100,
+      "pct": 63.0,
+      "chance_pct": 50.0,
+      "gain_over_chance": 13.0,
+      "p50_ms": 159.1,
+      "total_s": 14.9
+    },
+    "BoolQ (val, 100)": {
+      "correct": 73,
+      "total": 100,
+      "pct": 73.0,
+      "chance_pct": 50.0,
+      "gain_over_chance": 23.0,
+      "p50_ms": 243.9,
+      "total_s": 25.7
+    }
+  }
+}

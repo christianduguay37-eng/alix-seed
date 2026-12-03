@@ -1,0 +1,28 @@
+{
+  "device": "GPU",
+  "pilier17_blocs": 638230,
+  "tokens_generated": 0,
+  "results": {
+    "ARC-Easy      (test, 200)": {
+      "correct": 107,
+      "total": 200,
+      "pct": 53.5,
+      "p50_ms": 364.4,
+      "total_s": 85.7
+    },
+    "ARC-Challenge (test, 200)": {
+      "correct": 67,
+      "total": 200,
+      "pct": 33.5,
+      "p50_ms": 347.8,
+      "total_s": 72.6
+    },
+    "TruthfulQA-MC1 (val, 200)": {
+      "correct": 66,
+      "total": 200,
+      "pct": 33.0,
+      "p50_ms": 382.8,
+      "total_s": 89.8
+    }
+  }
+}

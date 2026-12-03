@@ -1,0 +1,23 @@
+{
+  "version": "archi-175-v1.0",
+  "aliases_lexique": {
+    "adn": [
+      "acide desoxyribonucleique"
+    ]
+  },
+  "bm25_title_weight": 28.0,
+  "penalize_meta_titles": true,
+  "prefer_short_canonical": true,
+  "qcm_weights": {
+    "wiki_overlap": 1.0,
+    "conceptnet_rel": 1.2,
+    "idf_bonus": 1.0,
+    "negation_flip": 1.0
+  },
+  "circuit_breaker": {
+    "e8e94b596e04": 1,
+    "4e495ba1830f": 1
+  },
+  "clauses_apprises": 2,
+  "rollbacks_effectues": 0
+}

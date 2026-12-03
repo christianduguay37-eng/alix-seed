@@ -1,0 +1,51 @@
+{
+  "lois_pilier17_gravees": 9,
+  "faits_causaux_v10_graves": 12,
+  "aretes_mmap_shard05_gravees": 12,
+  "sondes_web_wiki_live": 6,
+  "cycles": [
+    {
+      "cycle": 1,
+      "train_ok": 67,
+      "delta": 6,
+      "kept": true,
+      "lois_p17": 9,
+      "faits_causal": 12,
+      "aretes_mmap": 12,
+      "ts": "2026-12-03 01:36:11"
+    },
+    {
+      "cycle": 2,
+      "train_ok": 58,
+      "delta": -9,
+      "kept": false,
+      "lois_p17": 9,
+      "faits_causal": 12,
+      "aretes_mmap": 12,
+      "ts": "2026-12-03 01:36:27"
+    },
+    {
+      "cycle": 3,
+      "train_ok": 61,
+      "delta": -6,
+      "kept": false,
+      "lois_p17": 9,
+      "faits_causal": 12,
+      "aretes_mmap": 12,
+      "ts": "2026-12-03 01:36:43"
+    }
+  ],
+  "baseline": {
+    "train_100": 61,
+    "test_aveugle_200": 110
+  },
+  "final": {
+    "train_100": 67,
+    "delta_train": 6,
+    "test_aveugle_200": 110,
+    "delta_test_aveugle": 0,
+    "use_choice_evidence": false,
+    "use_consensus_tiebreak": false,
+    "total_s": 115.1
+  }
+}

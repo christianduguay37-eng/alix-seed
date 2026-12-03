@@ -1,0 +1,50 @@
+{
+  "benchmark": "allenai/ai2_arc (ARC-Challenge officiel)",
+  "baseline_test_200": {
+    "n": 200,
+    "pass": 48,
+    "pct": 24.0,
+    "p50_ms": 9.0,
+    "total_s": 2.29,
+    "cdcl_updates": 0,
+    "weights": {
+      "wiki_joint": 1.0,
+      "wiki_passage": 1.0,
+      "conceptnet_rel": 1.0,
+      "cathedrale_sci": 0.6
+    },
+    "tokens": 0
+  },
+  "train_cdcl_150": {
+    "n": 150,
+    "pass": 42,
+    "pct": 28.0,
+    "p50_ms": 8.07,
+    "total_s": 1.58,
+    "cdcl_updates": 108,
+    "weights": {
+      "wiki_joint": 0.05,
+      "wiki_passage": 0.275,
+      "conceptnet_rel": 0.05,
+      "cathedrale_sci": 0.35
+    },
+    "tokens": 0
+  },
+  "after_cdcl_test_200": {
+    "n": 200,
+    "pass": 47,
+    "pct": 23.5,
+    "p50_ms": 5.5,
+    "total_s": 1.38,
+    "cdcl_updates": 0,
+    "weights": {
+      "wiki_joint": 0.05,
+      "wiki_passage": 0.275,
+      "conceptnet_rel": 0.05,
+      "cathedrale_sci": 0.35
+    },
+    "tokens": 0
+  },
+  "delta_test_pct": -0.5,
+  "random_baseline_pct": 25.0
+}

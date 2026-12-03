@@ -49,6 +49,25 @@ from cerveau_v4_engine import (
     norm_key,
     unpack_gid,
 )
+from alix_kernel_cortex_bridge import (
+    GENERIC_CONCEPT_BLOCKLIST,
+    LEXIQUE_FR_EN,
+    detect_ungrounded_entity_or_future,
+    normaliser_requete_quebecois,
+    query_cathedrale_fts5_smart,
+    query_conceptnet_bidirectional,
+    query_demon_connectome_5070,
+    query_dictionnaire_pilier16,
+    query_invariants_pilier2,
+    query_manuels_pilier17,
+    query_wikipedia_pilier15,
+    resolve_tier1_fuzzy,
+    traverse_with_common_hub,
+    try_live_python_ast,
+    try_lmh_general_modal,
+    try_solve_natural_logic,
+    try_solve_natural_math,
+)
 
 if sys.platform.startswith("win"):
     try:
@@ -65,8 +84,10 @@ STOPWORDS_FR = {
     "je", "tu", "il", "elle", "nous", "vous", "ils", "elles", "mon", "ton", "son",
     "parle", "parle-moi", "dis", "dis-moi", "dit", "explique", "montre", "donne", "trouve", "cherche",
     "lien", "entre", "vers", "mene", "mène", "implique", "cause", "contredit",
-    "alix", "bonjour", "salut", "stp", "svp", "merci", "peux", "veux", "fait",
+    "bonjour", "salut", "stp", "svp", "merci", "peux", "veux", "fait",
     "estce", "y", "a", "t", "il", "deja", "déjà", "bien", "tres", "très", "plus",
+    "cest", "font", "vaut", "combien", "rapport", "voisins", "formule", "actuel",
+    "nos", "vos", "ses", "leurs", "pres", "près", "rapprochee", "rapproche",
 }
 
 # Petit dictionnaire d'alias FR -> EN pour pont immédiat vers ConceptNet (extensible à chaud)
@@ -76,6 +97,7 @@ BUILTIN_ALIASES: Dict[str, str] = {
     "secheresse": "drought",
     "feu": "fire",
     "gravite": "gravity",
+    "graviter": "gravity",
     "physique": "physics",
     "mathematiques": "mathematics",
     "quantique": "quantum",
@@ -91,7 +113,13 @@ BUILTIN_ALIASES: Dict[str, str] = {
     "intelligence artificielle": "artificial intelligence",
     "ordinateur": "computer",
     "logique": "logic",
+    "thermodynamique": "thermodynamics",
+    "neurologie": "neurology",
+    "photosynthese": "photosynthesis",
+    "japon": "japan",
+    "mercure": "mercury",
     "christian": "Christian Duguay",
+    "kairos": "KAIROS V6",
     "memoire active": "Memoire_Alix_Active",
     "ksil": "ALIX KSIL OS",
 }
@@ -221,6 +249,8 @@ class AlixCortexV4:
                     continue
                 seg = " ".join(tokens[i : i + win])
                 low_seg = _strip_accents(seg.lower())
+                if low_seg in GENERIC_CONCEPT_BLOCKLIST:
+                    continue
                 if win == 1 and (low_seg in STOPWORDS_FR or len(low_seg) < 3):
                     continue
                 hit = self.resolve_concept(seg, include_imaginaire=include_imaginaire)
@@ -352,6 +382,11 @@ class AlixCortexV4:
                 from ksil_kernel_bridge import dispatch_kernel_engine
                 kres = dispatch_kernel_engine(kernel_q)
                 if kres is not None:
+                    # Fallback LMH modal standard si le décodeur québécois strict rejette
+                    if kernel_q.lower().startswith("lmh:") and kres.get("status") != "VALIDE":
+                        lmh_fb = try_lmh_general_modal(kernel_q.split(":", 1)[1].strip())
+                        if lmh_fb is not None:
+                            kres = lmh_fb
                     ms = round((time.perf_counter() - t0) * 1e3, 2)
                     return {
                         "mode": f"ORACLE_{kres['domain']}",
@@ -370,29 +405,74 @@ class AlixCortexV4:
                     "answer": f"Erreur Oracle Kernel : {exc}",
                 }
 
-        # 4. TRAVERSÉE MULTI-SAUTS EXPLICITE ("lien entre A et B" / "A -> B") OU 2 CONCEPTS ANCRÉS
-        m_link = re.match(r"^(?:lien\s+entre|chemin\s+entre|relie)\s+(.+?)\s+(?:et|a|à|vers)\s+(.+?)[\?\.\s]*$", q, re.IGNORECASE)
-        explicit_link = bool(m_link)
+        # 3.05 BUS UNIFIÉ TOTAL (22 solveurs Kernel : Hadès SMT/DPLL(T), Stœchiométrie, LMH v2/v3, Causal v10 32k, Gutenberg P06, Audit)
+        try:
+            from alix_bus_unifie_total import get_bus_unifie
+            bus_res = get_bus_unifie().dispatch_solveur(q)
+            if bus_res is not None:
+                return bus_res
+        except Exception:
+            pass
+
+        # 3.1 NORMALISATION QUÉBÉCOISE (NormaliseurQuebecois du Kernel) pour requêtes libres
+        q_norm = normaliser_requete_quebecois(q)
+        low_norm = _strip_accents(q_norm.lower())
+
+        # 3.2 GARDE-FOU ANTI-HALLUCINATION SUR ENTITÉS FICTIVES / ANNÉES FUTURES
+        ungrounded_reason = detect_ungrounded_entity_or_future(self.cerveau, q)
+        if ungrounded_reason is not None:
+            ms = round((time.perf_counter() - t0) * 1e3, 2)
+            return {
+                "mode": "HORS_GRAPHE",
+                "status": "INCONNU",
+                "elapsed_ms": ms,
+                "tokens_used": 0,
+                "answer": f"🛡️ Abstention souveraine (0 hallucination) : {ungrounded_reason}.",
+            }
+
+        # 3.3 ROUTEUR MATHÉMATIQUE & ALGÉBRIQUE EN FRANÇAIS LIBRE (SYMPY + KERNEL)
+        math_res = try_solve_natural_math(q_norm)
+        if math_res is not None:
+            return math_res
+
+        # 3.4 ROUTEUR LOGIQUE FORMELLE, SYLLOGISMES & CAUSALITÉ (POSÉIDON + SYMPY)
+        logic_res = try_solve_natural_logic(q_norm)
+        if logic_res is not None:
+            return logic_res
+
+        # 4. TRAVERSÉE MULTI-SAUTS EXPLICITE OU FORMULATION NATURELLE ("lien/rapport entre A et B", "pourquoi A est liée à B")
+        m_link = re.match(
+            r"^(?:lien\s+entre|chemin\s+entre|relie|quel\s+rapport(?:\s+y\s+a-t-il)?\s+entre|relation\s+entre)\s+(.+?)\s+(?:et|a|à|vers|avec)\s+(.+?)[\?\.\s]*$",
+            q_norm,
+            re.IGNORECASE,
+        )
+        m_link_why = re.match(
+            r"^pourquoi\s+(?:la|le|l'|les)?\s*(.+?)\s+est\s+li[ée]e?\s+[àa]\s+(?:la|le|l'|les)?\s*(.+?)[\?\.\s]*$",
+            q_norm,
+            re.IGNORECASE,
+        )
+        explicit_link = bool(m_link or m_link_why)
         concepts: List[Tuple[int, str]] = []
-        if m_link:
-            h1 = self.resolve_concept(m_link.group(1), include_imaginaire=include_imaginaire)
-            h2 = self.resolve_concept(m_link.group(2), include_imaginaire=include_imaginaire)
+        if m_link or m_link_why:
+            mm = m_link or m_link_why
+            seg1 = re.sub(r"^(?:(?:le|la|les|un|une|des)\s+|l['’]\s*)", "", mm.group(1).strip(), flags=re.I)
+            seg2 = re.sub(r"^(?:(?:le|la|les|un|une|des)\s+|l['’]\s*)", "", mm.group(2).strip(), flags=re.I)
+            h1 = self.resolve_concept(seg1, include_imaginaire=include_imaginaire)
+            h2 = self.resolve_concept(seg2, include_imaginaire=include_imaginaire)
             if h1:
                 concepts.append(h1)
             if h2:
                 concepts.append(h2)
         if not concepts:
-            concepts = self.extract_concepts_from_text(q, include_imaginaire=include_imaginaire)
+            concepts = self.extract_concepts_from_text(q_norm, include_imaginaire=include_imaginaire)
 
         if explicit_link and len(concepts) >= 2:
             src_gid, src_lbl = concepts[0]
             dst_gid, dst_lbl = concepts[1]
-            res = self.cerveau.traverse(src_gid, dst_gid, max_hops=4, include_imaginaire=include_imaginaire, max_expansions=2500)
-            if res is None:
-                res = self.cerveau.traverse(dst_gid, src_gid, max_hops=4, include_imaginaire=include_imaginaire, max_expansions=2500)
+            res = traverse_with_common_hub(self.cerveau, src_gid, dst_gid, include_imaginaire=include_imaginaire)
             if res is not None and res["status"] in ("VALIDE", "CONTREDIT"):
                 myel_note = ""
-                if res["status"] == "VALIDE" and res["hops"] > 1:
+                if res["status"] == "VALIDE" and res["hops"] > 1 and "path" in res:
                     m_res = self.cerveau.myelinize(src_gid, dst_gid, max_hops=4)
                     if m_res and m_res.get("myelinized_uid"):
                         myel_note = " [myélinisé 1-shot en Tier 2]"
@@ -411,34 +491,144 @@ class AlixCortexV4:
                     "raw": res,
                 }
 
-        # 5. EXPLORATION D'UN CONCEPT ANCRÉ (CARTE RELATIONNELLE MMAP)
-        #    Si la requête contient >= 3 concepts séparés (requête documentaire/scientifique multi-mots),
-        #    on interroge d'abord le repli profond Cathédrale/ArXiv FTS5 plutôt que le 1er mot isolé.
-        if len(concepts) in (1, 2) and not explicit_link:
-            gid, lbl = concepts[0]
+        # 4.5 INSPECTEUR AST PYTHON TEMPS RÉEL (si `py:<mod>` absent du snapshot shard_04)
+        if "py:" in q and not concepts:
+            ast_live = try_live_python_ast(q)
+            if ast_live is not None:
+                return ast_live
+
+        # 4.6 RÉSOLUTION FLOUE TIER 1 (ex: fautes de frappe sur Christian Duguay / KAIROS / Alix)
+        if not concepts:
+            fuzzy_t1 = resolve_tier1_fuzzy(self.cerveau, q)
+            if fuzzy_t1 is not None:
+                concepts.append((fuzzy_t1[0], fuzzy_t1[1]))
+
+        # 5. DISTINCTION QUESTION FACTUELLE SPÉCIFIQUE vs EXPLORATION DE CONCEPT MMAP
+        has_oeis_seq = len(re.findall(r"\b\d+\b", q)) >= 4 and "," in q
+        is_bio_q = bool(re.match(r"^(?:qui\s+est|qui\s+etait)\s+", low_norm))
+        is_tier1_subject = any(unpack_gid(g)[0] == 0 for g, _ in concepts)
+        is_factual_q = bool(
+            has_oeis_seq
+            or (is_bio_q and not is_tier1_subject)
+            or re.match(
+                r"^(?:quelle?s?\s+|qui\s+a\s+|what\s+|qu['’]est[- ]ce\s+que|c['’]est\s+qui|est[- ]ce\s+que|explique(?:-moi)?\s+)",
+                low_norm,
+            )
+        )
+
+        if len(concepts) in (1, 2) and not explicit_link and not is_factual_q:
+            # Choisir le meilleur concept ancré (privilégier Tier 1 / Exocerveau / nœud avec voisins > 0)
+            best_c = None
+            best_nbs: List[Dict] = []
+            for gid, lbl in concepts:
+                nbs = self.cerveau.neighbors(gid, limit=8, include_imaginaire=include_imaginaire)
+                if best_c is None or (len(nbs) > 0 and len(best_nbs) == 0):
+                    best_c = (gid, lbl)
+                    best_nbs = nbs
+            if best_c is not None and (len(best_nbs) > 0 or unpack_gid(best_c[0])[0] in (0, 1, 4, 5)):
+                gid, lbl = best_c
+                sid, _ = unpack_gid(gid)
+                sh = self.cerveau.shards[sid]
+                badge = "🛡️ TIER 1 IMMUABLE" if sh.is_tier1_locked else f"Shard {sid:02d}:{sh.name}"
+                lines = [f"🧠 [{badge}] `{lbl}` ({len(best_nbs)} relation(s) directe(s) affichée(s)) :"]
+                for nb in best_nbs:
+                    lines.append(f"   • --[{nb['rel']} w={nb['weight']}]--> `{nb['dst_label']}`")
+                ms = round((time.perf_counter() - t0) * 1e3, 2)
+                return {
+                    "mode": "CARTE_CONCEPT_MMAP",
+                    "status": "VALIDE",
+                    "elapsed_ms": ms,
+                    "tokens_used": 0,
+                    "answer": "\n".join(lines),
+                    "raw": {"gid": gid, "label": lbl, "neighbors": best_nbs},
+                }
+
+        # 6. REPLI FTS5 DIRECT POUR REQUÊTES SCIENTIFIQUES MULTI-MOTS NON-INTERROGATIVES
+        if not is_factual_q and len(concepts) >= 3:
+            fts_old = self._fts5_fallback(q, limit=3)
+            if fts_old:
+                ms = round((time.perf_counter() - t0) * 1e3, 2)
+                lines = [f"📚 Repli profond Cathédrale/ArXiv ({ms} ms, 0 token) — {len(fts_old)} ancre(s) trouvée(s) :"]
+                for h in fts_old:
+                    lines.append(f"   • [{h['source']} | {h['ref']}] {h['extrait']}")
+                return {
+                    "mode": "REPLI_FTS5_CATHEDRALE",
+                    "status": "VALIDE",
+                    "elapsed_ms": ms,
+                    "tokens_used": 0,
+                    "answer": "\n".join(lines),
+                    "raw": fts_old,
+                }
+
+        # 6b. RECHERCHE FACTUELLE UNIFIÉE (PILIERS 2 NIST/OEIS + 15 WIKIPÉDIA + 16 WORDNET + 17 MANUELS + CONCEPTNET + CATHÉDRALE + DÉMON 5070)
+        inv_hits = query_invariants_pilier2(q_norm, STOPWORDS_FR, limit=3)
+        wiki_hits = query_wikipedia_pilier15(q_norm, STOPWORDS_FR, limit=2)
+        man_hits = query_manuels_pilier17(q_norm, STOPWORDS_FR, limit=2)
+        dict_hits = query_dictionnaire_pilier16(q_norm, STOPWORDS_FR, limit=1)
+        cn_hits = query_conceptnet_bidirectional(q_norm, STOPWORDS_FR, limit=4)
+        fts_hits = query_cathedrale_fts5_smart(q_norm, STOPWORDS_FR, limit=3)
+        demon_hits = query_demon_connectome_5070(q_norm, top_k=2) if any(
+            w in low_norm for w in ("kairos", "alix", "veralume", "christian", "temporia", "createur", "memoire", "fusion", "he3", "d-he3")
+        ) else []
+
+        # Ajouter les voisins directs Tier 1 si un concept Tier 1 est présent (ex: KAIROS V6 -> Christian Duguay)
+        t1_notes: List[str] = []
+        for gid, lbl in concepts:
             sid, _ = unpack_gid(gid)
-            sh = self.cerveau.shards[sid]
-            nbs = self.cerveau.neighbors(gid, limit=8, include_imaginaire=include_imaginaire)
-            badge = "🛡️ TIER 1 IMMUABLE" if sh.is_tier1_locked else f"Shard {sid:02d}:{sh.name}"
-            lines = [f"🧠 [{badge}] `{lbl}` ({len(nbs)} relation(s) directe(s) affichée(s)) :"]
-            for nb in nbs:
-                lines.append(f"   • --[{nb['rel']} w={nb['weight']}]--> `{nb['dst_label']}`")
-            ms = round((time.perf_counter() - t0) * 1e3, 2)
+            if sid == 0:
+                sh0 = self.cerveau.shards[0]
+                for nb in self.cerveau.neighbors(gid, limit=6, include_imaginaire=False):
+                    t1_notes.append(f"`{lbl}` --[{nb['rel']}]--> `{nb['dst_label']}`")
+                from cerveau_v4_engine import pack_gid
+                for sl in range(sh0.node_cnt):
+                    og = pack_gid(0, sl)
+                    for nb in self.cerveau.neighbors(og, limit=12, include_imaginaire=False):
+                        if nb["dst_gid"] == gid:
+                            t1_notes.append(f"`{self.cerveau.get_label(og)}` --[{nb['rel']}]--> `{lbl}`")
+
+        ms = round((time.perf_counter() - t0) * 1e3, 2)
+        if inv_hits or wiki_hits or man_hits or dict_hits or cn_hits or fts_hits or demon_hits or t1_notes:
+            lines = [f"🏛️ Synthèse Unifiée Alix OS ({ms} ms, 0 token) :"]
+            for ih in inv_hits[:3]:
+                lines.append(f"   • [{ih['source']} | {ih['ref']}] {ih['extrait']}")
+            for wh in wiki_hits[:2]:
+                lines.append(f"   • [{wh['source']} | {wh['ref']}] {wh['extrait']}")
+            for mh in man_hits[:2]:
+                lines.append(f"   • [{mh['source']} | {mh['ref']}] {mh['extrait']}")
+            for dth in dict_hits[:1]:
+                lines.append(f"   • [{dth['source']} | {dth['ref']}] {dth['extrait']}")
+            for tn in t1_notes[:4]:
+                lines.append(f"   • [Tier 1] {tn}")
+            for ch in cn_hits[:4]:
+                lines.append(f"   • [{ch['source']}] `{ch['src']}` --[{ch['rel']}]--> `{ch['dst']}`")
+            for fh in fts_hits[:3]:
+                lines.append(f"   • [{fh['source']} | {fh['ref']}] {fh['extrait']}")
+            for dh in demon_hits[:2]:
+                lines.append(f"   • [Démon Connectome 5070] `{dh.get('titre', dh)}`")
             return {
-                "mode": "CARTE_CONCEPT_MMAP",
+                "mode": "SYNTHESE_UNIFIEE_KERNEL_CATHEDRALE",
                 "status": "VALIDE",
                 "elapsed_ms": ms,
                 "tokens_used": 0,
                 "answer": "\n".join(lines),
-                "raw": {"gid": gid, "label": lbl, "neighbors": nbs},
+                "raw": {
+                    "pilier2": inv_hits,
+                    "pilier15_wiki": wiki_hits,
+                    "pilier16_dict": dict_hits,
+                    "pilier17_manuels": man_hits,
+                    "tier1": t1_notes,
+                    "conceptnet": cn_hits,
+                    "fts5": fts_hits,
+                    "demon": demon_hits,
+                },
             }
 
-        # 6. REPLI FTS5 PROFOND (CATHÉDRALE + ARXIV)
-        fts_hits = self._fts5_fallback(q, limit=3)
+        # Fallback FTS5 original si quelque chose n'a pas matché
+        fts_old = self._fts5_fallback(q, limit=3)
         ms = round((time.perf_counter() - t0) * 1e3, 2)
-        if fts_hits:
-            lines = [f"📚 Repli profond Cathédrale/ArXiv ({ms} ms, 0 token) — {len(fts_hits)} ancre(s) trouvée(s) :"]
-            for h in fts_hits:
+        if fts_old:
+            lines = [f"📚 Repli profond Cathédrale/ArXiv ({ms} ms, 0 token) — {len(fts_old)} ancre(s) trouvée(s) :"]
+            for h in fts_old:
                 lines.append(f"   • [{h['source']} | {h['ref']}] {h['extrait']}")
             return {
                 "mode": "REPLI_FTS5_CATHEDRALE",
@@ -446,7 +636,7 @@ class AlixCortexV4:
                 "elapsed_ms": ms,
                 "tokens_used": 0,
                 "answer": "\n".join(lines),
-                "raw": fts_hits,
+                "raw": fts_old,
             }
 
         return {

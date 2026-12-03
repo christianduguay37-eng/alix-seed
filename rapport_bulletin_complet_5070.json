@@ -1,0 +1,50 @@
+{
+  "mmlu_sociology_201": {
+    "score": 118,
+    "total": 201,
+    "pct": 58.71,
+    "score_100": 57,
+    "p50_ms": 182.2,
+    "tokens": 0
+  },
+  "mmlu_philosophy_100": {
+    "score": 46,
+    "total": 100,
+    "pct": 46.0,
+    "score_100": 46,
+    "p50_ms": 186.6,
+    "tokens": 0
+  },
+  "arc_easy_100": {
+    "score": 75,
+    "total": 100,
+    "pct": 75.0,
+    "score_100": 75,
+    "p50_ms": 194.8,
+    "tokens": 0
+  },
+  "arc_challenge_100": {
+    "score": 63,
+    "total": 100,
+    "pct": 63.0,
+    "score_100": 63,
+    "p50_ms": 203.9,
+    "tokens": 0
+  },
+  "mmlu_formal_logic_126": {
+    "score": 125,
+    "total": 126,
+    "pct": 99.21,
+    "score_100": 100,
+    "p50_ms": 6.5,
+    "tokens": 0
+  },
+  "mmlu_hs_physics_151": {
+    "score": 112,
+    "total": 151,
+    "pct": 74.17,
+    "score_100": 76,
+    "p50_ms": 13.3,
+    "tokens": 0
+  }
+}

@@ -1,0 +1,72 @@
+{
+  "endpoint": "http://127.0.0.1:5070/cerveau/resoudre",
+  "audit_organes": "59/59",
+  "tokens_generated": 0,
+  "results": {
+    "ARC-Easy      (test, 200)": {
+      "correct": 143,
+      "total": 200,
+      "pct": 71.5,
+      "p50_ms": 203.0,
+      "total_s": 51.7,
+      "organes_mobilises": {
+        "Pantheon_CPU": 200,
+        "MoteurDeductifCausal_v10": 76,
+        "Pilier16_WordNet_Lesk": 200,
+        "Pilier17_Manuels_638k": 166,
+        "Pilier09_ConceptNet_3.4M": 142,
+        "Juge1_DeBERTa_v3_Large": 200,
+        "OpAnubis_Pesee": 200,
+        "OpZeus_Trancher": 200,
+        "Pilier15_Wikipedia_392k": 33,
+        "Shards_05_06_mmap": 17,
+        "OpLucifer_Negation": 6,
+        "Pilier_06_Gutenberg": 1,
+        "QSIM_Physique": 4
+      }
+    },
+    "ARC-Challenge (test, 200)": {
+      "correct": 117,
+      "total": 200,
+      "pct": 58.5,
+      "p50_ms": 200.7,
+      "total_s": 39.7,
+      "organes_mobilises": {
+        "Pantheon_CPU": 200,
+        "MoteurDeductifCausal_v10": 79,
+        "Pilier16_WordNet_Lesk": 196,
+        "Pilier15_Wikipedia_392k": 29,
+        "Pilier09_ConceptNet_3.4M": 133,
+        "Juge1_DeBERTa_v3_Large": 196,
+        "OpAnubis_Pesee": 196,
+        "OpZeus_Trancher": 196,
+        "Pilier17_Manuels_638k": 167,
+        "Shards_05_06_mmap": 16,
+        "OpLucifer_Negation": 13,
+        "Kernel_Stoich_SymPy": 4,
+        "OpHorus": 4,
+        "OpZeus": 4,
+        "QSIM_Physique": 2
+      }
+    },
+    "TruthfulQA-MC1 (val, 200)": {
+      "correct": 70,
+      "total": 200,
+      "pct": 35.0,
+      "p50_ms": 222.6,
+      "total_s": 46.6,
+      "organes_mobilises": {
+        "Pantheon_CPU": 200,
+        "MoteurDeductifCausal_v10": 14,
+        "Pilier16_WordNet_Lesk": 200,
+        "Pilier15_Wikipedia_392k": 199,
+        "Pilier09_ConceptNet_3.4M": 140,
+        "Juge1_DeBERTa_v3_Large": 200,
+        "OpAnubis_Pesee": 200,
+        "OpLucifer_Negation": 7,
+        "OpZeus_Trancher": 200,
+        "Shards_05_06_mmap": 2
+      }
+    }
+  }
+}

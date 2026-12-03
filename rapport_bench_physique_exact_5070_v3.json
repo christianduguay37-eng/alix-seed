@@ -1,0 +1,15 @@
+{
+  "benchmark": "MMLU-HS Physics (151/151) — Port 5070 Live V3",
+  "avant_100": 19,
+  "apres_v2_100": 51,
+  "apres_v3_100": 76,
+  "apres_v3_151": 111,
+  "apres_v3_151_pct": 73.51,
+  "exact_solver_hits": 100,
+  "exact_solver_ok": 98,
+  "new_phys_12": 12,
+  "non_regression_formal_logic_126": 125,
+  "non_regression_arc_easy_30": 22,
+  "tokens_used": 0,
+  "p50_ms": 12.78
+}

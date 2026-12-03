@@ -1,0 +1,31 @@
+{
+  "benchmark": "MMLU-Formal Logic (test, 126/126) — Port 5070 V2",
+  "port5070_v1_score": 57,
+  "port5070_v1_pct": 45.24,
+  "port5070_v2_score": 125,
+  "port5070_v2_pct": 99.21,
+  "cloud_llm_score": 124,
+  "cloud_llm_pct": 98.41,
+  "port5070_v2_total_s": 12.67,
+  "port5070_v2_p50_ms": 7.48,
+  "tokens_used": 0,
+  "unseen_8_score": 8,
+  "arc_easy_30_non_regression": 22,
+  "misses": [
+    [
+      103,
+      "A",
+      "D",
+      154.4,
+      [
+        "Pantheon_CPU",
+        "Pilier16_WordNet_Lesk",
+        "Pilier17_Manuels_638k",
+        "Juge1_DeBERTa_v3_Large",
+        "OpAnubis_Pesee",
+        "OpLucifer_Negation",
+        "OpZeus_Trancher"
+      ]
+    ]
+  ]
+}

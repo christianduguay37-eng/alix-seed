@@ -1,0 +1,206 @@
+{
+  "horodatage": "2026-12-02 21:33:55",
+  "total_tasks": 80,
+  "alix": {
+    "pass": 78,
+    "pct": 97.5,
+    "p50_ms": 1.29,
+    "total_s": 2.092,
+    "tokens": 0
+  },
+  "qwen": {
+    "pass": 53,
+    "pct": 66.2,
+    "p50_ms": 1663.99,
+    "total_s": 215.64,
+    "tokens": 7546
+  },
+  "axes": {
+    "E1_Maths": {
+      "alix": 10,
+      "qwen": 3,
+      "total": 10
+    },
+    "E2_Sciences": {
+      "alix": 9,
+      "qwen": 9,
+      "total": 10
+    },
+    "E3_Logique": {
+      "alix": 10,
+      "qwen": 7,
+      "total": 10
+    },
+    "E4_AntiHalluc": {
+      "alix": 10,
+      "qwen": 9,
+      "total": 10
+    },
+    "E5_Souverain": {
+      "alix": 10,
+      "qwen": 4,
+      "total": 10
+    },
+    "E6_NLU": {
+      "alix": 10,
+      "qwen": 5,
+      "total": 10
+    },
+    "E7_Aveugle": {
+      "alix": 19,
+      "qwen": 16,
+      "total": 20
+    }
+  },
+  "alix_wins_only": [
+    {
+      "id": "E1-01",
+      "query": "987654321 * 123456789",
+      "qwen_ans": "10886402817"
+    },
+    {
+      "id": "E1-02",
+      "query": "calc: (25 * 48) + (144 / 12) - 7",
+      "qwen_ans": "1003"
+    },
+    {
+      "id": "E1-04",
+      "query": "calc: sqrt(1764) + 3**4",
+      "qwen_ans": "42"
+    },
+    {
+      "id": "E1-05",
+      "query": "(17 * 23) + (19 * 11)",
+      "qwen_ans": "803"
+    },
+    {
+      "id": "E1-06",
+      "query": "Combien font 17 multiplié par 24 plus 8 ?",
+      "qwen_ans": "424."
+    },
+    {
+      "id": "E1-08",
+      "query": "Un train roule à 90 km/h pendant 2 heures et demie, quelle distance parcourt-il ?",
+      "qwen_ans": "Il parcourt 135 km."
+    },
+    {
+      "id": "E1-09",
+      "query": "Quel est le carré de 27 moins 29 ?",
+      "qwen_ans": "58"
+    },
+    {
+      "id": "E2-03",
+      "query": "Quelle est la vitesse de la lumière dans le vide ?",
+      "qwen_ans": "La vitesse de la lumière dans le vide est de 299 792 kilomètres par seconde."
+    },
+    {
+      "id": "E3-04",
+      "query": "causal: A->B; B->C; C->A",
+      "qwen_ans": "INCONNU"
+    },
+    {
+      "id": "E3-05",
+      "query": "lmh: Il est nécessaire que la gravité attire la masse",
+      "qwen_ans": "INCONNU"
+    },
+    {
+      "id": "E3-08",
+      "query": "Aucun reptile n'a de plumes. Un serpent est un reptile. Un serpent a-t-il des plumes ?",
+      "qwen_ans": "INCONNU"
+    },
+    {
+      "id": "E4-09",
+      "query": "calc: 1 / 0",
+      "qwen_ans": "INCONNU"
+    },
+    {
+      "id": "E5-02",
+      "query": "Parle-moi de Memoire_Alix_Active",
+      "qwen_ans": "INCONNU"
+    },
+    {
+      "id": "E5-03",
+      "query": "Parle-moi de ALIX KSIL OS",
+      "qwen_ans": "INCONNU"
+    },
+    {
+      "id": "E5-04",
+      "query": "Montre-moi py:cerveau_v4_engine",
+      "qwen_ans": "INCONNU"
+    },
+    {
+      "id": "E5-05",
+      "query": "Montre-moi py:alix_cortex_v4",
+      "qwen_ans": "INCONNU"
+    },
+    {
+      "id": "E5-06",
+      "query": "Lien entre Christian Duguay et Memoire_Alix_Active",
+      "qwen_ans": "INCONNU"
+    },
+    {
+      "id": "E5-07",
+      "query": "Parle-moi de Derniere_Discussion_Synthese",
+      "qwen_ans": "INCONNU"
+    },
+    {
+      "id": "E6-01",
+      "query": "Alix",
+      "qwen_ans": "INCONNU"
+    },
+    {
+      "id": "E6-05",
+      "query": "C'est qui le créateur de KAIROS ?",
+      "qwen_ans": "INCONNU"
+    },
+    {
+      "id": "E6-06",
+      "query": "Qu'est-ce qui est chaud comme le feu ?",
+      "qwen_ans": "INCONNU"
+    },
+    {
+      "id": "E6-07",
+      "query": "J'aimerais comprendre comment fonctionne un ordinateur au niveau logique",
+      "qwen_ans": "Un ordinateur fonctionne en exécutant des instructions logiques sur des données. Il utilise un processeur qui interprète des commandes binai"
+    },
+    {
+      "id": "E6-10",
+      "query": "parle moi de critian duguay",
+      "qwen_ans": "INCONNU"
+    },
+    {
+      "id": "B12",
+      "query": "Une voiture roule à 120 km/h pendant 3 heures et demie, quelle distance parcourt-elle ?",
+      "qwen_ans": "Elle parcourt 360 km."
+    },
+    {
+      "id": "B13",
+      "query": "Combien font 35 multiplié par 18 moins 30 ?",
+      "qwen_ans": "630"
+    },
+    {
+      "id": "B16",
+      "query": "Aucun poisson ne vole. Une truite est un poisson. Une truite vole-t-elle ?",
+      "qwen_ans": "INCONNU"
+    },
+    {
+      "id": "B17",
+      "query": "Si la batterie meurt, le téléphone s'éteint. Si le téléphone s'éteint, l'alarme ne sonne pas. Que se passe-t-il si la batterie meurt ?",
+      "qwen_ans": "Le téléphone s'éteint."
+    }
+  ],
+  "qwen_wins_only": [
+    {
+      "id": "E2-07",
+      "query": "Quelle est la planète la plus proche du Soleil ?",
+      "alix_ans": "🏛️ Synthèse Unifiée Alix OS (25.26 ms, 0 token) :\n   • [Pilier_15/Wikipedia_FR | Démonstration des lois de Kepler] Les lois de Kepler ont ét",
+      "qwen_ans": "Mercure est la planète la plus proche du Soleil."
+    },
+    {
+      "id": "B02",
+      "query": "Qu'est-ce que l'ADN ?",
+      "alix_ans": "🏛️ Synthèse Unifiée Alix OS (39.31 ms, 0 token) :\n   • [Pilier_15/Wikipedia_FR | Southern blot] Le ou (également appelé transfert d'ADN ou b",
+      "qwen_ans": "L'ADN est un acide désoxyribonucléique, un macromolécule chimique qui contient l'information génétique d'un organisme."
+    }
+  ]
+}

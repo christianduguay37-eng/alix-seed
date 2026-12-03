@@ -1,0 +1,24 @@
+{
+  "mmlu_hs_math_270": {
+    "score": 125,
+    "total": 270,
+    "pct": 46.3,
+    "score_100": 55,
+    "exact_ok": 61,
+    "exact_hits": 61,
+    "p50_ms": 205.3,
+    "tokens": 0
+  },
+  "mmlu_hs_chem_203": {
+    "score": 80,
+    "total": 203,
+    "pct": 39.41,
+    "score_100": 53,
+    "exact_ok": 38,
+    "exact_hits": 38,
+    "p50_ms": 191.8,
+    "tokens": 0
+  },
+  "new_chem_6": 4,
+  "new_math_6": 6
+}

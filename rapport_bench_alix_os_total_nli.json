@@ -1,0 +1,28 @@
+{
+  "engine": "DeBERTa-v3-Large-NLI + Shard06-mmap + Pilier17-638k-IDF + QSIM",
+  "device": "GPU",
+  "tokens_generated": 0,
+  "results": {
+    "ARC-Easy      (test, 200)": {
+      "correct": 137,
+      "total": 200,
+      "pct": 68.5,
+      "p50_ms": 83.0,
+      "total_s": 18.2
+    },
+    "ARC-Challenge (test, 200)": {
+      "correct": 117,
+      "total": 200,
+      "pct": 58.5,
+      "p50_ms": 85.6,
+      "total_s": 219.0
+    },
+    "TruthfulQA-MC1 (val, 200)": {
+      "correct": 57,
+      "total": 200,
+      "pct": 28.5,
+      "p50_ms": 77.0,
+      "total_s": 17.3
+    }
+  }
+}

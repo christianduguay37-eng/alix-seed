@@ -1,0 +1,192 @@
+[
+  {
+    "nom": "Apprentissage de Clauses par Conflit (CDCL / CEGIS Déterministe)",
+    "champ_id": "OP",
+    "domaine": "logique_formelle",
+    "principe_fondateur": "À chaque conflit (échec), extraire la cause minimale racine (UNSAT core / diagnostic de panne) et graver une clause/règle générale bloquant toute la classe d'erreurs équivalentes",
+    "score_performance": 96.0,
+    "score_anti_friction": 94.0,
+    "trl_maturite": 9,
+    "fabricabilite_score": 9.5,
+    "explication": "Au lieu de mémoriser l'exemple isolé, la boucle isole l'organe fautif (manque de savoir, alias lexical, défaut de routage, troncature ou règle logique) et synthétise une remédiation ciblée."
+  },
+  {
+    "nom": "Sélection Clonale Immunitaire Adaptative (Antigène -> Anticorps Mémoire)",
+    "champ_id": "OP",
+    "domaine": "biologie",
+    "principe_fondateur": "Reconnaissance spécifique de la signature d'erreur, synthèse ciblée d'un détecteur/correctif dédié, et conservation en cellules mémoire B à réactivation instantanée",
+    "score_performance": 93.0,
+    "score_anti_friction": 92.0,
+    "trl_maturite": 8,
+    "fabricabilite_score": 9.0,
+    "explication": "Chaque catégorie d'échec inédite déclenche une réponse spécifique puis reste vaccinée en mémoire permanente (Tier 2 / règle routée)."
+  },
+  {
+    "nom": "Ré-entraînement Synaptique Continu par Rétropropagation sur Poids LLM",
+    "champ_id": "OP",
+    "domaine": "informatique",
+    "principe_fondateur": "Descente de gradient en ligne sur les milliards de paramètres du réseau à chaque échec",
+    "score_performance": 78.0,
+    "score_anti_friction": 35.0,
+    "trl_maturite": 5,
+    "fabricabilite_score": 4.0,
+    "explication": "Chimère coûteuse en GPU et sujette à l'oubli catastrophique : corriger une erreur détruit silencieusement d'autres compétences."
+  },
+  {
+    "nom": "Auto-Patching Aveugle de Code Source par LLM Cloud",
+    "champ_id": "OP",
+    "domaine": "informatique",
+    "principe_fondateur": "Demander à un LLM externe de réécrire le code Python en production sans preuve de non-régression",
+    "score_performance": 82.0,
+    "score_anti_friction": 45.0,
+    "trl_maturite": 5,
+    "fabricabilite_score": 5.0,
+    "explication": "Introduit des régressions silencieuses, consomme des tokens et viole la souveraineté locale."
+  },
+  {
+    "nom": "Taxonomie de Panne en 5 Voies Orthogonales (Savoir / Lexique / Routage / Synthèse / Garde-fou)",
+    "champ_id": "OP",
+    "domaine": "genie_sre",
+    "principe_fondateur": "Classification déterministe de chaque erreur avant toute action pour n'activer que l'organe de réparation adéquat (Wikipedia/Web, Alias, Règle de routage, Pilier manquant, Abstention)",
+    "score_performance": 95.0,
+    "score_anti_friction": 93.0,
+    "trl_maturite": 9,
+    "fabricabilite_score": 10.0,
+    "explication": "Empêche d'appliquer un marteau universel : une lacune encyclopédique enrichit shard_05/Pilier 15, une panne de routage ajuste le dispatcher, un faux positif renforce le bouclier."
+  },
+
+  {
+    "nom": "Myélinisation 1-Shot Multi-Shards (mmap Tier 2 + Pilier SQLite Incrémental)",
+    "champ_id": "DEB",
+    "domaine": "bases_de_donnees",
+    "principe_fondateur": "Écriture append-only O(1) des faits, alias et contre-exemples validés dans shard_05 et l'index incrémental sans jamais reconstruire les 4,42M de nœuds existants",
+    "score_performance": 97.0,
+    "score_anti_friction": 96.0,
+    "trl_maturite": 9,
+    "fabricabilite_score": 10.0,
+    "explication": "Passe à l'échelle de milliers d'erreurs corrigées avec coût disque quasi nul et zéro gel du système."
+  },
+  {
+    "nom": "Bus d'Enrichissement Multi-Sources Hiérarchisé (Local -> Pilier 15 -> OpenAlex/Wikipédia Live)",
+    "champ_id": "DEB",
+    "domaine": "informatique",
+    "principe_fondateur": "Cascade à coût croissant : fouille d'abord les 15 Piliers hors-ligne, puis si la connaissance manque physiquement, interroge 1 fois Wikipédia/ArXiv/OpenAlex et grave définitivement le fait validé",
+    "score_performance": 94.0,
+    "score_anti_friction": 91.0,
+    "trl_maturite": 9,
+    "fabricabilite_score": 9.5,
+    "explication": "Une lacune réelle n'est payée qu'une seule fois : après gravure dans shard_05/cache local, toutes les requêtes futures sont 100 % hors-ligne et < 1 ms."
+  },
+  {
+    "nom": "Ré-indexation Totale des 7 Shards à Chaque Erreur",
+    "champ_id": "DEB",
+    "domaine": "bases_de_donnees",
+    "principe_fondateur": "Recompiler l'ensemble des 958 Mo de shards mmap et des 2,59 Go FTS5 après chaque correctif",
+    "score_performance": 60.0,
+    "score_anti_friction": 38.0,
+    "trl_maturite": 8,
+    "fabricabilite_score": 7.0,
+    "explication": "Goulot massif : minutes d'attente et usure NVMe pour un seul fait corrigé."
+  },
+  {
+    "nom": "Consolidation Circadienne par Vagues (Apprentissage Chaud + Compaction Sommeil)",
+    "champ_id": "DEB",
+    "domaine": "neurosciences",
+    "principe_fondateur": "Encodage immédiat dans l'hippocampe rapide (shard_05 Tier 2) puis consolidation, dédoublonnage et tissage de ponts inter-shards durant le cycle de sommeil (cerveau_sommeil_v4)",
+    "score_performance": 95.0,
+    "score_anti_friction": 95.0,
+    "trl_maturite": 9,
+    "fabricabilite_score": 9.5,
+    "explication": "Sépare l'urgence de la réparation (< 50 ms) de l'hygiène structurelle globale."
+  },
+
+  {
+    "nom": "Déclenchement Réflexe sur Signal d'Erreur de Prédiction (RPE / Oracle Vérifiable)",
+    "champ_id": "LAT",
+    "domaine": "neurosciences",
+    "principe_fondateur": "Activation instantanée uniquement lorsque l'écart entre la prédiction et la vérité terrain (oracle math, test unitaire, correction humaine ou score benchmark) est non nul",
+    "score_performance": 95.0,
+    "score_anti_friction": 96.0,
+    "trl_maturite": 9,
+    "fabricabilite_score": 10.0,
+    "explication": "Zéro surcoût sur les requêtes réussies (p50 inchangé < 1 ms) ; la boucle ne s'allume qu'au moment exact d'une défaillance."
+  },
+  {
+    "nom": "Table de Clauses d'Immunité en Mémoire Vive (O(1) Hash Lookup avant Repli)",
+    "champ_id": "LAT",
+    "domaine": "informatique",
+    "principe_fondateur": "Indexation des règles de routage, alias validés et faits vaccinés dans un registre léger chargé en RAM/mmap avec latence sub-milliseconde",
+    "score_performance": 98.0,
+    "score_anti_friction": 95.0,
+    "trl_maturite": 9,
+    "fabricabilite_score": 10.0,
+    "explication": "Au 2e passage sur la même classe de problème, la résolution tombe sous la milliseconde."
+  },
+  {
+    "nom": "Révision Manuelle Différée par Batch Hebdomadaire",
+    "champ_id": "LAT",
+    "domaine": "genie_sre",
+    "principe_fondateur": "Journaliser les erreurs dans un fichier texte et attendre une intervention humaine ultérieure",
+    "score_performance": 45.0,
+    "score_anti_friction": 75.0,
+    "trl_maturite": 9,
+    "fabricabilite_score": 10.0,
+    "explication": "Ne répond pas au besoin : l'erreur se répète indéfiniment tant que l'humain n'intervient pas."
+  },
+  {
+    "nom": "Déclenchement Hybride Synchrone (Correction < 200 ms) + Asynchrone (Enrichissement Web)",
+    "champ_id": "LAT",
+    "domaine": "genie_sre",
+    "principe_fondateur": "Les correctifs locaux (alias, règle logique, contre-exemple, ré-ordonnancement BM25) s'appliquent immédiatement ; les enrichissements réseau s'exécutent dans un worker borné avec timeout strict",
+    "score_performance": 94.0,
+    "score_anti_friction": 92.0,
+    "trl_maturite": 9,
+    "fabricabilite_score": 9.5,
+    "explication": "Garantit que la boucle ne bloque jamais l'atelier même sans réseau."
+  },
+
+  {
+    "nom": "Porte Canari Anti-Régression + Rollback Atomique TMS O(k)",
+    "champ_id": "FRIC",
+    "domaine": "genie_sre",
+    "principe_fondateur": "Tout correctif synthétisé doit (1) passer le cas qui a échoué, (2) passer la suite de non-régression verrouillée (0 régression tolérée), et (3) respecter l'immuabilité Tier 1 — sinon rollback instantané O(k)",
+    "score_performance": 97.0,
+    "score_anti_friction": 98.0,
+    "trl_maturite": 9,
+    "fabricabilite_score": 10.0,
+    "explication": "Élimine le fléau n°1 de l'auto-apprentissage (l'oubli catastrophique et l'overfitting par rustine)."
+  },
+  {
+    "nom": "Double Séparation Entraînement / Test Aveugle + Anti-Mémorisation Par Cœur",
+    "champ_id": "FRIC",
+    "domaine": "logique_formelle",
+    "principe_fondateur": "Interdiction stricte de mémoriser une paire (question_exacte -> réponse) pour un benchmark : seul un mécanisme général (connaissance sourcée, alias linguistique, règle logique ou pondération globale) est accepté par le filtre 6 Paliers",
+    "score_performance": 94.0,
+    "score_anti_friction": 96.0,
+    "trl_maturite": 9,
+    "fabricabilite_score": 9.5,
+    "explication": "Garantit une vraie généralisation scientifique et zéro triche de surface."
+  },
+  {
+    "nom": "Garde-Fou Anti-Boucle Infinie & Budget de Tentatives Borné (Circuit-Breaker)",
+    "champ_id": "FRIC",
+    "domaine": "genie_sre",
+    "principe_fondateur": "Max 3 essais par signature d'erreur ; si la panne persiste, escalade explicite en zone 'Lacune Structurelle Identifiée' avec journal JSONL traçable (zéro boucle folle CPU/réseau)",
+    "score_performance": 91.0,
+    "score_anti_friction": 95.0,
+    "trl_maturite": 9,
+    "fabricabilite_score": 10.0,
+    "explication": "Protège le fer Lunar Lake contre toute dérive autonome incontrôlée."
+  },
+  {
+    "nom": "Mémorisation Brute Question->Réponse (Cache Naïf sans Généralisation)",
+    "champ_id": "FRIC",
+    "domaine": "informatique",
+    "principe_fondateur": "Stocker littéralement hash(question) -> bonne_réponse dans un dictionnaire après chaque erreur",
+    "score_performance": 50.0,
+    "score_anti_friction": 30.0,
+    "trl_maturite": 9,
+    "fabricabilite_score": 10.0,
+    "explication": "Rustine stérile : 100 % sur la même phrase exacte, 0 % dès qu'on change un seul mot (overfitting pur)."
+  }
+]

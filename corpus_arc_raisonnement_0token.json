@@ -1,0 +1,115 @@
+[
+  {
+    "nom": "Extraction BM25 OR Pondérée par Rareté IDF + Alignement Phrastique",
+    "champ_id": "OP",
+    "domaine": "recherche_information",
+    "principe_fondateur": "Sélectionner les vrais termes scientifiques rares (IDF élevé) au lieu des longs mots-outils, récupérer les meilleurs articles par BM25 OR, puis scorer chaque option sur les phrases exactes contenant le sujet",
+    "score_performance": 95.0,
+    "score_anti_friction": 94.0,
+    "trl_maturite": 9,
+    "fabricabilite_score": 10.0,
+    "explication": "Élimine net le bug fatal des requêtes AND cassées par un prénom ('George', 'Alex') ou un mot banal ('statements', 'explains')."
+  },
+  {
+    "nom": "Vérificateur Formel Mixte (Conservation Atomique + Invariants Physiques Qualitatifs QSIM)",
+    "champ_id": "OP",
+    "domaine": "physique_chimie",
+    "principe_fondateur": "Appliquer la conservation des atomes sur les équations chimiques et la physique qualitative (invariance masse/poids, polarité croissante/décroissante, propriétés physiques vs chimiques) par Tiers Exclu",
+    "score_performance": 97.0,
+    "score_anti_friction": 96.0,
+    "trl_maturite": 9,
+    "fabricabilite_score": 9.5,
+    "explication": "Résout par loi dure (0 hallucination) les questions de stœchiométrie, gravité/masse, friction et monotonie physique."
+  },
+  {
+    "nom": "Sac de Mots AND Trié par Longueur de Mot (Approche Naïve v1)",
+    "champ_id": "OP",
+    "domaine": "informatique",
+    "principe_fondateur": "Trier les tokens par longueur décroissante et faire un AND strict sur FTS5",
+    "score_performance": 24.0,
+    "score_anti_friction": 30.0,
+    "trl_maturite": 9,
+    "fabricabilite_score": 10.0,
+    "explication": "Réfuté empiriquement à 24 % sur ARC-Challenge : jette 'iron/sun/acid' et garde 'statements/explains'."
+  },
+  {
+    "nom": "Génération Autoregressive LLM 7B+ sur GPU",
+    "champ_id": "OP",
+    "domaine": "informatique",
+    "principe_fondateur": "Prédire la lettre A/B/C/D par passage complet dans un réseau de 7 milliards de paramètres",
+    "score_performance": 88.0,
+    "score_anti_friction": 40.0,
+    "trl_maturite": 9,
+    "fabricabilite_score": 8.0,
+    "explication": "Rejeté par la contrainte anti-friction 0-token / CPU pur : > 1600 ms/question et forte consommation GPU."
+  },
+
+  {
+    "nom": "Fusion Multi-Piliers Souverains (Pilier 15 Wikipédia + ConceptNet Bidirectionnel + Cathédrale 11 Piliers)",
+    "champ_id": "DEB",
+    "domaine": "bases_de_donnees",
+    "principe_fondateur": "Interroger en parallèle les passages Wikipédia texte intégral (392k), les relations orientées ConceptNet (3,4M) et les 11 Piliers scientifiques (MIT/PubMed/Chimie)",
+    "score_performance": 96.0,
+    "score_anti_friction": 93.0,
+    "trl_maturite": 9,
+    "fabricabilite_score": 10.0,
+    "explication": "Couvre à la fois les définitions scolaires (Wikipédia), le sens commun causal (ConceptNet) et les sciences dures (Cathédrale)."
+  },
+  {
+    "nom": "Réseau de Relations Causales Orientées (Causes / Increases / Prevents / PartOf)",
+    "champ_id": "DEB",
+    "domaine": "logique_formelle",
+    "principe_fondateur": "Extraire les paires (sujet, verbe_causal, effet) depuis les phrases encyclopédiques et les arêtes ConceptNet pour apparier la directionnalité de la question",
+    "score_performance": 93.0,
+    "score_anti_friction": 92.0,
+    "trl_maturite": 8,
+    "fabricabilite_score": 9.0,
+    "explication": "Distingue une cause d'un effet et un phénomène constructif d'un phénomène destructif."
+  },
+
+  {
+    "nom": "Pré-Filtrage IDF en RAM + Fenêtre Glissante Phrastique (< 25 ms/question)",
+    "champ_id": "LAT",
+    "domaine": "informatique",
+    "principe_fondateur": "Calculer la spécificité lexicale en O(1) et limiter l'analyse phrastique aux 12 meilleurs articles BM25 OR",
+    "score_performance": 95.0,
+    "score_anti_friction": 95.0,
+    "trl_maturite": 9,
+    "fabricabilite_score": 10.0,
+    "explication": "Reste 50 à 100x plus rapide qu'un LLM 7B tout en lisant des phrases complètes."
+  },
+  {
+    "nom": "Scan Séquentiel Complet de Toute la Base Wikipédia à Chaque Question",
+    "champ_id": "LAT",
+    "domaine": "bases_de_donnees",
+    "principe_fondateur": "Parcourir les 392k articles sans index FTS5",
+    "score_performance": 50.0,
+    "score_anti_friction": 25.0,
+    "trl_maturite": 9,
+    "fabricabilite_score": 8.0,
+    "explication": "Latence prohibitive de plusieurs secondes par question."
+  },
+
+  {
+    "nom": "Élimination par Tiers Exclu (Four Micro-Ondes) + Contrôle Anti-Fuite Train/Test",
+    "champ_id": "FRIC",
+    "domaine": "genie_sre",
+    "principe_fondateur": "Éliminer activement les options contredites par une loi physique/chimique ou une négation ('NOT/EXCEPT') et valider tout progrès exclusivement sur un split test aveugle",
+    "score_performance": 96.0,
+    "score_anti_friction": 97.0,
+    "trl_maturite": 9,
+    "fabricabilite_score": 10.0,
+    "explication": "Garantit que le gain mesuré sur ARC-Challenge test provient d'une vraie montée en capacité et zéro triche."
+  },
+  {
+    "nom": "Déclenchement Automatique du Protocole 6 Paliers sur Escalade C5",
+    "champ_id": "FRIC",
+    "domaine": "cybernetique",
+    "principe_fondateur": "Lorsqu'un seuil d'erreur structurelle C5 est franchi, ALIX OS invoque automatiquement son propre moteur de recherche 6 Paliers pour diagnostiquer et proposer une nouvelle brique",
+    "score_performance": 95.0,
+    "score_anti_friction": 94.0,
+    "trl_maturite": 9,
+    "fabricabilite_score": 10.0,
+    "explication": "Boucle récursive souveraine : l'OS utilise sa propre méthode d'innovation pour casser ses propres murs."
+  }
+]

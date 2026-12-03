@@ -11,5 +11,8 @@ __pycache__/
 *.bak
 *.jsonl
 *.zip
+*.db
+benchmarks_officiels/
+crm_alix_inc.json
 etat_evolution_6paliers.json
 opportunites_contrats/
