@@ -1,0 +1,12 @@
+{
+  "mmlu_hs_statistics_216": {
+    "score": 68,
+    "total": 216,
+    "pct": 31.48,
+    "exact_ok": 0,
+    "exact_hits": 0,
+    "p50_ms": 168.72,
+    "elapsed_s": 39.85,
+    "tokens": 0
+  }
+}

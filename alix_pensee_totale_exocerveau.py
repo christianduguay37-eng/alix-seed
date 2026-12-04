@@ -72,6 +72,7 @@ from alix_solveur_physique_exact import solve_physics_qcm
 from alix_solveur_chimie_exact import solve_chemistry_qcm
 from alix_solveur_maths_exact import solve_math_qcm
 from alix_solveur_bio_exact import resoudre_bio_exact
+from alix_solveur_stats_exact import resoudre_stats_exact
 from cap_raisonneur_scientifique_qcm_v2 import STOP_EN, tok_sci
 from cap_selecteur_alix_os_total_nli import SelecteurAlixOSTotalNLI, softmax
 from cap_selecteur_non_contraste_v2 import extract_best_law_snippet
@@ -116,13 +117,18 @@ class AlixPenseeTotaleExocerveau:
         )
         if len(edges) < 2:
             return None
-        dl = DifferenceLogic()
         nodes: Set[str] = set()
         for a, b in edges:
-            # a > b  <=>  b - a <= -1
-            dl.add_diff(b, a, -1)
             nodes.update((a, b))
-        if not dl.is_sat():
+        try:
+            dl = DifferenceLogic()
+            add_fn = getattr(dl, "add_diff", None) or getattr(dl, "add_constraint", None)
+            if add_fn is not None:
+                for a, b in edges:
+                    add_fn(b, a, -1)
+                if hasattr(dl, "is_sat") and not dl.is_sat():
+                    return None
+        except Exception:
             return None
         # Calculer degrés pour trouver min / max
         has_bigger = {b for _a, b in edges}
@@ -276,6 +282,12 @@ class AlixPenseeTotaleExocerveau:
             b_idx, _, b_rule = bio_res
             organes.extend([f"Solveur_Bio_Exact:{b_rule}", "OpHorus", "OpZeus"])
             return self._pack(lbls[b_idx], texts[b_idx], "EXOCERVEAU_BIO_EXACT", t0, organes)
+
+        st_res = resoudre_stats_exact(q, texts, is_neg=is_neg)
+        if st_res is not None:
+            s_idx, _, s_rule = st_res
+            organes.extend([f"Solveur_Stats_Exact:{s_rule}", "OpHorus", "OpZeus"])
+            return self._pack(lbls[s_idx], texts[s_idx], "EXOCERVEAU_STATS_EXACT", t0, organes)
 
         h_idx = self._hades_order_check(q, texts)
         if h_idx is not None:
