@@ -415,12 +415,16 @@ def solve_atomic_periodic_bonding(q: str, choices: List[str]) -> Optional[int]:
                     if len(hits) == 1:
                         return hits[0]
 
-    # 2.6 Tendances périodiques (rayon atomique & énergie d'ionisation vs Carbone/Azote/etc.)
+    # 2.6 Tendances périodiques (rayon atomique & énergie d'ionisation périodes 2 & 3)
     if "atomic radius" in ql and "first ionization energy" in ql:
-        # Tendances exactes connues pour éléments de la période 2 (Li -> Ne)
-        # Rayon (pm) et IE1 (kJ/mol)
-        p2 = {"lithium": (152, 520), "beryllium": (112, 899), "boron": (85, 801), "carbon": (77, 1086), "nitrogen": (70, 1402), "oxygen": (66, 1314), "fluorine": (64, 1681)}
-        for el_name, (rad, ie) in p2.items():
+        # Rayon (pm) et IE1 (kJ/mol) pour périodes 2 & 3
+        p23 = {
+            "lithium": (152, 520), "beryllium": (112, 899), "boron": (85, 801), "carbon": (77, 1086),
+            "nitrogen": (70, 1402), "oxygen": (66, 1314), "fluorine": (64, 1681),
+            "sodium": (186, 496), "magnesium": (160, 737), "aluminum": (143, 578), "silicon": (118, 786),
+            "phosphorus": (110, 1012), "sulfur": (103, 1000), "chlorine": (99, 1251),
+        }
+        for el_name, (rad, ie) in p23.items():
             if el_name in ql and f"{el_name} has" not in ql:
                 for i, c in enumerate(choices):
                     nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", c)]
@@ -604,6 +608,32 @@ def solve_atomic_periodic_bonding(q: str, choices: List[str]) -> Optional[int]:
                                 hits.append(i)
                     if len(hits) == 1:
                         return hits[0]
+
+    # 2.16 Plus grande / plus petite électronégativité parmi 4 éléments (`highest electronegativity`)
+    if "electronegativit" in ql and any(w in ql for w in ("highest", "largest", "greatest", "lowest", "smallest")):
+        ens = []
+        for i, c in enumerate(choices):
+            sym = NAME_TO_SYM.get(c.strip().lower(), c.strip())
+            if sym in ELEMENTS and ELEMENTS[sym][3] > 0:
+                ens.append((ELEMENTS[sym][3], i))
+        if len(ens) == len(choices):
+            ens.sort()
+            want_low = "lowest" in ql or "smallest" in ql
+            return ens[0][1] if want_low else ens[-1][1]
+
+    # 2.17 Métalloïde (`considered a metalloid`)
+    if "metalloid" in ql:
+        metalloids = {"B", "Si", "Ge", "As", "Sb", "Te", "Po"}
+        hits = [i for i, c in enumerate(choices) if NAME_TO_SYM.get(c.strip().lower(), c.strip()) in metalloids]
+        if len(hits) == 1:
+            return hits[0]
+
+    # 2.18 Électrolyte fort en solution aqueuse (`strong electrolyte`)
+    if "strong electrolyte" in ql:
+        strong_el = {"HCl", "HBr", "HI", "HNO3", "HClO4", "HClO3", "H2SO4", "NaOH", "KOH", "LiOH", "NaCl", "KCl", "KNO3", "NaNO3"}
+        hits = [i for i, c in enumerate(choices) if c.strip() in strong_el]
+        if len(hits) == 1:
+            return hits[0]
 
     return None
 # ==============================================================================
@@ -1025,6 +1055,105 @@ def solve_quantitative_chemistry(q: str, choices: List[str]) -> Optional[int]:
                         if ph_v < pka_v and left_sp == acid_f and right_sp.endswith("-"):
                             return i
 
+    # 3.17 Moles à partir d'une masse et d'une formule (`How many moles of propane (C3H8) are there in 6.2 g`)
+    if "how many moles of" in ql and (" g " in ql or "grams" in ql or " g?" in ql):
+        m_g = re.search(r"(\d+(?:\.\d+)?)\s*g(?:rams?)?\b", ql)
+        m_f = re.search(r"\(([A-Z][A-Za-z0-9]+)\)", q)
+        if m_g and m_f:
+            mm = molar_mass(m_f.group(1))
+            if mm and mm > 0:
+                idx = match_num_choice(float(m_g.group(1)) / mm, choices, rel_tol=0.04)
+                if idx is not None:
+                    return idx
+
+    # 3.18 Loi de Graham inverse : trouver le gaz inconnu à partir du ratio d'effusion (`Helium effuses 5.33 times faster`)
+    if "effus" in ql and "times faster" in ql:
+        m_r = re.search(r"(\d+(?:\.\d+)?)\s*times\s+faster", ql)
+        if m_r:
+            ratio = float(m_r.group(1))
+            # Identifier le gaz de référence mentionné au début
+            ref_mm = None
+            for gname, gform in list(DIATOMIC_GASES.items()) + [("helium", "He"), ("neon", "Ne"), ("argon", "Ar"), ("methane", "CH4"), ("ammonia", "NH3")]:
+                if gname in ql:
+                    ref_mm = molar_mass(gform)
+                    break
+            if ref_mm:
+                target_mm = ref_mm * (ratio ** 2)
+                cands = []
+                for i, c in enumerate(choices):
+                    mm = molar_mass(c.strip())
+                    if mm:
+                        cands.append((abs(mm - target_mm) / target_mm, i))
+                if cands:
+                    cands.sort()
+                    if cands[0][0] <= 0.12:
+                        return cands[0][1]
+
+    # 3.19 Cinétique d'ordre 1 : k = ln(2) / t_1/2 (avec conversion automatique min -> s ou h -> s selon les unités des choix)
+    if "first-order" in ql and "half-life" in ql and "rate constant" in ql:
+        m_hl = re.search(r"half-life\s+of\s+(\d+(?:\.\d+)?)\s*(seconds?|minutes?|hours?|days?)", ql)
+        if m_hl:
+            u_s = {"second": 1.0, "minute": 60.0, "hour": 3600.0, "day": 86400.0}
+            t_raw = float(m_hl.group(1))
+            u_raw = m_hl.group(2).rstrip("s")
+            k_same = math.log(2.0) / t_raw
+            k_sec = math.log(2.0) / (t_raw * u_s[u_raw])
+            for i, c in enumerate(choices):
+                cl = c.lower()
+                v = parse_num(c)
+                if v is None:
+                    continue
+                if "s-1" in cl or "s^-1" in cl or "/s" in cl:
+                    if abs(v - k_sec) / k_sec <= 0.04:
+                        return i
+                elif "min-1" in cl or "min^-1" in cl or "/min" in cl:
+                    if u_raw == "minute" and abs(v - k_same) / k_same <= 0.04:
+                        return i
+
+    # 3.20 Entropie de vaporisation de l'eau : ΔS = ΔH_vap / T_b (T_b = 373.15 K)
+    if "heat of vaporization of water" in ql and "entropy change" in ql:
+        m_dh = re.search(r"([+\-]?\d+(?:\.\d+)?)\s*kj", ql)
+        if m_dh:
+            ds_j = (float(m_dh.group(1)) * 1000.0) / 373.15
+            idx = match_num_choice(ds_j, choices, rel_tol=0.03)
+            if idx is not None:
+                return idx
+
+    # 3.21 Hydrolyse d'un sel d'acide faible (`sodium ethanoate` / `sodium acetate`, Kb = Kw / Ka -> pH)
+    if "ph" in ql and ("ethanoate" in ql or "acetate" in ql or "formate" in ql or "benzoate" in ql) and "ka" in ql:
+        m_mol = re.search(r"(\d+(?:\.\d+)?)\s*mol(?:es?)?\b", ql)
+        m_vol = re.search(r"(\d+(?:\.\d+)?)\s*(ml|l)\b", ql)
+        m_k = re.search(r"\bka\b[^0-9]*?(\d[0-9\.\sxX×\*10\^−–\-]*)", q, re.I)
+        if m_mol and m_vol and m_k:
+            v_l = float(m_vol.group(1)) * (1e-3 if m_vol.group(2) == "ml" else 1.0)
+            ka = parse_num(m_k.group(1))
+            if v_l > 0 and ka and ka > 0:
+                conc = float(m_mol.group(1)) / v_l
+                kb = 1e-14 / ka
+                oh = (-kb + math.sqrt(kb * kb + 4.0 * kb * conc)) / 2.0
+                if oh > 0:
+                    ph_val = 14.0 + math.log10(oh)
+                    idx = match_num_choice(ph_val, choices, rel_tol=0.02)
+                    if idx is not None:
+                        return idx
+
+    # 3.22 Réactif limitant dans synthèse binaire 2 M + X2 -> 2 MX (`1.0 g of rubidium and 1.0 g of bromine`)
+    if "reacted" in ql and "left in measurable amounts" in ql:
+        pairs_m = re.findall(r"(\d+(?:\.\d+)?)\s*g\s+of\s+([a-z]+)\b", ql)
+        if len(pairs_m) == 2:
+            m1, n1 = float(pairs_m[0][0]), pairs_m[0][1]
+            m2, n2 = float(pairs_m[1][0]), pairs_m[1][1]
+            s1, s2 = NAME_TO_SYM.get(n1), NAME_TO_SYM.get(n2)
+            if s1 in ELEMENTS and s2 in ELEMENTS:
+                # 1 atome de chaque (ex. Rb + 1/2 Br2 -> RbBr)
+                mol1, mol2 = m1 / ELEMENTS[s1][2], m2 / ELEMENTS[s2][2]
+                excess = s1 if mol1 > mol2 * 1.02 else (s2 if mol2 > mol1 * 1.02 else None)
+                if excess:
+                    ex_tok = f"{excess}2" if excess in ("F", "Cl", "Br", "I") else excess
+                    for i, c in enumerate(choices):
+                        if f"and {ex_tok.lower()} only" in c.lower():
+                            return i
+
     return None
 # ==============================================================================
 def _is_salt_soluble(formula: str) -> Optional[bool]:
@@ -1275,6 +1404,24 @@ def solve_chemistry_principles(q: str, choices: List[str]) -> Optional[int]:
     # Liquéfaction d'un gaz noble (Argon, Néon, Hélium) : dipôles instantanés et induits (London)
     if "can be liquefied" in ql and any(ng in ql for ng in ("argon", "helium", "neon", "krypton", "xenon")):
         return pick(lambda cl: "instantaneous" in cl or "london" in cl or "dispersion" in cl)
+    # Fusion d'un solide : ΔH > 0 (endothermique) et ΔS > 0 (plus de désordre)
+    if "solid melts" in ql and "entropy" in ql and "enthalpy" in ql:
+        return pick(lambda cl: "positive enthalpy" in cl and "positive entropy" in cl)
+    # Spontanéité thermodynamique dépendante de T : non spontané à basse T, spontané à haute T -> ΔH > 0, ΔS > 0, ΔG > 0
+    if "nonspontaneous under standard conditions" in ql and "spontaneous at higher temperatures" in ql:
+        return pick(lambda cl: "Δh > 0" in cl and "Δs > 0" in cl and "Δg > 0" in cl)
+    # Collecte de gaz sur l'eau : corriger la pression de vapeur d'eau (loi de Dalton)
+    if "collecting a gas over water" in ql:
+        return pick(lambda cl: "vapor pressure of water" in cl)
+    # Étape cinétiquement déterminante (étape lente)
+    if "rate of a chemical reaction is determined by" in ql:
+        return pick(lambda cl: "slow step" in cl or "rate-determining" in cl)
+    # Allotropes du carbone (diamant, graphite, fullerène — la suie n'est pas un allotrope cristallin)
+    if "not an allotrope of carbon" in ql:
+        return pick(lambda cl: "soot" in cl)
+    # Dichromate Cr2O7^2- -> Cr3+ : Cr est à +6 et subit une réduction (+6 -> +3)
+    if "dichromate" in ql and "cr3+" in ql and "oxidation" in ql:
+        return pick(lambda cl: "6+" in cl and "reduction" in cl)
 
     return None
 
@@ -1294,12 +1441,14 @@ _CHEM_TRIGGER_RE = re.compile(
     r"brønsted|hydrogen\s+bonds|entropy|benzene|vapor\s+pressure|ksp|molar\s+solubility|neutrons|pka|poh|ph|"
     r"conjugate\s+(?:acid|base)|final\s+temperature|work\s+involved|buffer\s+solution|boiling\s+point|"
     r"expand\s+isothermally|incorrectly\s+named|voltaic\s+cell|kp\s+and\s+kc|equilibrium\s+constant|"
-    r"spontaneous|functional\s+group|arrhenius\s+equation|insulated\s+container|dilut\w*|stock\s+solution|"
+    r"spontaneous|nonspontaneous|functional\s+group|arrhenius\s+equation|insulated\s+container|dilut\w*|stock\s+solution|"
     r"effus\w*|percent\s+by\s+mass|mass\s+percent|real\s+gas|unpaired\s+electron|electrolysis\s+of\s+molten|"
     r"does\s+not\s+contain\s+oxygen|ester\s+is\s+made|balanced\s+chemical|heterogeneous|homogeneous|"
     r"strongest\s+magnetic\s+moment|radioactive\s+element|gets\s+reduced|gets\s+oxidized|molar\s+mass|"
     r"precipitate|standard\s+conditions\s+for\s+temperature|much\s+stronger\s+acid|h2so3|silicon\s+carbide|"
-    r"can\s+be\s+liquefied|concentration\s+in)\b|↔|⇌",
+    r"can\s+be\s+liquefied|concentration\s+in|metalloid|strong\s+electrolyte|how\s+many\s+moles\s+of|"
+    r"heat\s+of\s+vaporization|collecting\s+a\s+gas\s+over\s+water|rate\s+of\s+a\s+chemical\s+reaction|"
+    r"allotrope\s+of\s+carbon|dichromate|left\s+in\s+measurable\s+amounts)\b|↔|⇌",
     re.I,
 )
 

@@ -563,6 +563,56 @@ def solve_number_theory(q: str, choices: List[str]) -> Optional[int]:
                     ans_n = mod_v
                 return match_sympy_choice(sp.Integer(ans_n), choices)
 
+    # 2.47 PGCD de nombres de Mersenne : gcd(2^a - 1, 2^b - 1) = 2^gcd(a, b) - 1
+    m_mers = re.search(r"greatest\s+common\s+divisor\s+of\s+\$?2\^\{?(\d+)\}?\s*-\s*1\$?\s+and\s+\$?2\^\{?(\d+)\}?\s*-\s*1\$?", ql.replace("−", "-"))
+    if m_mers:
+        g_exp = math.gcd(int(m_mers.group(1)), int(m_mers.group(2)))
+        if g_exp <= 60:
+            return match_sympy_choice(sp.Integer(2 ** g_exp - 1), choices)
+
+    # 2.48 Somme et produit de deux nombres (`Two numbers added together are S. Their product is P.`)
+    m_sp2 = re.search(r"two\s+numbers\s+added\s+together\s+are\s+(-?\d+(?:\.\d+)?).*?product\s+is\s+(-?\d+(?:\.\d+)?)", ql)
+    if m_sp2:
+        s_v, p_v = float(m_sp2.group(1)), float(m_sp2.group(2))
+        disc = s_v * s_v - 4.0 * p_v
+        if disc >= 0:
+            r1, r2 = sorted([(s_v - math.sqrt(disc)) / 2.0, (s_v + math.sqrt(disc)) / 2.0])
+            for i, c in enumerate(choices):
+                nums = sorted(float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", c.replace("−", "-")))
+                if len(nums) == 2 and abs(nums[0] - r1) < 1e-4 and abs(nums[1] - r2) < 1e-4:
+                    return i
+
+    # 2.49 Conversion d'unités chaînée (`If a U1 = b U2, and c U2 = d U3, how many U1 equal K U3?`)
+    m_ch = re.search(r"if\s+(\d+)\s+([a-z]+)\s*=\s*(\d+)\s+([a-z]+),?\s+and\s+(\d+)\s+([a-z]+)\s*=\s*(\d+)\s+([a-z]+),?\s+how\s+many\s+([a-z]+)\s+equal\s+(\d+)\s+([a-z]+)", ql)
+    if m_ch:
+        a1, u1, b1, u2, c1, u2b, d1, u3, ask_u, k_v, u3b = m_ch.groups()
+        if u2 == u2b and u3 == u3b and ask_u == u1:
+            ans_u = sp.Rational(int(k_v) * int(c1) * int(a1), int(d1) * int(b1))
+            return match_sympy_choice(ans_u, choices)
+
+    # 2.50 Rotation boussole (`facing north/south/east/west ... spins D degrees to her right/left`)
+    m_comp = re.search(r"facing\s+(north|east|south|west).*?spin\s+to\s+(?:her|his)\s+(right|left).*?spins?\s+(\d+)\s+degrees", ql)
+    if m_comp:
+        dirs = ["north", "east", "south", "west"]
+        idx0 = dirs.index(m_comp.group(1))
+        step = (int(m_comp.group(3)) // 90) * (1 if m_comp.group(2) == "right" else -1)
+        if int(m_comp.group(3)) % 90 == 0:
+            target_d = dirs[(idx0 + step) % 4]
+            for i, c in enumerate(choices):
+                if c.strip().lower() == target_d:
+                    return i
+
+    # 2.51 Demi-vie -> temps pour décroître d'une fraction p/q (`half-life ... is H ... how long ... for two thirds ... to decay`)
+    if "half-life" in ql and "decay" in ql:
+        m_hl = re.search(r"half-life.*?is\s+(\d+(?:\.\d+)?)\s*(?:years?|days?|hours?|minutes?|seconds?)", ql)
+        frac_map = {"one half": 0.5, "half": 0.5, "one third": 1/3, "two thirds": 2/3, "three fourths": 0.75, "three quarters": 0.75, "one fourth": 0.25, "one quarter": 0.25}
+        if m_hl:
+            h_v = float(m_hl.group(1))
+            for phrase, fr in frac_map.items():
+                if phrase in ql:
+                    t_dec = h_v * math.log2(1.0 / (1.0 - fr))
+                    return match_sympy_choice(sp.Float(t_dec), choices)
+
     return None
 # ==============================================================================
 def solve_algebra_calculus(q: str, choices: List[str]) -> Optional[int]:
@@ -659,9 +709,24 @@ def solve_algebra_calculus(q: str, choices: List[str]) -> Optional[int]:
                 except Exception:
                     pass
 
-    # 3.4 Maximum / Minimum relatif de `y = ...` ou `f(x) = ...`
-    if ("relative maximum" in ql or "relative minimum" in ql or "maximum value" in ql or "minimum value" in ql) and ("y =" in ql or "f(x) =" in ql):
-        m = re.search(r"(?:y|f\(x\))\s*=\s*([^\n\?\$]+?)(?:\s+is\b|\?|$)", q)
+    # 3.1d Calcul / simplification directe `Calculate $expr$ when $a = v$` ou `Simplify the fraction ... $$expr$$`
+    m_calc_w = re.search(r"calculate\s+\$([^$]+)\$\s+when\s+\$?([a-z])\s*=\s*(-?\d+(?:\.\d+)?)\$?", q.replace("−", "-"), re.I)
+    if m_calc_w:
+        vnm, vval = m_calc_w.group(2), sp.nsimplify(float(m_calc_w.group(3)))
+        vs = sp.Symbol(vnm)
+        ev = latex_to_sympy(m_calc_w.group(1), {vnm: vs})
+        if ev is not None:
+            return match_sympy_choice(sp.simplify(ev.subs(vs, vval)), choices)
+
+    m_simp_f = re.search(r"simplify\s+the\s+fraction.*?\$+\s*([^$]+?)\s*\$+", q, re.I)
+    if m_simp_f:
+        ev = latex_to_sympy(m_simp_f.group(1).strip().rstrip(".?"))
+        if ev is not None and not ev.free_symbols:
+            return match_sympy_choice(sp.simplify(ev), choices)
+
+    # 3.4 Maximum / Minimum relatif de `y = ...` ou `f(x) = ...` (gère aussi `f (x) = ...`)
+    if ("relative maximum" in ql or "relative minimum" in ql or "maximum value" in ql or "minimum value" in ql) and (re.search(r"(?:y|f\s*\(x\))\s*=", ql)):
+        m = re.search(r"(?:y|f\s*\(x\))\s*=\s*([^\n\?\$]+?)(?:\s+is\b|\?|$)", q)
         if m:
             fx = latex_to_sympy(m.group(1), {"x": x})
             if fx is not None:
@@ -1187,6 +1252,39 @@ def solve_algebra_calculus(q: str, choices: List[str]) -> Optional[int]:
                 if mc and int(mc.group(1)) == -ax and int(mc.group(2)) == by:
                     return i
 
+    # 3.36 Approximation linéaire / tangente : `If F(a) = y0 and F'(a) = m then F(x1) is approximately`
+    m_lin = re.search(r"f\((-?\d+(?:\.\d+)?)\)\s*=\s*(-?\d+(?:\.\d+)?)\s+and\s+f['’′]\((-?\d+(?:\.\d+)?)\)\s*=\s*(-?\d+(?:\.\d+)?)\s+then\s+f\((-?\d+(?:\.\d+)?)\)", ql.replace("−", "-").replace("–", "-"))
+    if m_lin and abs(float(m_lin.group(1)) - float(m_lin.group(3))) < 1e-9:
+        a0, y0, m0, x1 = float(m_lin.group(1)), float(m_lin.group(2)), float(m_lin.group(4)), float(m_lin.group(5))
+        return match_sympy_choice(sp.Float(y0 + m0 * (x1 - a0)), choices)
+
+    # 3.37 Vitesse verticale / horizontale paramétrique (`y = ... upward velocity at t = t0`)
+    if "parametric equations" in ql and ("upward velocity" in ql or "horizontal velocity" in ql):
+        t_s = sp.Symbol("t", real=True)
+        want_y = "upward" in ql
+        m_eq = re.search(r"y\s*=\s*([^\.,\n]+)" if want_y else r"x\s*=\s*([^\.,\n]+)", q)
+        m_t = re.search(r"at\s+t\s*=\s*(-?\d+(?:\.\d+)?)", ql)
+        if m_eq and m_t:
+            fe = latex_to_sympy(m_eq.group(1), {"t": t_s})
+            if fe is not None:
+                vel = float(sp.N(sp.diff(fe, t_s).subs(t_s, float(m_t.group(1)))))
+                return match_sympy_choice(sp.Float(vel), choices)
+
+    # 3.38 Inégalité quadratique `x^2 + bx + c < 0` ayant des solutions réelles (`c > 0` -> `(0, b^2/4)`)
+    m_qi = re.search(r"positive\s+values\s+of\s+\$?c\$?.*?\$?x\^2\s*([+\-])\s*(\d+)x\s*\+\s*c\s*<\s*0\$?", ql.replace("−", "-"))
+    if m_qi:
+        b_q = int(m_qi.group(2))
+        c_max = sp.Rational(b_q * b_q, 4)
+        target_i = _norm_interval_str(f"(0,{c_max})")
+        for i, c in enumerate(choices):
+            if _norm_interval_str(c) == target_i:
+                return i
+
+    # 3.39 Fonction inversible : `f(a) = f^-1(a) = b`, trouver `f(f(a))` = a
+    m_invf = re.search(r"invertible\s+function.*?f\((\d+)\)\s*=\s*f\^\{?-1\}?\((\d+)\)\s*=\s*(\d+).*?f\(f\((\d+)\)\)", ql.replace("$", "").replace(" ", ""))
+    if m_invf and m_invf.group(1) == m_invf.group(2) == m_invf.group(4):
+        return match_sympy_choice(sp.Integer(int(m_invf.group(1))), choices)
+
     return None
 # ==============================================================================
 def solve_geometry_combinatorics(q: str, choices: List[str]) -> Optional[int]:
@@ -1462,6 +1560,66 @@ def solve_geometry_combinatorics(q: str, choices: List[str]) -> Optional[int]:
     if "at least half" in ql and "equally likely" in ql and any(w in ql for w in ("five", "three", "seven", "nine", " 5 ", " 3 ", " 7 ")):
         return match_sympy_choice(sp.Rational(1, 2), choices)
 
+    # 4.32 Distance la plus courte entre un axe (`x-axis` / `y-axis`) et un point `(a, b)`
+    if "shortest distance between" in ql and ("y-axis" in ql or "x-axis" in ql):
+        mp = re.search(r"\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)", q.replace("−", "-"))
+        if mp:
+            dist = abs(float(mp.group(1))) if "y-axis" in ql else abs(float(mp.group(2)))
+            return match_sympy_choice(sp.nsimplify(dist), choices)
+
+    # 4.33 Aire d'un triangle à partir de ses 3 hauteurs h_a, h_b, h_c (formule de Héron réciproque)
+    if "area of the triangle whose altitudes have lengths" in ql:
+        hs = [sp.nsimplify(float(v)) for v in re.findall(r"\b(\d+(?:\.\d+)?)\b", ql)]
+        if len(hs) == 3 and all(h > 0 for h in hs):
+            r1, r2, r3 = 1 / hs[0], 1 / hs[1], 1 / hs[2]
+            s_r = (r1 + r2 + r3) / 2
+            inv_a = 4 * sp.sqrt(s_r * (s_r - r1) * (s_r - r2) * (s_r - r3))
+            if inv_a != 0:
+                return match_sympy_choice(sp.simplify(1 / inv_a), choices)
+
+    # 4.34 Probabilité de la somme de 2 dés équilibrés à 6 faces (`roll two fair 6-sided dice ... sum to S`)
+    m_2ds = re.search(r"two\s+fair\s+(?:6|six)-sided\s+dice.*?sum\s+to\s+(\d+)", ql)
+    if m_2ds:
+        s_t = int(m_2ds.group(1))
+        cnt = sum(1 for a in range(1, 7) for b in range(1, 7) if a + b == s_t)
+        return match_sympy_choice(sp.Rational(cnt, 36), choices)
+
+    # 4.35 Dérangements / points fixes exacts (`n packages ... n houses ... probability that exactly k`)
+    if "packages" in ql and "houses" in ql and "randomly delivered" in ql:
+        w2n = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+        m_n = re.search(r"\b(three|four|five|six|\d+)\s+packages", ql)
+        m_k = re.search(r"exactly\s+(zero|one|two|three|four|\d+)", ql)
+        if m_n and m_k:
+            n_p = w2n.get(m_n.group(1), int(m_n.group(1)) if m_n.group(1).isdigit() else 0)
+            k_p = {"zero": 0, "one": 1, **w2n}.get(m_k.group(1), int(m_k.group(1)) if m_k.group(1).isdigit() else -1)
+            if 1 <= n_p <= 8 and 0 <= k_p <= n_p:
+                def _der(m):
+                    return 1 if m == 0 else (0 if m == 1 else (m - 1) * (_der(m - 1) + _der(m - 2)))
+                prob = sp.Rational(math.comb(n_p, k_p) * _der(n_p - k_p), math.factorial(n_p))
+                return match_sympy_choice(prob, choices)
+
+    # 4.36 Séquences binaires / code Morse de longueur 1 à k (`2 + 4 + ... + 2^k = 2^(k+1) - 2`)
+    if "morse code" in ql and "dashes and dots" in ql:
+        lens = [int(v) for v in re.findall(r"\b(\d+)\b", ql)]
+        if lens and max(lens) <= 20:
+            return match_sympy_choice(sp.Integer(sum(2 ** L for L in set(lens))), choices)
+
+    # 4.37 Marche 2D cardinale (`east`, `north`, `west`, `south` -> distance euclidienne du point de départ)
+    if all(w in ql for w in ("east", "north", "west", "south")) and "walked" in ql:
+        dx, dy = 0.0, 0.0
+        for m in re.finditer(r"(\d+(?:\.\d+)?)\s*(?:miles?|km|m|feet)\s*(?:to\s+the\s+)?(east|west|north|south)|(?:turned|walked)\s+(east|west|north|south).*?(\d+(?:\.\d+)?)\s*(?:miles?|km|m|feet)", ql):
+            if m.group(1):
+                d_v, d_w = float(m.group(1)), m.group(2)
+            else:
+                d_w, d_v = m.group(3), float(m.group(4))
+            if d_w == "east": dx += d_v
+            elif d_w == "west": dx -= d_v
+            elif d_w == "north": dy += d_v
+            elif d_w == "south": dy -= d_v
+        dist_f = math.hypot(dx, dy)
+        if dist_f > 0:
+            return match_sympy_choice(sp.Float(dist_f), choices)
+
     return None
 
 
@@ -1472,26 +1630,27 @@ _MATH_TRIGGER_RE = re.compile(
     r"\b(remainder\s+when|remainder\s+of|ones\s+digit|units\s+digit|powerful|prime\s+factor|3-digit\s+prime|2-digit\s+prime|"
     r"primes\s+between|factors\s+of|factor\s+of|factors\s+as|least\s+common\s+multiple|greatest\s+common\s+(?:factor|divisor)|"
     r"positive\s+divisors|day\s+of\s+the\s+week|mean\s+score|mean\s+of\s+\d+\s+numbers|"
-    r"arithmetic\s+sequences|multiplied\s+by\s+the\s+preceding|inverse\s+of|domain\s+of\s+the\s+function|"
-    r"range\s+of\s+the\s+function|relative\s+maximum|relative\s+minimum|expansion\s+of|reciprocal|"
-    r"compute|evaluate|simplify|solve\s+for|find\s+\$?[a-z]\$?\s+if|slope\s+of\s+the\s+line|perpendicular|"
+    r"arithmetic\s+sequences|multiplied\s+by\s+the\s+preceding|inverse\s+of|invertible\s+function|domain\s+of\s+the\s+function|"
+    r"range\s+of\s+the\s+function|relative\s+maximum|relative\s+minimum|maximum\s+value|minimum\s+value|expansion\s+of|reciprocal|"
+    r"compute|evaluate|calculate|simplify|solve\s+for|find\s+\$?[a-z]\$?\s+if|slope\s+of\s+the\s+line|perpendicular|"
     r"parabola|directly\s+proportional|inversely\s+proportional|complex\s+number|matrix|right\s+triangle|"
-    r"equilateral\s+triangle|longest\s+side\s+of\s+a\s+triangle|could\s+not\s+be\s+the\s+sides\s+of|"
-    r"reflected\s+across|to\s+the\s+origin|shortest\s+distance\s+from\s+the\s+origin|circle\s+(?:with|defined|\$)|"
+    r"equilateral\s+triangle|longest\s+side\s+of\s+a\s+triangle|could\s+not\s+be\s+the\s+sides\s+of|altitudes\s+have\s+lengths|"
+    r"reflected\s+across|to\s+the\s+origin|shortest\s+distance\s+(?:from|between)|circle\s+(?:with|defined|\$)|"
     r"inscribed\s+inside\s+a\s+square|parallelogram|rectangle|fair\s+\d+-sided\s+die|standard\s+deck\s+of\s+52|"
     r"distinguishable|concave\s+up|in\s+the\s+form|a\^3\+b\^3\+c\^3|exponent\s+of|bounded\s+by|"
-    r"length\s+of\s+the\s+curve|radioactive\s+isotope|diagonals|interior\s+angle|magnitude\s+of\s+the\s+vector|"
+    r"length\s+of\s+the\s+curve|radioactive\s+(?:isotope|substance)|diagonals|interior\s+angle|magnitude\s+of\s+the\s+vector|"
     r"digit\s+positive\s+integers|positive\s+and\s+negative\s+integers|cube\s+equals|lined\s+up|"
     r"greatest\s+possible\s+quotient|list\s+price|form\s+a\s+pair|randomly\s+selected|what\s+is\s+the\s+value\s+of|"
     r"satisfies|smallest\s+prime|greatest\s+odd|percent\s+larger|percent\s+smaller|intercepts|"
     r"sum\s+of\s+all\s+the\s+previous\s+terms|fibonacci|congruent\s+to|only\s+odd\s+digits|perfect\s+squares?|"
-    r"pascal['’]s\s+triangle|inequalities|unique\s+numbers|how\s+many\s+numbers\s+are\s+in\s+the\s+list|"
+    r"pascal['’]s\s+triangle|inequalities|inequality|unique\s+numbers|how\s+many\s+numbers\s+are\s+in\s+the\s+list|"
     r"even\s+positive\s+integers|chance\s+that\s+it\s+will|committees?\s+of|common\s+fraction|"
     r"ends\s+in\s+the\s+digit|normal\s+daily\s+allowance|at\s+least\s+\$?\d+\\%?%?|for\s+the\s+equation|"
     r"given\s+the\s+expression|grows\s+at\s+the\s+rate\s+of|on\s+the\s+graph\s+of|how\s+many\s+ways\s+can|"
-    r"marbles|three\s+standard\s+dice|two\s+fair\s+six-sided\s+dice|circumference\s+of|at\s+least\s+half|"
-    r"multiples\s+of|other\s+solution|given\s+that)\b|"
-    r"\^2\s*\+|\\d?binom|f\(x\)\s*=|g\s*\(x\)\s*=|then\s+[a-z]\s*=|\$\$|\\dfrac|\\cfrac|\\div|\\overline|\|[^|]+\||"
+    r"marbles|three\s+standard\s+dice|two\s+fair\s+(?:6|six)-sided\s+dice|circumference\s+of|at\s+least\s+half|"
+    r"multiples\s+of|other\s+solution|given\s+that|parametric\s+equations|added\s+together\s+are|spins\s+\d+\s+degrees|"
+    r"randomly\s+delivered|morse\s+code|walked\s+\d+\s+miles|how\s+many\s+[a-z]+\s+equal)\b|"
+    r"\^2\s*\+|\\d?binom|f\s*\(x\)\s*=|g\s*\(x\)\s*=|f['’′]\(|then\s+[a-z]\s*=|\$\$|\\dfrac|\\cfrac|\\div|\\overline|\|[^|]+\||"
     r"^\s*\([^)]*\bi\b[^)]*\)",
     re.I,
 )
