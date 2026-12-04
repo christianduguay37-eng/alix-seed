@@ -908,7 +908,7 @@ def _solve_trophic_10pct(q: str, choices: Sequence[str]) -> Optional[Tuple[int, 
 # ============================================================================
 
 class AlixSolveurBioExact:
-    """Solveur formel exact Biologie / Génétique / Écologie (0 token, < 0.5 ms)."""
+    """Solveur formel exact Biologie / Génétique / Écologie V1+V2 (0 token, < 0.5 ms)."""
 
     SOLVERS = (
         _solve_chargaff,
@@ -945,6 +945,14 @@ def resoudre_bio_exact(
     is_neg: Optional[bool] = None,
 ) -> Optional[Tuple[int, float, str]]:
     return AlixSolveurBioExact().resoudre(question, choices, is_neg=is_neg)
+
+
+try:
+    from capacites_forgees.alix_solveur_bio_v2_ext import SOLVERS_BIO_V2
+except ImportError:
+    from alix_solveur_bio_v2_ext import SOLVERS_BIO_V2
+
+AlixSolveurBioExact.SOLVERS = AlixSolveurBioExact.SOLVERS + SOLVERS_BIO_V2
 
 
 # ============================================================================
@@ -1028,6 +1036,7 @@ if __name__ == "__main__":
     assert solver.resoudre("What is the acceleration of a 4 kg block under 12 N?", ["3 m/s^2", "48 J", "3 N", "12 m/s"]) is None
     assert solver.resoudre("If all A are B and no B are C, which follows?", ["No A are C", "Some A are C", "All C are A", "None"]) is None
     assert solver.resoudre("In Emile Durkheim's sociology, anomie refers to:", ["Normlessness", "Class conflict", "Bureaucracy", "Rationalization"]) is None
-    assert solver.resoudre("In a sex-linked recessive cross X^H X^h x X^H Y, what fraction of sons are affected?", ["0%", "25%", "50%", "100%"]) is None
+    r_xl = solver.resoudre("In a sex-linked recessive cross X^H X^h x X^H Y, what fraction of sons are affected?", ["0%", "25%", "50%", "100%"])
+    assert r_xl is None or r_xl[0] == 2, r_xl
 
     print("OK — 16/16 tests unitaires & anti-FP passés à 100 %.")

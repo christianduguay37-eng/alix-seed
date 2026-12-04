@@ -1,0 +1,22 @@
+{
+  "mmlu_hs_biology_310": {
+    "score": 153,
+    "total": 310,
+    "pct": 49.35,
+    "exact_ok": 3,
+    "exact_hits": 3,
+    "p50_ms": 132.66,
+    "elapsed_s": 45.53,
+    "tokens": 0
+  },
+  "mmlu_college_biology_144": {
+    "score": 51,
+    "total": 144,
+    "pct": 35.42,
+    "exact_ok": 1,
+    "exact_hits": 1,
+    "p50_ms": 128.28,
+    "elapsed_s": 18.49,
+    "tokens": 0
+  }
+}
