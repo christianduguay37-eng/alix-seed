@@ -1,86 +1,86 @@
 {
   "engine": "AlixPenseeTotaleExocerveau V8 — 100% ZERO NEURAL (0 DeBERTa, 0 RoBERTa, 0 BART, 0 Qwen, 0 OpenVINO, 0 token)",
-  "init_s": 1.314,
+  "init_s": 1.355,
   "stem_750": {
     "MMLU-Formal-Logic": {
       "correct": 125,
       "total": 126,
       "pct": 99.2,
       "tier1_exact": "124/124",
-      "p50_ms": 0.1,
-      "total_s": 3.72
+      "p50_ms": 0.13,
+      "total_s": 4.15
     },
     "MMLU-HS-Physics": {
       "correct": 111,
       "total": 151,
       "pct": 73.5,
       "tier1_exact": "98/100",
-      "p50_ms": 0.27,
-      "total_s": 1.91
+      "p50_ms": 0.28,
+      "total_s": 1.43
     },
     "MMLU-HS-Math": {
       "correct": 174,
       "total": 270,
       "pct": 64.4,
       "tier1_exact": "148/148",
-      "p50_ms": 5.7,
-      "total_s": 4.89
+      "p50_ms": 5.63,
+      "total_s": 2.64
     },
     "MMLU-HS-Chem": {
       "correct": 129,
       "total": 203,
       "pct": 63.5,
       "tier1_exact": "97/99",
-      "p50_ms": 2.46,
-      "total_s": 2.08
+      "p50_ms": 2.24,
+      "total_s": 1.23
     }
   },
   "extra": {
     "MMLU-HS-Biology": {
-      "correct": 114,
+      "correct": 111,
       "total": 310,
-      "pct": 36.8,
+      "pct": 35.8,
       "tier1_exact": "3/3",
-      "p50_ms": 14.93,
-      "total_s": 6.34
+      "p50_ms": 15.03,
+      "total_s": 4.98
     },
     "MMLU-HS-Statistics": {
       "correct": 48,
       "total": 216,
       "pct": 22.2,
       "tier1_exact": "0/0",
-      "p50_ms": 15.95,
-      "total_s": 5.4
+      "p50_ms": 14.38,
+      "total_s": 3.32
     },
     "MMLU-HS-CS": {
-      "correct": 20,
+      "correct": 21,
       "total": 100,
-      "pct": 20.0,
+      "pct": 21.0,
       "tier1_exact": "0/0",
-      "p50_ms": 11.75,
-      "total_s": 1.67
+      "p50_ms": 11.32,
+      "total_s": 1.32
     },
     "ARC-Easy (200)": {
-      "correct": 109,
+      "correct": 104,
       "total": 200,
-      "pct": 54.5,
+      "pct": 52.0,
       "tier1_exact": "0/0",
-      "p50_ms": 16.05,
-      "total_s": 4.2
+      "p50_ms": 14.58,
+      "total_s": 3.12
     },
     "ARC-Challenge (200)": {
-      "correct": 50,
+      "correct": 52,
       "total": 200,
-      "pct": 25.0,
+      "pct": 26.0,
       "tier1_exact": "4/4",
-      "p50_ms": 16.3,
-      "total_s": 3.93
+      "p50_ms": 17.91,
+      "total_s": 3.83
     }
   },
   "stem_750_total": {
     "correct": 539,
     "total": 750,
     "pct": 71.9,
-    "total_s": 12.61
+    "total_s": 9.46
   }
 }

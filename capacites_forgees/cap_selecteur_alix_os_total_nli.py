@@ -190,48 +190,66 @@ class SelecteurAlixOSTotalNLI:
         n = len(c_disc_lists)
         bonuses = [0.0] * n
         paths_txt = [""] * n
-        if self.cerveau is None or 6 not in self.cerveau.shards or not q_idf:
+        if self.cerveau is None or not q_idf:
             return bonuses, paths_txt
 
-        q_gids: List[int] = []
-        for term in q_idf[:4]:
-            g = self.cerveau.find_node(term, preferred_shards=[5, 6])
-            if g is not None:
-                q_gids.append(g)
-                if len(q_gids) >= 2:
-                    break
-        if not q_gids:
+        # Shards causaux/définitionnels propres du mmap :
+        # 7 (savoir_universel Wiki+P17, 329k nœuds), 6 (physique_logique), 5 (memoire_vivante)
+        # (On évite 2/3 en 2 sauts car les hubs RelatedTo bruitent la traversée et ralentissent 7x)
+        active_shards = [sid for sid in (7, 6, 5) if sid in self.cerveau.shards]
+        if not active_shards:
             return bonuses, paths_txt
 
+        # Résoudre les nœuds de Q par shard (traversée intra-shard ultra-rapide < 0.2 ms)
+        q_by_shard: Dict[int, List[int]] = {}
+        for sid in active_shards:
+            gids = []
+            for term in q_idf[:4]:
+                g = self.cerveau.find_node(term, preferred_shards=[sid])
+                if g is not None:
+                    gids.append(g)
+                    if len(gids) >= 2:
+                        break
+            if gids:
+                q_by_shard[sid] = gids
+        if not q_by_shard:
+            return bonuses, paths_txt
+
+        shard_weights = {7: 1.00, 6: 0.95, 5: 1.00, 2: 0.70, 3: 0.75}
         for i, c_terms in enumerate(c_disc_lists):
             c_idf = self._rank_idf(c_terms, max_n=2) or c_terms[:2]
             best_sc = 0.0
             best_txt = ""
-            for ct in c_idf:
-                cg = self.cerveau.find_node(ct, preferred_shards=[5, 6])
-                if cg is None:
-                    continue
-                for qg in q_gids:
-                    if qg == cg:
+            for sid, q_gids in q_by_shard.items():
+                sw = shard_weights.get(sid, 0.8)
+                for ct in c_idf:
+                    cg = self.cerveau.find_node(ct, preferred_shards=[sid])
+                    if cg is None:
                         continue
-                    res = self.cerveau.traverse(qg, cg, max_hops=2, include_imaginaire=False, max_expansions=200)
-                    if res is None:
-                        res = self.cerveau.traverse(cg, qg, max_hops=2, include_imaginaire=False, max_expansions=200)
-                    if res is not None:
-                        w = float(res.get("weight", 0.85))
-                        hops = max(int(res.get("hops", 1)), 1)
-                        if res["status"] == "CONTREDIT":
-                            sc = -0.65 * w
-                        elif res["status"] == "VALIDE":
-                            sc = (0.55 / hops) * w
-                            lbls = [l.split(":", 1)[-1] for l in res.get("labels", [])]
-                            rels = res.get("rels", [])
-                            if len(lbls) >= 2 and rels:
-                                best_txt = f"{lbls[0]} {rels[0].lower()} {lbls[-1]}."
-                        else:
-                            sc = 0.0
-                        if abs(sc) > abs(best_sc):
-                            best_sc = sc
+                    for qg in q_gids:
+                        if qg == cg:
+                            continue
+                        mh = 1 if sid == 7 else 2
+                        res = self.cerveau.traverse(qg, cg, max_hops=mh, include_imaginaire=False, max_expansions=120)
+                        if res is None:
+                            res = self.cerveau.traverse(cg, qg, max_hops=mh, include_imaginaire=False, max_expansions=120)
+                        if res is not None:
+                            w = float(res.get("weight", 0.85)) * sw
+                            hops = max(int(res.get("hops", 1)), 1)
+                            if res["status"] == "CONTREDIT":
+                                sc = -0.70 * w
+                            elif res["status"] == "VALIDE":
+                                sc = (0.60 / hops) * w
+                                lbls = [l.split(":", 1)[-1] for l in res.get("labels", [])]
+                                rels = res.get("rels", [])
+                                if len(lbls) >= 2 and rels:
+                                    best_txt = f"{lbls[0]} {rels[0].lower()} {lbls[-1]}."
+                            else:
+                                sc = 0.0
+                            if abs(sc) > abs(best_sc):
+                                best_sc = sc
+                if abs(best_sc) >= 0.50:
+                    break
             bonuses[i] = best_sc
             paths_txt[i] = best_txt
         return bonuses, paths_txt

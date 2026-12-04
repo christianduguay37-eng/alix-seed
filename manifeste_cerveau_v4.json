@@ -1,9 +1,9 @@
 {
   "version": "ALIX_CERVEAU_V4.0",
   "built_at": "2026-12-01 16:23:03",
-  "total_nodes": 4441143,
-  "total_edges": 8879046,
-  "total_mb": 961.57,
+  "total_nodes": 4770342,
+  "total_edges": 9238932,
+  "total_mb": 1001.11,
   "build_s": 84.76,
   "shards": [
     {
@@ -107,6 +107,20 @@
       "build_s": 0.04
     },
     {
+      "shard_id": 7,
+      "name": "savoir_universel",
+      "domain_desc": "savoir universel wikipedia wordnet pilier17 lois naturelles causalite taxonomie antonymes",
+      "shard_flags": 0,
+      "stem": "shard_07_savoir_universel",
+      "nodes": 329199,
+      "edges": 359886,
+      "node_cap": 329199,
+      "edge_cap": 359886,
+      "ht_cap": 524288,
+      "total_mb": 39.54,
+      "build_s": 0.32
+    },
+    {
       "shard_id": 99,
       "name": "imaginaire",
       "domain_desc": "sanctuaire imaginaire temporia romans mythes litterature fiction etanche",
@@ -121,5 +135,5 @@
       "build_s": 0.01
     }
   ],
-  "updated_at": "2026-12-03 00:23:59"
+  "updated_at": "2026-12-04 02:11:54"
 }
