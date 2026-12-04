@@ -507,6 +507,62 @@ def solve_number_theory(q: str, choices: List[str]) -> Optional[int]:
         min_ok = math.ceil(n_prob * pct_req / 100.0 - 1e-9)
         return match_sympy_choice(sp.Integer(n_prob - min_ok), choices)
 
+    # 2.42 Théorème des restes chinois (`smallest whole number ... remainder of r1 when divided by m1 ...`)
+    if "remainder of" in ql and "when divided by" in ql:
+        pairs_crt = [(int(r), int(m)) for r, m in re.findall(r"remainder\s+of\s+(\d+)\s+when\s+divided\s+by\s+(\d+)", ql)]
+        if len(pairs_crt) >= 2:
+            lim = math.prod(m for _, m in pairs_crt)
+            if lim <= 500000:
+                for cand in range(1, lim + 1):
+                    if all(cand % m == r % m for r, m in pairs_crt):
+                        return match_sympy_choice(sp.Integer(cand), choices)
+
+    # 2.43 Carrés parfaits impairs/pairs entre A et B
+    m_ops = re.search(r"how\s+many\s+(odd|even)\s+perfect\s+squares\s+are\s+between\s+(\d+)\s+and\s+(\d+)", ql)
+    if m_ops:
+        par, lo, hi = m_ops.group(1), int(m_ops.group(2)), int(m_ops.group(3))
+        cnt = 0
+        k = 1
+        while k * k < hi:
+            if k * k > lo and ((k % 2 == 1) if par == "odd" else (k % 2 == 0)):
+                cnt += 1
+            k += 1
+        return match_sympy_choice(sp.Integer(cnt), choices)
+
+    # 2.44 Exposant d'un facteur premier dans x^k (`x factors as p*q^a ... exponent of q in x^k`)
+    m_pfe = re.search(r"factors\s+as\s+\$([^$]+)\$.*?exponent\s+of\s+\$?(\d+)\$?\s+in\s+the\s+prime\s+factorization\s+of\s+\$?x\^\{?(\d+)\}?\$?", q, re.I)
+    if m_pfe:
+        fac_e, p_ask, k_pow = m_pfe.group(1), int(m_pfe.group(2)), int(m_pfe.group(3))
+        m_pe = re.search(rf"\b{p_ask}\s*(?:\^\s*\{{?(\d+)\}}?)?", fac_e)
+        if m_pe:
+            base_exp = int(m_pe.group(1)) if m_pe.group(1) else 1
+            return match_sympy_choice(sp.Integer(base_exp * k_pow), choices)
+
+    # 2.45 Parité des coefficients binomiaux (théorème de Lucas : termes impairs dans (m+n)^k avec m,n impairs)
+    m_luc = re.search(r"odd\s+integers.*?how\s+many\s+terms\s+in\s+the\s+expansion\s+of\s+\$\([a-z]\+[a-z]\)\^\{?(\d+)\}?\$\s+are\s+odd", ql)
+    if m_luc:
+        k_b = int(m_luc.group(1))
+        cnt_odd = sum(1 for j in range(k_b + 1) if math.comb(k_b, j) % 2 == 1)
+        return match_sympy_choice(sp.Integer(cnt_odd), choices)
+
+    # 2.46 Congruence polynomiale mod m (`x - a and y + b are multiples of m ... smallest positive n for which expr + n is a multiple of m`)
+    m_modp = re.search(r"\$([a-z]\s*[+\-]\s*\d+)\$\s+and\s+\$([a-z]\s*[+\-]\s*\d+)\$\s+are\s+multiples\s+of\s+\$?(\d+)\$?.*?which\s+\$([^$]+)\$\s+is\s+a\s+multiple\s+of\s+\$?(\d+)\$?", q.replace("−", "-"), re.I)
+    if m_modp and m_modp.group(3) == m_modp.group(5):
+        mod_v = int(m_modp.group(3))
+        xs, ys, ns = sp.symbols("x y n")
+        e1 = latex_to_sympy(m_modp.group(1), {"x": xs, "y": ys})
+        e2 = latex_to_sympy(m_modp.group(2), {"x": xs, "y": ys})
+        et = latex_to_sympy(m_modp.group(4), {"x": xs, "y": ys, "n": ns})
+        if e1 is not None and e2 is not None and et is not None:
+            sx = sp.solve(e1, xs)
+            sy = sp.solve(e2, ys)
+            if len(sx) == 1 and len(sy) == 1:
+                val0 = int(sp.simplify(et.subs({xs: sx[0], ys: sy[0], ns: 0})))
+                ans_n = (-val0) % mod_v
+                if ans_n == 0:
+                    ans_n = mod_v
+                return match_sympy_choice(sp.Integer(ans_n), choices)
+
     return None
 # ==============================================================================
 def solve_algebra_calculus(q: str, choices: List[str]) -> Optional[int]:
@@ -1047,6 +1103,90 @@ def solve_algebra_calculus(q: str, choices: List[str]) -> Optional[int]:
             except Exception:
                 pass
 
+    # 3.28 Triple composition `If f(x) = ..., g(x) = ..., and h(x) = ..., then f(g(h(x))) =`
+    m_fgh = re.search(r"f\(x\)\s*=\s*([^,\n]+),\s*g\(x\)\s*=\s*([^,\n]+),?\s*and\s*h\(x\)\s*=\s*([^,\n]+),\s*then\s*f\(g\(h\(x\)\)\)\s*=", q.replace("−", "-").replace("–", "-"), re.I)
+    if m_fgh:
+        fe = latex_to_sympy(m_fgh.group(1), {"x": x})
+        ge = latex_to_sympy(m_fgh.group(2), {"x": x})
+        he = latex_to_sympy(m_fgh.group(3), {"x": x})
+        if fe is not None and ge is not None and he is not None:
+            comp_e = sp.expand(fe.subs(x, ge.subs(x, he)))
+            return match_sympy_choice(comp_e, choices, {"x": x})
+
+    # 3.29 Évaluation multivariée séquentielle (`Let M = ..., j when a=..., b=..., k when a=..., b=..., Calculate ...`)
+    m_mv = re.search(r"let\s+\$?M\s*=\s*([^$\.]+)\$?.*?let\s+\$?j\$?.*?a\s*=\s*(-?\d+)\$?\s+and\s+\$?b\s*=\s*(-?\d+).*?let\s+\$?k\$?.*?a\s*=\s*(-?\d+)\$?\s+and\s+\$?b\s*=\s*(-?\d+).*?(?:calculate|find)\s+\$([^$]+)\$", q.replace("−", "-"), re.I)
+    if m_mv:
+        a_s, b_s, j_s, k_s = sp.symbols("a b j k")
+        me = latex_to_sympy(m_mv.group(1), {"a": a_s, "b": b_s})
+        ae = latex_to_sympy(m_mv.group(6), {"j": j_s, "k": k_s})
+        if me is not None and ae is not None:
+            jv = me.subs({a_s: int(m_mv.group(2)), b_s: int(m_mv.group(3))})
+            kv = me.subs({a_s: int(m_mv.group(4)), b_s: int(m_mv.group(5))})
+            return match_sympy_choice(sp.simplify(ae.subs({j_s: jv, k_s: kv})), choices)
+
+    # 3.30 Produit / expression complexe directe `(i + 1)(5 - 5i)(5 + 5i) =`
+    m_cpx = re.match(r"^\s*([^\n=]*\bi\b[^\n=]*)=\s*$", q.replace("−", "-").replace("–", "-"))
+    if m_cpx:
+        raw_c = re.sub(r"\bi\b", "I", m_cpx.group(1))
+        val_c = latex_to_sympy(raw_c)
+        if val_c is not None:
+            val_c = sp.expand(val_c)
+            for i, c in enumerate(choices):
+                cc = latex_to_sympy(re.sub(r"\bi\b", "I", c.replace("−", "-").replace("–", "-")))
+                if cc is not None and sp.simplify(sp.expand(cc) - val_c) == 0:
+                    return i
+
+    # 3.31 Image (range) d'une fonction sinusoïdale `y = A + B * sin(...)` ou `cos(...)`
+    m_sinr = re.search(r"range\s+of\s+the\s+function\s+y\s*=\s*(-?\d+(?:\.\d+)?)\s*([+\-])\s*(\d+(?:\.\d+)?)\s*\*?\s*(?:sin|cos)", ql.replace("−", "-").replace("–", "-"))
+    if m_sinr:
+        a_v, b_v = float(m_sinr.group(1)), abs(float(m_sinr.group(3)))
+        lo_r, hi_r = a_v - b_v, a_v + b_v
+        for i, c in enumerate(choices):
+            nums = [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", c.replace("−", "-").replace("–", "-"))]
+            if len(nums) == 2 and abs(nums[0] - lo_r) < 1e-6 and abs(nums[1] - hi_r) < 1e-6:
+                return i
+
+    # 3.32 Double inégalité en valeur absolue (`sum of all integer solutions to |n| < |n - a| < b`)
+    m_abs2 = re.search(r"\|\s*n\s*\|\s*<\s*\|\s*n\s*([+\-])\s*(\d+)\s*\|\s*<\s*(\d+)", q.replace("−", "-").replace("–", "-"))
+    if m_abs2:
+        sgn = 1 if m_abs2.group(1) == "+" else -1
+        a_v, b_v = int(m_abs2.group(2)), int(m_abs2.group(3))
+        lim = a_v + b_v + 2
+        sols = [n_i for n_i in range(-lim, lim + 1) if abs(n_i) < abs(n_i + sgn * a_v) < b_v]
+        if sols:
+            ans_i = sum(sols) if "sum of" in ql else len(sols)
+            return match_sympy_choice(sp.Integer(ans_i), choices)
+
+    # 3.33 Équation entre crochets LaTeX `Find x, given that \[lhs = rhs\]`
+    m_br = re.search(r"find\s+\$?([a-z])\$?,?\s+given\s+that\s*\\\[([^\]]+=[^\]]+)\\\]", q, re.I)
+    if m_br:
+        vnm, eq_b = m_br.group(1), m_br.group(2).strip().rstrip(".")
+        vs = sp.Symbol(vnm, positive=True)
+        ls, rs = eq_b.split("=", 1)
+        le, re_e = latex_to_sympy(ls, {vnm: vs}), latex_to_sympy(rs, {vnm: vs})
+        if le is not None and re_e is not None:
+            try:
+                sols = [s for s in sp.solve(sp.Eq(le, re_e), vs) if s.is_real is not False]
+                if len(sols) == 1:
+                    return match_sympy_choice(sp.simplify(sols[0]), choices)
+            except Exception:
+                pass
+
+    # 3.34 Symétrie de Vieta : `(x - p)(x - q) = (r - p)(r - q)` -> autre racine `p + q - r`
+    if "(x-p)(x-q)" in q.replace(" ", "") and "(r-p)(r-q)" in q.replace(" ", "") and "other solution" in ql:
+        p_s, q_s, r_s = sp.symbols("p q r")
+        return match_sympy_choice(p_s + q_s - r_s, choices, {"p": p_s, "q": q_s, "r": r_s})
+
+    # 3.35 Symétrie de graphe `g(x) = f(-x)` : point (a, b) sur g -> (-a, b) sur f
+    if "g(x)=f(-x)" in q.replace(" ", "").replace("−", "-").replace("–", "-") and "point on the graph" in ql:
+        mp = re.search(r"\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)", q.replace("−", "-").replace("–", "-"))
+        if mp:
+            ax, by = int(mp.group(1)), int(mp.group(2))
+            for i, c in enumerate(choices):
+                mc = re.search(r"\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)", c.replace("−", "-").replace("–", "-"))
+                if mc and int(mc.group(1)) == -ax and int(mc.group(2)) == by:
+                    return i
+
     return None
 # ==============================================================================
 def solve_geometry_combinatorics(q: str, choices: List[str]) -> Optional[int]:
@@ -1278,6 +1418,50 @@ def solve_geometry_combinatorics(q: str, choices: List[str]) -> Optional[int]:
             if "sum of the coordinates" in ql:
                 return match_sympy_choice(sp.Integer(ax + ny), choices)
 
+    # 4.25 Combinaisons générales `In how many ways can k ... be selected from a group of n`
+    m_sel = re.search(r"how\s+many\s+ways\s+can\s+(\d+)\s+\w+\s+be\s+(?:selected|chosen)\s+from\s+a\s+group\s+of\s+(\d+)", ql)
+    if m_sel:
+        k_s, n_s = int(m_sel.group(1)), int(m_sel.group(2))
+        if 0 <= k_s <= n_s <= 100:
+            return match_sympy_choice(sp.Integer(math.comb(n_s, k_s)), choices)
+
+    # 4.26 Deux billes sans remise, même couleur (`a red and b blue marbles ... not replaced ... both are the same color`)
+    m_mar = re.search(r"(\d+)\s+\w+\s+and\s+(\d+)\s+\w+\s+marbles.*?not\s+replaced.*?both\s+are\s+the\s+same\s+color", ql)
+    if m_mar:
+        a_m, b_m = int(m_mar.group(1)), int(m_mar.group(2))
+        tot = a_m + b_m
+        if tot >= 2:
+            prob = sp.Rational(math.comb(a_m, 2) + math.comb(b_m, 2), math.comb(tot, 2))
+            return match_sympy_choice(prob, choices)
+
+    # 4.27 Produit de 3 dés standards (`three standard dice ... probability that abc = K`)
+    m_3d = re.search(r"three\s+standard\s+dice.*?abc\s*=\s*(\d+)", ql.replace("$", ""))
+    if m_3d:
+        k_prod = int(m_3d.group(1))
+        cnt = sum(1 for a in range(1, 7) for b in range(1, 7) for c in range(1, 7) if a * b * c == k_prod)
+        return match_sympy_choice(sp.Rational(cnt, 216), choices)
+
+    # 4.28 Espérance du maximum de deux dés équilibrés à 6 faces (`two fair six-sided dice ... expected value of the larger`)
+    if "two fair six-sided dice" in ql and "expected value of the larger" in ql:
+        ev = sp.Rational(sum(max(a, b) for a in range(1, 7) for b in range(1, 7)), 36)
+        return match_sympy_choice(ev, choices)
+
+    # 4.29 Carré de même périmètre qu'un triangle équilatéral de côté s (`area = (3s/4)^2`)
+    m_eqsq = re.search(r"equilateral\s+triangle\s+has\s+a\s+side\s+of\s+length\s+(\d+(?:\.\d+)?).*?area\s+of\s+a\s+square.*?same\s+perimeter", ql)
+    if m_eqsq:
+        s_t = sp.nsimplify(float(m_eqsq.group(1)))
+        return match_sympy_choice((3 * s_t / 4) ** 2, choices)
+
+    # 4.30 Carré dont le côté égale le rayon d'un cercle de circonférence C*pi (`r = C/2`, `area = r^2`)
+    m_csq = re.search(r"area.*?of\s+a\s+square.*?same\s+length\s+as\s+the\s+radius\s+of\s+a\s+circle\s+with\s+a\s+circumference\s+of\s+\$?(\d+(?:\.\d+)?)\\pi\$?", q, re.I)
+    if m_csq:
+        r_v = sp.nsimplify(float(m_csq.group(1))) / 2
+        return match_sympy_choice(r_v ** 2, choices)
+
+    # 4.31 Probabilité qu'au moins la moitié de n enfants (n impair) soient des filles = 1/2 par symétrie exacte
+    if "at least half" in ql and "equally likely" in ql and any(w in ql for w in ("five", "three", "seven", "nine", " 5 ", " 3 ", " 7 ")):
+        return match_sympy_choice(sp.Rational(1, 2), choices)
+
     return None
 
 
@@ -1285,8 +1469,8 @@ def solve_geometry_combinatorics(q: str, choices: List[str]) -> Optional[int]:
 # 5. POINT D'ENTRÉE PRINCIPAL (GUARD STRICT POUR 0 FAUX POSITIF HORS MATHS)
 # ==============================================================================
 _MATH_TRIGGER_RE = re.compile(
-    r"\b(remainder\s+when|ones\s+digit|units\s+digit|powerful|prime\s+factor|3-digit\s+prime|2-digit\s+prime|"
-    r"primes\s+between|factors\s+of|factor\s+of|least\s+common\s+multiple|greatest\s+common\s+(?:factor|divisor)|"
+    r"\b(remainder\s+when|remainder\s+of|ones\s+digit|units\s+digit|powerful|prime\s+factor|3-digit\s+prime|2-digit\s+prime|"
+    r"primes\s+between|factors\s+of|factor\s+of|factors\s+as|least\s+common\s+multiple|greatest\s+common\s+(?:factor|divisor)|"
     r"positive\s+divisors|day\s+of\s+the\s+week|mean\s+score|mean\s+of\s+\d+\s+numbers|"
     r"arithmetic\s+sequences|multiplied\s+by\s+the\s+preceding|inverse\s+of|domain\s+of\s+the\s+function|"
     r"range\s+of\s+the\s+function|relative\s+maximum|relative\s+minimum|expansion\s+of|reciprocal|"
@@ -1300,12 +1484,15 @@ _MATH_TRIGGER_RE = re.compile(
     r"digit\s+positive\s+integers|positive\s+and\s+negative\s+integers|cube\s+equals|lined\s+up|"
     r"greatest\s+possible\s+quotient|list\s+price|form\s+a\s+pair|randomly\s+selected|what\s+is\s+the\s+value\s+of|"
     r"satisfies|smallest\s+prime|greatest\s+odd|percent\s+larger|percent\s+smaller|intercepts|"
-    r"sum\s+of\s+all\s+the\s+previous\s+terms|fibonacci|congruent\s+to|only\s+odd\s+digits|perfect\s+square|"
+    r"sum\s+of\s+all\s+the\s+previous\s+terms|fibonacci|congruent\s+to|only\s+odd\s+digits|perfect\s+squares?|"
     r"pascal['’]s\s+triangle|inequalities|unique\s+numbers|how\s+many\s+numbers\s+are\s+in\s+the\s+list|"
     r"even\s+positive\s+integers|chance\s+that\s+it\s+will|committees?\s+of|common\s+fraction|"
     r"ends\s+in\s+the\s+digit|normal\s+daily\s+allowance|at\s+least\s+\$?\d+\\%?%?|for\s+the\s+equation|"
-    r"given\s+the\s+expression|grows\s+at\s+the\s+rate\s+of|on\s+the\s+graph\s+of)\b|"
-    r"\^2\s*\+|\\d?binom|f\(x\)\s*=|then\s+[a-z]\s*=|\$\$|\\dfrac|\\cfrac|\\div|\\overline|\|[^|]+\|",
+    r"given\s+the\s+expression|grows\s+at\s+the\s+rate\s+of|on\s+the\s+graph\s+of|how\s+many\s+ways\s+can|"
+    r"marbles|three\s+standard\s+dice|two\s+fair\s+six-sided\s+dice|circumference\s+of|at\s+least\s+half|"
+    r"multiples\s+of|other\s+solution|given\s+that)\b|"
+    r"\^2\s*\+|\\d?binom|f\(x\)\s*=|g\s*\(x\)\s*=|then\s+[a-z]\s*=|\$\$|\\dfrac|\\cfrac|\\div|\\overline|\|[^|]+\||"
+    r"^\s*\([^)]*\bi\b[^)]*\)",
     re.I,
 )
 

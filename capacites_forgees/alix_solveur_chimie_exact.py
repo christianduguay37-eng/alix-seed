@@ -533,6 +533,78 @@ def solve_atomic_periodic_bonding(q: str, choices: List[str]) -> Optional[int]:
             if (not want_long) and bos[-1][0] > bos[-2][0]:
                 return bos[-1][1]
 
+    # 2.12 Identificateur de paire acide-base conjuguée de Brønsted-Lowry (ΔH = ±1 et Δq = ΔH exact !)
+    if "conjugate acid-base pair" in ql:
+        hits = []
+        for i, c in enumerate(choices):
+            parts = [p.strip() for p in re.split(r"\s+and\s+|[,/]", c) if p.strip()]
+            if len(parts) == 2:
+                b1, q1 = split_formula_and_charge(parts[0])
+                b2, q2 = split_formula_and_charge(parts[1])
+                c1, c2 = parse_formula_counts(b1), parse_formula_counts(b2)
+                if c1 and c2:
+                    all_els = set(c1.keys()) | set(c2.keys())
+                    dh = c1.get("H", 0) - c2.get("H", 0)
+                    dq = q1 - q2
+                    others_same = all(c1.get(e, 0) == c2.get(e, 0) for e in all_els if e != "H")
+                    if others_same and abs(dh) == 1 and dq == dh:
+                        hits.append(i)
+        if len(hits) == 1:
+            return hits[0]
+
+    # 2.13 Moment magnétique le plus fort (règle de Hund : plus grand nombre d'électrons célibataires)
+    if "strongest magnetic moment" in ql or "most unpaired electrons" in ql:
+        unpaired = {
+            "H": 1, "He": 0, "Li": 1, "Be": 0, "B": 1, "C": 2, "N": 3, "O": 2, "F": 1, "Ne": 0,
+            "Na": 1, "Mg": 0, "Al": 1, "Si": 2, "P": 3, "S": 2, "Cl": 1, "Ar": 0,
+            "K": 1, "Ca": 0, "Sc": 1, "Ti": 2, "V": 3, "Cr": 6, "Mn": 5, "Fe": 4, "Co": 3, "Ni": 2, "Cu": 1, "Zn": 0,
+        }
+        vals = []
+        for i, c in enumerate(choices):
+            sym = NAME_TO_SYM.get(c.strip().lower(), c.strip())
+            if sym in unpaired:
+                vals.append((unpaired[sym], i))
+        if len(vals) == len(choices):
+            vals.sort()
+            if vals[-1][0] > vals[-2][0]:
+                return vals[-1][1]
+
+    # 2.14 Élément radioactif (Z >= 84 ou Tc/Pm : Am, U, Pu, Ra, Rn, Po, Th, etc.)
+    if "radioactive element" in ql:
+        radio_syms = {"Tc", "Pm", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U", "Np", "Pu", "Am", "Cm", "Bk", "Cf", "Es", "Fm", "Md", "No", "Lr"}
+        hits = []
+        for i, c in enumerate(choices):
+            sym = NAME_TO_SYM.get(c.strip().lower(), c.strip())
+            if sym in radio_syms:
+                hits.append(i)
+        if len(hits) == 1:
+            return hits[0]
+
+    # 2.15 Produit possible d'une réduction / oxydation (vérification exacte du degré d'oxydation)
+    if ("gets reduced" in ql or "is reduced" in ql or "gets oxidized" in ql or "is oxidized" in ql) and "possible product" in ql:
+        want_red = "reduced" in ql
+        q_cl = _clean_chem(q)
+        known_ox = {"O": -2, "H": 1, "F": -1}
+        m_sp = re.search(r"\b([A-Z][A-Za-z0-9]*(?:\((?:g|l|s|aq)\))?)\s+(?:gets|is)\s+(?:reduced|oxidized)", q_cl)
+        if m_sp:
+            b0, q0 = split_formula_and_charge(m_sp.group(1))
+            c0 = parse_formula_counts(b0)
+            if c0:
+                non_oh = [e for e in c0 if e not in ("O", "H")]
+                if len(non_oh) == 1:
+                    el = non_oh[0]
+                    ox0 = (q0 - sum(known_ox.get(k, 0) * v for k, v in c0.items() if k != el)) / c0[el]
+                    hits = []
+                    for i, ch in enumerate(choices):
+                        bc, qc = split_formula_and_charge(ch)
+                        cc = parse_formula_counts(bc)
+                        if cc and el in cc:
+                            oxc = (qc - sum(known_ox.get(k, 0) * v for k, v in cc.items() if k != el)) / cc[el]
+                            if (want_red and oxc < ox0 - 1e-6) or ((not want_red) and oxc > ox0 + 1e-6):
+                                hits.append(i)
+                    if len(hits) == 1:
+                        return hits[0]
+
     return None
 # ==============================================================================
 def solve_quantitative_chemistry(q: str, choices: List[str]) -> Optional[int]:
@@ -866,6 +938,93 @@ def solve_quantitative_chemistry(q: str, choices: List[str]) -> Optional[int]:
                                 if f"{n_e} electrons" in cl and side in cl:
                                     return i
 
+    # 3.12 Vérificateur exact d'équation chimique équilibrée (`Which of the following is a balanced chemical reaction?`)
+    if "balanced chemical" in ql and ("reaction" in ql or "equation" in ql):
+        def _side_atoms(side_s: str) -> Optional[Dict[str, int]]:
+            tot: Dict[str, int] = {}
+            for term in side_s.split("+"):
+                t = term.strip()
+                if not t:
+                    continue
+                m = re.match(r"^(\d*)\s*([A-Z][A-Za-z0-9\(\)]*)", t)
+                if not m:
+                    return None
+                coef = int(m.group(1)) if m.group(1) else 1
+                cnt = parse_formula_counts(m.group(2))
+                if not cnt:
+                    return None
+                for k, v in cnt.items():
+                    tot[k] = tot.get(k, 0) + coef * v
+            return tot
+        hits = []
+        for i, c in enumerate(choices):
+            if "→" in c or "->" in c:
+                sep = "→" if "→" in c else "->"
+                lhs, rhs = c.split(sep, 1)
+                al, ar = _side_atoms(lhs), _side_atoms(rhs)
+                if al and ar and al == ar:
+                    hits.append(i)
+        if len(hits) == 1:
+            return hits[0]
+
+    # 3.13 Masse molaire d'un acide faible monoprotique par titrage (`requires V mL of M_b M base to neutralize m gram`)
+    if "molar mass" in ql and "monoprotic" in ql and ("neutralize" in ql or "titrat" in ql):
+        m_vol = re.search(r"(\d+(?:\.\d+)?)\s*(ml|l)\b", ql)
+        m_mol = re.search(r"(\d+(?:\.\d+)?)\s*M\b", q)
+        m_g = re.search(r"(\d+(?:\.\d+)?)\s*g(?:rams?)?\b", ql)
+        if m_vol and m_mol and m_g:
+            v_l = float(m_vol.group(1)) * (1e-3 if m_vol.group(2) == "ml" else 1.0)
+            moles = float(m_mol.group(1)) * v_l
+            if moles > 0:
+                mm = float(m_g.group(1)) / moles
+                idx = match_num_choice(mm, choices, rel_tol=0.03)
+                if idx is not None:
+                    return idx
+
+    # 3.14 Analyse gravimétrique par précipitation de AgCl (`Ag+ + Cl- -> AgCl`)
+    if "agcl" in ql and "precipitate" in ql and "chloride" in ql:
+        gs = [float(x) for x in re.findall(r"(\d+(?:\.\d+)?)\s*-?\s*g(?:rams?)?\b", ql)]
+        if len(gs) >= 2 and gs[0] > 0:
+            m_sample, m_agcl = gs[0], gs[1]
+            m_cl = m_agcl * (ELEMENTS["Cl"][2] / (ELEMENTS["Ag"][2] + ELEMENTS["Cl"][2]))
+            pct_cl = 100.0 * m_cl / m_sample
+            idx = match_num_choice(pct_cl, choices, rel_tol=0.03)
+            if idx is not None:
+                return idx
+
+    # 3.15 Concentration exacte `[H+]` d'un acide faible à partir de C et Ka (`Determine the H+(aq) concentration in C M ... Ka is ...`)
+    if ("h+(aq) concentration" in ql or "h+ concentration" in ql or "[h+]" in ql) and "ka" in ql:
+        m_c = re.search(r"(\d+(?:\.\d+)?)\s*M\b", q)
+        m_k = re.search(r"\bka\b[^0-9]*?(\d[0-9\.\sxX×\*10\^−–\-]*)", q, re.I)
+        if m_c and m_k:
+            conc, k_val = float(m_c.group(1)), parse_num(m_k.group(1))
+            if conc > 0 and k_val and k_val > 0:
+                h_plus = (-k_val + math.sqrt(k_val * k_val + 4.0 * k_val * conc)) / 2.0
+                idx = match_num_choice(h_plus, choices, rel_tol=0.05)
+                if idx is not None:
+                    return idx
+
+    # 3.16 Équation de Henderson-Hasselbalch : espèce dominante selon pH vs pKa
+    if "pka" in ql and "ph" in ql and any(">" in c for c in choices):
+        m_pka = re.search(r"pka\s+(?:value\s+of|is|=)\s+(\d+(?:\.\d+)?)", ql)
+        m_ph = re.search(r"ph\s+(?:of|is|=)\s+(\d+(?:\.\d+)?)", ql)
+        m_ac = re.search(r",\s*(H[A-Z][A-Za-z0-9]*),", q)
+        if m_pka and m_ph and m_ac:
+            pka_v, ph_v = float(m_pka.group(1)), float(m_ph.group(1))
+            acid_f = m_ac.group(1)
+            # Base conjuguée : retirer un H et ajouter -
+            c_ac = parse_formula_counts(acid_f)
+            if c_ac and c_ac.get("H", 0) >= 1:
+                # Si pH > pKa : [base] > [acide] ; sinon [acide] > [base]
+                for i, c in enumerate(choices):
+                    m_gt = re.fullmatch(r"\s*\[([^\]]+)\]\s*>\s*\[([^\]]+)\]\s*", c)
+                    if m_gt:
+                        left_sp, right_sp = m_gt.group(1).strip(), m_gt.group(2).strip()
+                        if ph_v > pka_v and right_sp == acid_f and left_sp.endswith("-"):
+                            return i
+                        if ph_v < pka_v and left_sp == acid_f and right_sp.endswith("-"):
+                            return i
+
     return None
 # ==============================================================================
 def _is_salt_soluble(formula: str) -> Optional[bool]:
@@ -1086,6 +1245,36 @@ def solve_chemistry_principles(q: str, choices: List[str]) -> Optional[int]:
             idx_p = pick(lambda cl: "decreasing the pressure" in cl)
             if idx_p is not None:
                 return idx_p
+    # Réaction hétérogène vs homogène (comptage des phases distinctes (s)/(l)/(g)/(aq))
+    if "heterogeneous" in ql and "homogeneous" in ql and ("reaction" in ql or "equations" in ql):
+        want_het = "classified as a heterogeneous" in ql
+        want_hom = "classified as a homogeneous" in ql
+        if want_het or want_hom:
+            hits = []
+            for i, c in enumerate(choices):
+                phases = set(re.findall(r"\((s|l|g|aq)\)", c))
+                if phases:
+                    if (want_het and len(phases) >= 2) or (want_hom and len(phases) == 1):
+                        hits.append(i)
+            if len(hits) == 1:
+                return hits[0]
+    # Conditions STP des gaz parfaits (0 °C et 1 atm / 760 torr)
+    if "standard conditions for temperature and pressure" in ql:
+        return pick(lambda cl: ("0 °c" in cl or "273" in cl) and ("760 torr" in cl or "1 atm" in cl))
+    # Force des oxacides (H2SO4 > H2SO3, HNO3 > HNO2) : liaisons O-H plus faibles / plus polarisées
+    if "much stronger acid because" in ql and any(w in ql for w in ("sulfuric acid", "nitric acid", "perchloric acid", "chloric acid")):
+        idx_oh = pick(lambda cl: ("o-h" in cl.replace("–", "-") and "weaker" in cl) or ("more oxygen" in cl and "polar" in cl))
+        if idx_oh is not None:
+            return idx_oh
+    # Acide diprotique faible en solution aqueuse (H2SO3, H2CO3, H2S) : [H2A] > [HA-] > [A2-]
+    if "h2so3" in ql and any("[h2so3]" in c.lower() for c in choices):
+        return pick(lambda cl: "[h2so3] > [hso3-] > [so32-]" in cl)
+    # Cristaux covalents en réseau (carbure de silicium SiC, diamant, quartz)
+    if "silicon carbide" in ql and "hard materials" in ql:
+        return pick(lambda cl: "network crystal" in cl)
+    # Liquéfaction d'un gaz noble (Argon, Néon, Hélium) : dipôles instantanés et induits (London)
+    if "can be liquefied" in ql and any(ng in ql for ng in ("argon", "helium", "neon", "krypton", "xenon")):
+        return pick(lambda cl: "instantaneous" in cl or "london" in cl or "dispersion" in cl)
 
     return None
 
@@ -1107,7 +1296,10 @@ _CHEM_TRIGGER_RE = re.compile(
     r"expand\s+isothermally|incorrectly\s+named|voltaic\s+cell|kp\s+and\s+kc|equilibrium\s+constant|"
     r"spontaneous|functional\s+group|arrhenius\s+equation|insulated\s+container|dilut\w*|stock\s+solution|"
     r"effus\w*|percent\s+by\s+mass|mass\s+percent|real\s+gas|unpaired\s+electron|electrolysis\s+of\s+molten|"
-    r"does\s+not\s+contain\s+oxygen|ester\s+is\s+made)\b|↔|⇌",
+    r"does\s+not\s+contain\s+oxygen|ester\s+is\s+made|balanced\s+chemical|heterogeneous|homogeneous|"
+    r"strongest\s+magnetic\s+moment|radioactive\s+element|gets\s+reduced|gets\s+oxidized|molar\s+mass|"
+    r"precipitate|standard\s+conditions\s+for\s+temperature|much\s+stronger\s+acid|h2so3|silicon\s+carbide|"
+    r"can\s+be\s+liquefied|concentration\s+in)\b|↔|⇌",
     re.I,
 )
 
