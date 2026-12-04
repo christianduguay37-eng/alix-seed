@@ -256,27 +256,16 @@ def recherche_universelle_concept(sel: SelecteurAlixOSTotalNLI, q_terms: List[st
 # SÉLECTEUR ÉVOLUTIF V4 (MODE STANDARD + MODE ESCALADE PREUVE PAR CHOIX + CONSENSUS)
 # ==============================================================================
 class SelecteurEvolutifTotal:
-    """Enveloppe `SelecteurAlixOSTotalNLI` avec escalade preuve-par-choix & consensus Qwen3 sur marges serrées."""
+    """Enveloppe `SelecteurAlixOSTotalNLI` (100 % symbolique, zéro modèle neuronal)."""
 
-    def __init__(self, device: str = "GPU"):
+    def __init__(self, device: str = "CPU"):
         self.base = SelecteurAlixOSTotalNLI(device=device, use_shard06=True, use_p17=True, use_wiki=True)
-        self.embedder = None  # Chargé paresseusement pour arbitrage des marges serrées !
         self.device = device
         self.use_choice_evidence = False
         self.use_consensus_tiebreak = False
 
     def close(self):
         self.base.close()
-
-    def _ensure_embedder(self):
-        if self.embedder is None:
-            import openvino_genai as ov_genai
-            emb_dir = Path(r"C:\Alix\Modeles_OpenVINO\Heimdall\Qwen3-Embedding-0.6B-int8-ov")
-            cache_dir = Path(r"C:\Alix\Modeles_OpenVINO\cache_ov")
-            cfg = ov_genai.TextEmbeddingPipeline.Config()
-            cfg.normalize = True
-            cfg.pooling_type = ov_genai.TextEmbeddingPipeline.PoolingType.LAST_TOKEN
-            self.embedder = ov_genai.TextEmbeddingPipeline(str(emb_dir), self.device, cfg, CACHE_DIR=str(cache_dir))
 
     def _per_choice_p17_snippet(self, q_idf: List[str], c_terms: List[str]) -> str:
         """Récupère 1 phrase-loi ciblée (Q_top AND C_top) dans Pilier 17 pour vérifier ce choix précis !"""
@@ -337,37 +326,26 @@ class SelecteurEvolutifTotal:
                 ev_law = wiki_ev
         sh6_bonuses, sh6_paths = self.base._shard06_causal_signals(q_idf, c_disc_lists)
 
-        # 3. Double batch NLI DeBERTa-v3-Large (avec option preuve ciblée par choix!)
-        has_blank = "___" in q
-        pairs_pure, pairs_evid = [], []
-        for i, c in enumerate(texts):
-            hyp = re.sub(r"_{2,}", c, q) if has_blank else f"The correct answer is: {c}"
-            pairs_pure.append((f"Question: {q}", hyp))
-            ctx_parts = []
-            if k_proofs[i]:
-                ctx_parts.append(k_proofs[i])
-            if ev_law:
-                ctx_parts.append(ev_law)
-            if self.use_choice_evidence:
+        # 3. Scoreur Étage 3 100 % symbolique (Preuves P17/Wiki + Co-occurrence FTS5 + IDF — 0 modèle neuronal)
+        extra_ev = []
+        if self.use_choice_evidence:
+            for i in range(n):
                 c_ev = self._per_choice_p17_snippet(q_idf, c_disc_lists[i])
-                if c_ev and c_ev[:50] not in ev_law:
-                    ctx_parts.append(c_ev)
-            if sh6_paths[i]:
-                ctx_parts.append(sh6_paths[i])
-            prem_ev = f"{' '.join(ctx_parts)[:480]} Question: {q}" if ctx_parts else f"Question: {q}"
-            pairs_evid.append((prem_ev, hyp))
-
-        if ev_law or any(sh6_paths) or any(k_proofs) or self.use_choice_evidence:
-            logits_all = self.base._nli_score_batch(pairs_pure + pairs_evid)
-            log_p, log_e = logits_all[:n], logits_all[n:]
-            pr_p, pr_e = softmax(log_p), softmax(log_e)
-            nc_p = (log_p[:, 0] - log_p[:, 2]) + 1.5 * (pr_p[:, 0] - pr_p[:, 2])
-            nc_e = (log_e[:, 0] - log_e[:, 2]) + 1.5 * (pr_e[:, 0] - pr_e[:, 2])
-            nc = 0.60 * nc_e + 0.40 * nc_p
+                extra_ev.append(c_ev if (c_ev and c_ev[:50] not in ev_law) else "")
         else:
-            log_p = self.base._nli_score_batch(pairs_pure)
-            pr_p = softmax(log_p)
-            nc = (log_p[:, 0] - log_p[:, 2]) + 1.5 * (pr_p[:, 0] - pr_p[:, 2])
+            extra_ev = [""] * n
+        k_proofs_aug = [f"{k_proofs[i]} {extra_ev[i]}".strip() for i in range(n)]
+        nc = self.base.score_choices_symbolic(
+            q=q,
+            texts=texts,
+            q_idf=q_idf,
+            c_disc_lists=c_disc_lists,
+            ev_law=ev_law,
+            k_proofs=k_proofs_aug,
+            sh_paths=sh6_paths,
+            is_neg=is_neg,
+            domain="science",
+        )
 
         raw_scores = []
         for i in range(n):
@@ -377,22 +355,6 @@ class SelecteurEvolutifTotal:
 
         order = sorted(range(n), key=lambda i: raw_scores[i], reverse=True)
         margin = raw_scores[order[0]] - (raw_scores[order[1]] if n > 1 else 0.0)
-
-        # 4. Consensus Multi-Juges (Tournoi Paire-à-Paire DeBERTa sur les 2 finalistes quand la marge est serrée !)
-        if self.use_consensus_tiebreak and margin < 1.1 and n >= 2:
-            i1, i2 = order[0], order[1]
-            # Tournoi direct : "Between A and B, A is better than B" vs "B is better than A"
-            prem_t = f"{ev_law} Question: {q}" if ev_law else f"Question: {q}"
-            pair_t = [
-                (prem_t, f"'{texts[i1]}' is a more accurate scientific answer than '{texts[i2]}'."),
-                (prem_t, f"'{texts[i2]}' is a more accurate scientific answer than '{texts[i1]}'."),
-            ]
-            lt = self.base._nli_score_batch(pair_t)
-            t1 = float(lt[0, 0] - lt[0, 2])
-            t2 = float(lt[1, 0] - lt[1, 2])
-            raw_scores[i1] += 0.35 * (t1 - t2)
-            raw_scores[i2] += 0.35 * (t2 - t1)
-            order = sorted(range(n), key=lambda i: raw_scores[i], reverse=True)
             margin = raw_scores[order[0]] - raw_scores[order[1]]
 
         return labels[order[0]], margin, {"q_idf": q_idf, "ev_law": ev_law, "k_bonuses": k_bonuses}

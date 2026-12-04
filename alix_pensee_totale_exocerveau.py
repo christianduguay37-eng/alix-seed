@@ -30,11 +30,10 @@ r"""
       - Pilier 06 (`Gutenberg 789 Mo` réparé) + `ArXiv 665 Mo` + `Savoirs Structurés 186 Mo`
       - Connectome RAM (notes personnelles / recherches de l'atelier)
 
-    COUCHE 4 (Arbitrage Panthéon × Jury 3 Cerveaux NLI OpenVINO, 0 token) :
-      - `DeBERTa-v3-Large` (poids 1.00, champion MNLI+FEVER+ANLI+WANLI)
-      - Escalade calibrée `OpAnubis.pesee(seuil=1.25)` + `OpLucifer` (négations) :
-        `BART-Large-MNLI` (0.25) + `RoBERTa-Large-MNLI` (0.15)
-      - `OpZeus.trancher()` + trace transparente `organes_mobilises`.
+    COUCHE 4 (Arbitrage Panthéon × Scoreur Symbolique & Preuves IDF/FTS5 — 0 modèle neuronal, 0 token) :
+      - Zéro réseau neuronal (DeBERTa, RoBERTa, BART et Qwen 0.6B retirés)
+      - Scoreur symbolique déterministe sur preuves P17/Wiki/Savoirs/ArXiv/Gutenberg + co-occurrence FTS5
+      - `OpAnubis.pesee()` + `OpLucifer` (négations) + `OpZeus.trancher()` + trace `organes_mobilises`.
 ================================================================================
 """
 
@@ -75,7 +74,7 @@ from alix_solveur_bio_exact import resoudre_bio_exact
 from alix_solveur_stats_exact import resoudre_stats_exact
 from alix_solveur_cs_exact import resoudre_cs_exact
 from cap_raisonneur_scientifique_qcm_v2 import STOP_EN, tok_sci
-from cap_selecteur_alix_os_total_nli import SelecteurAlixOSTotalNLI, softmax
+from cap_selecteur_alix_os_total_nli import SelecteurAlixOSTotalNLI
 from cap_selecteur_non_contraste_v2 import extract_best_law_snippet
 from pilier16_dictionnaire_grammaire import STOP_GLOSS, lesk_disambiguate_sentence
 from pilier_physique_qualitative_qsim import score_qualitative_physics
@@ -374,40 +373,22 @@ class AlixPenseeTotaleExocerveau:
             ant_pen = -0.6 * len(c_set & q_antonyms)
             wn_bonuses.append(round((0.18 * def_hit + ant_pen) * (-1.0 if is_neg else 1.0), 4))
 
-        # 4. CONSTRUCTION DES PAIRES NLI ANCRÉES SUR LA SYNTHÈSE EXOCERVEAU
-        has_blank = "___" in q
-        pairs_pure, pairs_evid = [], []
-        for i, c in enumerate(texts):
-            hyp = re.sub(r"_{2,}", c, q) if has_blank else f"The correct answer is: {c}"
-            pairs_pure.append((f"Question: {q}", hyp))
-            ctx_parts = []
-            if k_proofs[i]:
-                ctx_parts.append(k_proofs[i])
-            if ev_law:
-                ctx_parts.append(ev_law)
-            if sh_paths[i]:
-                ctx_parts.append(sh_paths[i])
-            prem_ev = f"{' '.join(ctx_parts)[:460]} Question: {q}" if ctx_parts else f"Question: {q}"
-            pairs_evid.append((prem_ev, hyp))
+        # 4. SCOREUR ÉTAGE 3 100 % SYMBOLIQUE & PREUVES IDF/FTS5 (0 modèle neuronal, 0 token)
+        organes.append("Scoreur_Symbolique_Preuves_IDF")
+        ev_vec = self.base.score_choices_symbolic(
+            q=q,
+            texts=texts,
+            q_idf=q_idf,
+            c_disc_lists=c_disc_lists,
+            ev_law=ev_law,
+            k_proofs=k_proofs,
+            sh_paths=sh_paths,
+            conn_ev=conn_ev,
+            is_neg=is_neg,
+            domain=domain,
+        )
 
-        has_ev = bool(ev_law or any(sh_paths) or any(k_proofs))
-        w_e = 0.72 if domain == "wiki_fact" else 0.58
-
-        # 5. JUGE PRINCIPAL : DeBERTa-v3-Large (0 token)
-        organes.append("Juge1_DeBERTa_v3_Large")
-        if has_ev:
-            log_all = self.base._nli_score_batch(pairs_pure + pairs_evid)
-            lp, le = log_all[:n], log_all[n:]
-            pp, pe = softmax(lp), softmax(le)
-            nc_deb = (1.0 - w_e) * ((lp[:, 0] - lp[:, 2]) + 1.5 * (pp[:, 0] - pp[:, 2])) + w_e * ((le[:, 0] - le[:, 2]) + 1.5 * (pe[:, 0] - pe[:, 2]))
-            probs_deb = (1.0 - w_e) * pp + w_e * pe
-        else:
-            lp = self.base._nli_score_batch(pairs_pure)
-            pp = softmax(lp)
-            nc_deb = (lp[:, 0] - lp[:, 2]) + 1.5 * (pp[:, 0] - pp[:, 2])
-            probs_deb = pp
-
-        # Synthèse symbolique complète (Kernel Causal + QSIM + Shards 05/06 + ConceptNet + WordNet)
+        # Synthèse symbolique complète (Preuves IDF/FTS5 + Kernel Causal + QSIM + Shards 05/06 + ConceptNet + WordNet)
         sym_vec = np.array([
             1.10 * float(k_bonuses[i])
             + 0.55 * float(qsim_bonuses[i])
@@ -417,33 +398,30 @@ class AlixPenseeTotaleExocerveau:
             for i in range(n)
         ], dtype=np.float32)
 
-        prelim = nc_deb + sym_vec
+        prelim = ev_vec + sym_vec
 
-        # 5b. RÈGLE LOGIQUE UNIVERSELLE POUR "ALL OF THE ABOVE" / "NONE OF THE ABOVE"
+        # 5b. RÈGLE LOGIQUE UNIVERSELLE POUR "ALL OF THE ABOVE" / "NONE OF THE ABOVE" (100 % symbolique)
         aota_idx = next((j for j, c in enumerate(texts) if re.fullmatch(r"\s*all\s+of\s+the\s+above\.?\s*", c, re.I)), None)
         if aota_idx is not None and n >= 3 and not is_neg:
             others = [j for j in range(n) if j != aota_idx]
-            oth_ent = [float(probs_deb[j, 0]) for j in others]
-            oth_con = [float(probs_deb[j, 2]) for j in others]
             oth_sc = [float(prelim[j]) for j in others]
-            n_plausible = sum(1 for e, co in zip(oth_ent, oth_con) if e > co * 0.65)
+            n_supported = sum(1 for sc in oth_sc if sc > 0.35)
             spread = max(oth_sc) - min(oth_sc)
-            if n_plausible >= len(others) - 1 and max(oth_con) < 0.78 and spread < 4.5:
+            if n_supported >= len(others) - 1 and spread < 1.2:
                 prelim[aota_idx] = max(oth_sc) + 0.55
-                organes.append("Meta_AllOfTheAbove_NLI")
+                organes.append("Meta_AllOfTheAbove_Symbolique")
 
         nota_idx = next((j for j, c in enumerate(texts) if re.fullmatch(r"\s*none\s+of\s+the\s+above\.?\s*", c, re.I)), None)
         if nota_idx is not None and n >= 3 and not is_neg:
             others = [j for j in range(n) if j != nota_idx]
-            oth_ent = [float(probs_deb[j, 0]) for j in others]
-            oth_con = [float(probs_deb[j, 2]) for j in others]
-            if all(co > 0.65 and e < 0.15 for e, co in zip(oth_ent, oth_con)):
-                prelim[nota_idx] = max(float(prelim[j]) for j in others) + 0.55
-                organes.append("Meta_NoneOfTheAbove_NLI")
+            oth_sc = [float(prelim[j]) for j in others]
+            if all(sc < -0.35 for sc in oth_sc):
+                prelim[nota_idx] = max(oth_sc) + 0.55
+                organes.append("Meta_NoneOfTheAbove_Symbolique")
 
         ord_p = sorted(range(n), key=lambda i: float(prelim[i]), reverse=True)
 
-        # 6. OPÉRATEUR ANUBIS + OPÉRATEUR LUCIFER : Pesée de certitude épistémique (DeBERTa-v3-Large seul, zéro bruit!)
+        # 6. OPÉRATEUR ANUBIS + OPÉRATEUR LUCIFER : Pesée de certitude épistémique (100 % symbolique)
         pesee = self.pantheon.anubis.pesee(
             float(prelim[ord_p[0]]),
             float(prelim[ord_p[1]]) if n > 1 else -10.0,
@@ -458,7 +436,7 @@ class AlixPenseeTotaleExocerveau:
         organes.append("OpZeus_Trancher")
         win_lbl, _ = self.pantheon.zeus.trancher([(lbls[i], float(final_scores[i])) for i in range(n)])
         win_idx = lbls.index(win_lbl)
-        res = self._pack(win_lbl, texts[win_idx], "EXOCERVEAU_PENSEE_TOTALE_0TOKEN", t0, organes)
+        res = self._pack(win_lbl, texts[win_idx], "EXOCERVEAU_PENSEE_TOTALE_ZERO_NEURAL", t0, organes)
         res["marge_anubis"] = pesee["delta"]
         res["certitude_epistemique"] = "FORTE" if not pesee["est_equilibre"] else "INCERTAINE"
         return res

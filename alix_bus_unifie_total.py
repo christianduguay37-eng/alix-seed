@@ -20,8 +20,8 @@ r"""
     3. 9 Bases de Savoirs Hors-Ligne (Piliers 02, 06 Gutenberg 789 Mo, 09 ConceptNet,
        15 Wikipédia 392k, 16 WordNet 117k, 17 Manuels/Logique 638k, ArXiv, Savoirs Structurés,
        Backend Causal SQLite v10 32k + Sanctuaire Imaginaire isolé)
-    4. 3 Modèles OpenVINO Locaux (`0` token généré, chargement paresseux lazy) :
-       - `NLI_DeBERTa_v3_Large` (FP16 GPU — Entailment vs Contradiction)
+    4. Zéro modèle neuronal (100 % symbolique + mémoire locale + graphes) :
+       - DeBERTa-v3-Large, RoBERTa, BART et Qwen3-Embedding-0.6B retirés.
        - `Heimdall/Qwen3-Embedding-0.6B-int8-ov` (Non-Contraste différentiel)
        - `Heimdall/bge-reranker-v2-m3-int8-ov` (Cross-Encoder Reranker)
 ================================================================================
@@ -103,11 +103,7 @@ BASES_SAVOIR = {
     "backend_causal_v10": CAUSAL_DB,
 }
 
-MODELES_OV = {
-    "nli_deberta_v3_large": OV_DIR / "NLI_DeBERTa_v3_Large" / "openvino_model.xml",
-    "heimdall_qwen3_embedding": OV_DIR / "Heimdall" / "Qwen3-Embedding-0.6B-int8-ov" / "openvino_model.xml",
-    "heimdall_bge_reranker": OV_DIR / "Heimdall" / "bge-reranker-v2-m3-int8-ov" / "openvino_model.xml",
-}
+MODELES_OV: Dict[str, Path] = {}
 
 
 class AlixBusUnifieTotal:
@@ -429,7 +425,7 @@ class AlixBusUnifieTotal:
         return None
 
     # ------------------------------------------------------------------
-    # 4. RÉSOLUTION QCM TOTALE (EXOCERVEAU ENTIER : PANTHÉON + KERNEL + 17 PILIERS + 8 SHARDS + JURY 3-NLI)
+    # 4. RÉSOLUTION QCM TOTALE (EXOCERVEAU ENTIER : PANTHÉON + KERNEL + 17 PILIERS + 8 SHARDS — 0 NEURONAL)
     # ------------------------------------------------------------------
     def resoudre_qcm(
         self,
