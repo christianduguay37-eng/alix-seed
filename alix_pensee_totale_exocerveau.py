@@ -71,6 +71,7 @@ from alix_solveur_logique_formelle import solve_formal_logic_qcm
 from alix_solveur_physique_exact import solve_physics_qcm
 from alix_solveur_chimie_exact import solve_chemistry_qcm
 from alix_solveur_maths_exact import solve_math_qcm
+from alix_solveur_bio_exact import resoudre_bio_exact
 from cap_raisonneur_scientifique_qcm_v2 import STOP_EN, tok_sci
 from cap_selecteur_alix_os_total_nli import SelecteurAlixOSTotalNLI, softmax
 from cap_selecteur_non_contraste_v2 import extract_best_law_snippet
@@ -269,6 +270,12 @@ class AlixPenseeTotaleExocerveau:
         if ma_idx is not None:
             organes.extend(["Solveur_Maths_Exact_SymPy", "OpHorus", "OpZeus"])
             return self._pack(lbls[ma_idx], texts[ma_idx], "EXOCERVEAU_MATHS_EXACT_SYMPY", t0, organes)
+
+        bio_res = resoudre_bio_exact(q, texts, is_neg=is_neg)
+        if bio_res is not None:
+            b_idx, _, b_rule = bio_res
+            organes.extend([f"Solveur_Bio_Exact:{b_rule}", "OpHorus", "OpZeus"])
+            return self._pack(lbls[b_idx], texts[b_idx], "EXOCERVEAU_BIO_EXACT", t0, organes)
 
         h_idx = self._hades_order_check(q, texts)
         if h_idx is not None:
