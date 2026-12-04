@@ -240,20 +240,96 @@ class SelecteurAlixOSTotalNLI:
         df = self.df_map.get(term, 400)
         return math.log(640001.0 / (float(df) + 1.0))
 
-    def _fts_cooccurrence(self, q_anchor: List[str], c_terms: List[str], domain: str = "science") -> float:
-        """Co-occurrence exacte FTS5 (Pilier 17 638k + Pilier 15 Wiki 392k) — 100 % symbolique, 0 neuronal."""
+    def _retrieve_evidence_sentences(self, q_idf: List[str], domain: str = "science") -> List[str]:
+        """Récupère un pool de phrases-preuves (top 8 Pilier 17 + top 4 Wikipédia) pour scoring phrastique fin."""
+        if not q_idf:
+            return []
+        passages: List[str] = []
+        sci = [re.sub(r"[^a-z0-9_-]", "", t.lower()) for t in q_idf if len(t) >= 3]
+        sci = [t for t in sci if t]
+        if not sci:
+            return []
+
+        if self.con_man is not None and domain != "wiki_fact":
+            queries = []
+            if len(sci) >= 3:
+                queries.append(f'"{sci[0]}" AND "{sci[1]}" AND "{sci[2]}"')
+            if len(sci) >= 2:
+                queries.append(f'"{sci[0]}" AND "{sci[1]}"')
+            if not queries or self.df_map.get(sci[0], 999999) < 3000:
+                queries.append(f'"{sci[0]}"')
+            for fq in queries:
+                try:
+                    rows = self.con_man.execute(
+                        "SELECT f.text FROM facts_fts ft JOIN facts f ON f.id = ft.rowid "
+                        "WHERE facts_fts MATCH ? AND f.source != 'BigBench_Logique' "
+                        "ORDER BY bm25(facts_fts) LIMIT 6",
+                        (fq,),
+                    ).fetchall()
+                    for (txt,) in rows:
+                        if txt and not any(b in txt[:180].lower() for b in BAD_BOILERPLATE):
+                            passages.append(txt[:1200])
+                    if len(passages) >= 8:
+                        break
+                except Exception:
+                    pass
+
+        if self.con_wiki is not None and (domain == "wiki_fact" or len(passages) < 4):
+            w_queries = [f'"{sci[0]}" AND "{sci[1]}"'] if len(sci) >= 2 else [f'"{sci[0]}"']
+            for fq in w_queries:
+                try:
+                    rows = self.con_wiki.execute(
+                        "SELECT a.title, a.lead FROM wiki_fts f JOIN articles a ON a.id = f.rowid "
+                        "WHERE wiki_fts MATCH ? AND a.lang = 'en' ORDER BY bm25(wiki_fts, 4.0, 1.0) LIMIT 4",
+                        (fq,),
+                    ).fetchall()
+                    for title, lead in rows:
+                        passages.append(f"{title}. {lead[:1000]}")
+                    if rows:
+                        break
+                except Exception:
+                    pass
+
+        sents: List[str] = []
+        seen = set()
+        for p in passages[:10]:
+            for s in re.split(r"(?<=[.!?])\s+", p):
+                s_c = s.strip()
+                if 20 <= len(s_c) <= 380:
+                    k = s_c[:60].lower()
+                    if k not in seen:
+                        seen.add(k)
+                        sents.append(s_c)
+        return sents[:60]
+
+    def _fts_near_ppmi(self, q_anchor: List[str], c_terms: List[str], choice_raw: str, domain: str = "science") -> float:
+        """Proximité phrastique FTS5 NEAR/12 pondérée par PPMI + correspondance exacte de syntagme (0 neuronal)."""
         if not q_anchor or not c_terms:
             return 0.0
-        q_clean = [re.sub(r"[^a-z0-9_-]", "", w.lower()) for w in q_anchor if len(w) >= 3][:2]
-        c_clean = [re.sub(r"[^a-z0-9_-]", "", w.lower()) for w in c_terms if len(w) >= 3][:2]
-        q_clean = [w for w in q_clean if w]
-        c_clean = [w for w in c_clean if w]
+        q_clean = [re.sub(r"[^a-z0-9]", "", w.lower()) for w in q_anchor if len(w) >= 3]
+        c_clean = [re.sub(r"[^a-z0-9]", "", w.lower()) for w in c_terms if len(w) >= 3]
+        q_clean = [w for w in q_clean if len(w) >= 3][:3]
+        c_clean = [w for w in c_clean if len(w) >= 3][:3]
         if not q_clean or not c_clean:
             return 0.0
 
+        # Syntagme exact si le choix comporte 2 à 4 mots propres (ex: "natural selection", "red blood cells")
+        phrase_words = [w for w in re.findall(r"[a-z0-9]+", choice_raw.lower()) if len(w) >= 2]
+        exact_phrase = " ".join(phrase_words) if 2 <= len(phrase_words) <= 4 else ""
+
         score = 0.0
-        # 1. Pilier 17 (OpenStax / Open-Phi / SciQ / QASC)
+        # 1. Pilier 17 (OpenStax / Open-Phi / SciQ / QASC) — NEAR/12 + PPMI
         if self.con_man is not None and domain != "wiki_fact":
+            if exact_phrase:
+                try:
+                    cnt_p = self.con_man.execute(
+                        "SELECT count(*) FROM (SELECT 1 FROM facts_fts WHERE facts_fts MATCH ? LIMIT 20)",
+                        (f'"{exact_phrase}" AND "{q_clean[0]}"',),
+                    ).fetchone()[0]
+                    if cnt_p:
+                        score += 1.35 * math.log1p(cnt_p)
+                except Exception:
+                    pass
             for qt in q_clean[:2]:
                 for ct in c_clean[:2]:
                     if qt == ct:
@@ -261,15 +337,31 @@ class SelecteurAlixOSTotalNLI:
                     try:
                         cnt = self.con_man.execute(
                             "SELECT count(*) FROM (SELECT 1 FROM facts_fts WHERE facts_fts MATCH ? LIMIT 25)",
-                            (f'"{qt}" AND "{ct}"',),
+                            (f"NEAR({qt} {ct}, 12)",),
                         ).fetchone()[0]
                         if cnt:
-                            w = 0.5 * (self._idf_weight(qt) + self._idf_weight(ct)) / 10.0
-                            score += math.log1p(cnt) * w
+                            # Normalisation PPMI : évite que les mots très fréquents (water, cell, energy) écrasent les termes précis
+                            df_c = float(self.df_map.get(ct, 350))
+                            df_q = float(self.df_map.get(qt, 350))
+                            ppmi_w = (self._idf_weight(qt) + self._idf_weight(ct)) / (
+                                8.0 + 0.55 * math.log(df_c + 10.0) + 0.25 * math.log(df_q + 10.0)
+                            )
+                            score += math.log1p(cnt) * ppmi_w
                     except Exception:
                         pass
-        # 2. Pilier 15 Wikipédia (392k articles) — prioritaire pour wiki_fact ou renfort si P17 = 0
-        if self.con_wiki is not None and (domain == "wiki_fact" or score < 0.1):
+
+        # 2. Pilier 15 Wikipédia (392k articles) — NEAR/12 + PPMI
+        if self.con_wiki is not None and (domain == "wiki_fact" or score < 0.25):
+            if exact_phrase:
+                try:
+                    cnt_p = self.con_wiki.execute(
+                        "SELECT count(*) FROM (SELECT 1 FROM wiki_fts WHERE wiki_fts MATCH ? LIMIT 15)",
+                        (f'"{exact_phrase}" AND "{q_clean[0]}"',),
+                    ).fetchone()[0]
+                    if cnt_p:
+                        score += (1.50 if domain == "wiki_fact" else 0.95) * math.log1p(cnt_p)
+                except Exception:
+                    pass
             for qt in q_clean[:2]:
                 for ct in c_clean[:2]:
                     if qt == ct:
@@ -277,14 +369,39 @@ class SelecteurAlixOSTotalNLI:
                     try:
                         cnt = self.con_wiki.execute(
                             "SELECT count(*) FROM (SELECT 1 FROM wiki_fts WHERE wiki_fts MATCH ? LIMIT 15)",
-                            (f'"{qt}" AND "{ct}"',),
+                            (f"NEAR({qt} {ct}, 12)",),
                         ).fetchone()[0]
                         if cnt:
-                            w = 0.5 * (self._idf_weight(qt) + self._idf_weight(ct)) / 10.0
-                            score += (1.15 if domain == "wiki_fact" else 0.75) * math.log1p(cnt) * w
+                            df_c = float(self.df_map.get(ct, 350))
+                            ppmi_w = (self._idf_weight(qt) + self._idf_weight(ct)) / (
+                                8.0 + 0.55 * math.log(df_c + 10.0)
+                            )
+                            score += (1.15 if domain == "wiki_fact" else 0.70) * math.log1p(cnt) * ppmi_w
                     except Exception:
                         pass
         return score
+
+    @staticmethod
+    def _local_negation_flip(sent_low: str, q_hits: List[str], c_hits: List[str]) -> float:
+        """Retourne -0.6 si une négation locale explicite sépare le concept de Q et le choix dans la phrase, sinon +1.0."""
+        if not q_hits or not c_hits:
+            return 1.0
+        neg_re = re.compile(r"\b(?:not|never|no|neither|nor|cannot|can't|without|unlike|except|lacks|inhibits|prevents)\b")
+        if not neg_re.search(sent_low):
+            return 1.0
+        words = re.findall(r"[a-z0-9']+", sent_low)
+        q_pos = [idx for idx, w in enumerate(words) if w in q_hits]
+        c_pos = [idx for idx, w in enumerate(words) if w in c_hits]
+        if not q_pos or not c_pos:
+            return 1.0
+        # Vérifier la fenêtre entre la paire la plus proche (q, c)
+        best_pair = min(((abs(a - b), min(a, b), max(a, b)) for a in q_pos for b in c_pos), key=lambda x: x[0])
+        dist, lo, hi = best_pair
+        if dist <= 8:
+            span = " ".join(words[max(0, lo - 1):min(len(words), hi + 1)])
+            if neg_re.search(span):
+                return -0.55
+        return 1.0
 
     def score_choices_symbolic(
         self,
@@ -299,31 +416,62 @@ class SelecteurAlixOSTotalNLI:
         is_neg: bool = False,
         domain: str = "science",
     ) -> np.ndarray:
-        """Scoreur Étage 3 100 % symbolique (Preuves P17/Wiki + Co-occurrence FTS5 + IDF Shannon — 0 modèle neuronal)."""
+        """Scoreur Étage 3 V8.1 100 % symbolique : Pool multi-phrases BM25/IDF + FTS5 NEAR/12 PPMI + négation locale (0 neuronal)."""
         n = len(texts)
         raw = np.zeros(n, dtype=np.float32)
-        ev_base = f"{ev_law} {conn_ev}".strip().lower()
-        ev_base_toks = set(tok_sci(ev_base)) if ev_base else set()
+
+        # 1. Pool de phrases-preuves (ev_law + conn_ev + top passages P17/Wiki)
+        pool_sents = self._retrieve_evidence_sentences(q_idf, domain=domain)
+        if ev_law:
+            pool_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", ev_law) if len(s.strip()) >= 15] + pool_sents
+        if conn_ev:
+            pool_sents.append(conn_ev)
+
+        q_set = set(q_idf) | set(tok_sci(q))
+        sent_toks_cache = [(s.lower(), set(tok_sci(s))) for s in pool_sents]
 
         for i, choice in enumerate(texts):
             c_low = choice.strip().lower()
             c_disc = c_disc_lists[i]
+            c_set = set(c_disc)
             c_idf = self._rank_idf(c_disc, max_n=3) or c_disc[:3]
-            ev_i = f"{ev_base} {k_proofs[i]} {sh_paths[i]}".strip().lower()
-            ev_i_toks = ev_base_toks | set(tok_sci(f"{k_proofs[i]} {sh_paths[i]}")) if (k_proofs[i] or sh_paths[i]) else ev_base_toks
 
-            # 1. Recouvrement IDF avec la preuve récupérée (P17 / Wiki / Savoirs / ArXiv / Gutenberg / Shards)
-            overlap = 0.0
-            if ev_i_toks and c_disc:
-                hit_w = sum(self._idf_weight(w) for w in c_disc if w in ev_i_toks)
-                overlap = hit_w / (math.sqrt(len(c_disc) + 1.0) * 6.0)
-                if len(c_low) >= 4 and c_low in ev_i:
-                    overlap += 1.25
+            # 1a. Meilleure phrase-preuve du pool (recouvrement Q + C dans la MÊME phrase, avec polarité de négation locale)
+            best_sent_sc = 0.0
+            sum_top2_sc = 0.0
+            sent_scores: List[float] = []
+            for s_low, s_toks in sent_toks_cache:
+                c_hits = [w for w in c_set if w in s_toks]
+                if not c_hits and not (len(c_low) >= 4 and c_low in s_low):
+                    continue
+                q_hits = [w for w in q_set if w in s_toks]
+                c_w = sum(self._idf_weight(w) for w in c_hits) / (math.sqrt(len(c_set) + 1.0) * 5.5)
+                if len(c_low) >= 4 and c_low in s_low:
+                    c_w += 1.40
+                q_boost = 1.0 + 0.35 * min(len(q_hits), 4)
+                pol = self._local_negation_flip(s_low, q_hits, c_hits)
+                sc_s = pol * c_w * q_boost
+                sent_scores.append(sc_s)
 
-            # 2. Co-occurrence FTS5 directe Question <-> Choix dans la Cathédrale (P17 + Wiki)
-            cooc = self._fts_cooccurrence(q_idf, c_idf, domain=domain)
+            if sent_scores:
+                sent_scores.sort(key=lambda x: abs(x), reverse=True)
+                best_sent_sc = sent_scores[0]
+                sum_top2_sc = sent_scores[0] + (0.45 * sent_scores[1] if len(sent_scores) > 1 else 0.0)
 
-            sc = 1.15 * overlap + 0.65 * cooc
+            # 1b. Preuves dédiées au choix (Kernel + Shards)
+            ded_sc = 0.0
+            if k_proofs[i] or sh_paths[i]:
+                ev_ded = f"{k_proofs[i]} {sh_paths[i]}".lower()
+                ded_toks = set(tok_sci(ev_ded))
+                hit_w = sum(self._idf_weight(w) for w in c_disc if w in ded_toks)
+                ded_sc = hit_w / (math.sqrt(len(c_disc) + 1.0) * 5.0)
+                if len(c_low) >= 4 and c_low in ev_ded:
+                    ded_sc += 1.1
+
+            # 2. Proximité FTS5 NEAR/12 PPMI + syntagme exact dans P17 / Wiki
+            near_sc = self._fts_near_ppmi(q_idf, c_idf, choice, domain=domain)
+
+            sc = 1.05 * sum_top2_sc + 0.85 * ded_sc + 0.60 * near_sc
             raw[i] = -sc if is_neg else sc
         return raw
 
