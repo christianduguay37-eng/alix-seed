@@ -1,0 +1,22 @@
+{
+  "mmlu_hs_cs_100": {
+    "score": 40,
+    "total": 100,
+    "pct": 40.0,
+    "exact_ok": 0,
+    "exact_hits": 0,
+    "p50_ms": 192.17,
+    "elapsed_s": 25.41,
+    "tokens": 0
+  },
+  "mmlu_college_cs_100": {
+    "score": 35,
+    "total": 100,
+    "pct": 35.0,
+    "exact_ok": 0,
+    "exact_hits": 0,
+    "p50_ms": 174.79,
+    "elapsed_s": 19.87,
+    "tokens": 0
+  }
+}
