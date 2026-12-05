@@ -52,9 +52,19 @@ def softmax(x: np.ndarray) -> np.ndarray:
 
 
 class SelecteurAlixOSTotalNLI:
-    def __init__(self, device: str = "GPU", use_shard06: bool = True, use_p17: bool = True, use_wiki: bool = True):
+    def __init__(self, device: str = "GPU", use_shard06: bool = True, use_p17: bool = True, use_wiki: bool = True, use_c_core: bool = True):
         self.use_p17 = use_p17
         self.use_wiki = use_wiki
+        self.c_core = None
+        if use_c_core:
+            try:
+                _c_dir = r"C:\Alix\C_Alix_Core"
+                if _c_dir not in sys.path:
+                    sys.path.insert(0, _c_dir)
+                from alix_c_bridge import AlixCCoreBridge
+                self.c_core = AlixCCoreBridge(str(CERVEAU_DIR))
+            except Exception:
+                self.c_core = None
         self.con_man = sqlite3.connect(str(MAN_DB), check_same_thread=False) if (use_p17 and MAN_DB.exists()) else None
         self.con_wiki = sqlite3.connect(str(WIKI_DB), check_same_thread=False) if (use_wiki and WIKI_DB.exists()) else None
         self.df_map: Dict[str, int] = {}
@@ -81,6 +91,8 @@ class SelecteurAlixOSTotalNLI:
             self.con_wiki.close()
         if self.cerveau is not None:
             self.cerveau.close()
+        if self.c_core is not None:
+            self.c_core.close()
 
     def _rank_idf(self, terms: List[str], max_n: int = 6) -> List[str]:
         uniq = [t for t in dict.fromkeys(terms) if len(t) >= 3 and t not in STOP_EN and t not in QCM_META_WORDS]
@@ -445,6 +457,23 @@ class SelecteurAlixOSTotalNLI:
         if conn_ev:
             pool_sents.append(conn_ev)
 
+        # 1c. Cartouche #4 C99 (SVO) + Cartouche #5 C99 SIMD AVX2 (PPMI/SVD souverain, casse le mur de la paraphrase)
+        prop_c = [0.0] * n
+        vec_c = [0.0] * n
+        if self.c_core is not None:
+            if pool_sents:
+                prop_c, _ = self.c_core.score_propositional_qcm(
+                    q_text=q,
+                    q_terms=q_idf,
+                    choice_texts=texts,
+                    evidence_sents=pool_sents,
+                )
+            vec_c, _ = self.c_core.score_vec_avx2_qcm(
+                q_text=q,
+                choice_texts=texts,
+                evidence_sents=pool_sents,
+            )
+
         q_set = set(q_idf) | set(tok_sci(q))
         sent_toks_cache = [(s.lower(), set(tok_sci(s))) for s in pool_sents]
 
@@ -491,6 +520,17 @@ class SelecteurAlixOSTotalNLI:
 
             sc = 1.05 * sum_top2_sc + 0.85 * ded_sc + 0.60 * near_sc
             raw[i] = -sc if is_neg else sc
+
+        # 3. Porte de Marge (Gating MoE) : les Cartouches C99 (#4 SVO + #5 AVX2) n'interviennent
+        #    QUE lorsque la preuve exacte (raw) est faible ou indécise (évite l'effet balancier).
+        if n >= 2:
+            ord_r = sorted((float(raw[i]) for i in range(n)), reverse=True)
+            base_margin = ord_r[0] - ord_r[1]
+            if base_margin < 0.45:
+                gate = (0.45 - base_margin) / 0.45
+                for i in range(n):
+                    delta_c = 0.85 * float(vec_c[i]) + 0.25 * float(prop_c[i])
+                    raw[i] += gate * (-delta_c if is_neg else delta_c)
         return raw
 
     def predict(self, item: Dict, domain: str = "science") -> str:
@@ -499,7 +539,15 @@ class SelecteurAlixOSTotalNLI:
         texts = [t.strip() for t in item["texts"]]
         n = len(texts)
         ql = q.lower()
-        is_neg = bool(re.search(r"\b(not|except|least|false|incorrect)\b", ql))
+        _q_tail = re.split(r"(?<=[.!?])\s+", ql)[-1] if ql else ""
+        is_neg = bool(re.search(
+            r"\b(?:which\s+(?:of\s+the\s+following\s+)?(?:statement|one|option|item)?s?\s*(?:is|are|would|could|does|do)\s+not"
+            r"|all\s+of\s+the\s+following\b.*\bexcept\b"
+            r"|except\s+for\s+which|except\s*:?\s*$"
+            r"|least\s+likely|is\s+not\s+(?:true|correct|valid|a\s+property|a\s+characteristic)"
+            r"|not\s+true\s+(?:of|about|for)|is\s+false\b|is\s+incorrect\b|false\s+statement|incorrect\s+statement)\b",
+            _q_tail,
+        ))
         is_logic_q = bool(re.search(r"\b(syllogism|premise|necessarily|deduce|logically|valid conclusion)\b", ql))
 
         # 1. Kernel Formel & MoteurDeductifCausal v10.0 (Stœchiométrie LaTeX, Wien, Périodes, SymPy, Abduction, do(X))
@@ -549,11 +597,21 @@ class SelecteurAlixOSTotalNLI:
             domain=domain,
         )
 
+        # 3b. Signal C99 Multi-Shards (lit TOUS les shards factuels 0..7 : 4,77M nœuds / 9,24M arêtes en µs)
+        c_bonuses = [0.0] * n
+        if self.c_core is not None and domain != "wiki_fact" and q_idf:
+            raw_c = self.c_core.score_all_choices(q_idf, c_disc_lists)
+            c_max = max(raw_c) if raw_c else 0.0
+            if c_max > 0.05:
+                # Normalisation douce pour fusionner proprement avec le scoreur symbolique
+                c_bonuses = [v / max(1.0, c_max) for v in raw_c]
+
         scores: List[Tuple[float, str]] = []
         for i, lbl in enumerate(labels):
             sc = float(nc[i]) + 0.55 * float(qsim_bonuses[i]) + 1.15 * float(k_bonuses[i])
             sh6_term = (-sh6_bonuses[i] if is_neg else sh6_bonuses[i])
-            sc += 0.45 * float(sh6_term)
+            c_term = (-c_bonuses[i] if is_neg else c_bonuses[i])
+            sc += 0.45 * float(sh6_term) + 0.55 * float(c_term)
             scores.append((sc, lbl))
 
         scores.sort(key=lambda x: x[0], reverse=True)

@@ -252,7 +252,16 @@ class AlixPenseeTotaleExocerveau:
         n = len(texts)
         lbls = labels or [chr(65 + i) for i in range(n)]
         ql = q.lower()
-        is_neg = bool(re.search(r"\b(not|except|least|false|incorrect)\b", ql))
+        # Détection stricte de négation de SÉLECTION (clause finale uniquement, jamais "returns false" ou "not found" dans la prémisse !)
+        _q_tail = re.split(r"(?<=[.!?])\s+", ql)[-1] if ql else ""
+        is_neg = bool(re.search(
+            r"\b(?:which\s+(?:of\s+the\s+following\s+)?(?:statement|one|option|item)?s?\s*(?:is|are|would|could|does|do)\s+not"
+            r"|all\s+of\s+the\s+following\b.*\bexcept\b"
+            r"|except\s+for\s+which|except\s*:?\s*$"
+            r"|least\s+likely|is\s+not\s+(?:true|correct|valid|a\s+property|a\s+characteristic)"
+            r"|not\s+true\s+(?:of|about|for)|is\s+false\b|is\s+incorrect\b|false\s+statement|incorrect\s+statement)\b",
+            _q_tail,
+        ))
         is_logic_q = bool(re.search(r"\b(syllogism|premise|necessarily|deduce|logically|valid conclusion)\b", ql))
         organes: List[str] = ["Pantheon_CPU"]
 
@@ -388,11 +397,27 @@ class AlixPenseeTotaleExocerveau:
             domain=domain,
         )
 
-        # Synthèse symbolique complète (Preuves IDF/FTS5 + Kernel Causal + QSIM + Shards 05/06 + ConceptNet + WordNet)
+        # 4b. Cartouche #3 — Champ Déductif C99 (porté par Gating de Marge : n'intervient que si ev_vec hésite)
+        c_bonuses = [0.0] * n
+        ev_ord = sorted((float(ev_vec[i]) for i in range(n)), reverse=True) if n >= 2 else [0.0, 0.0]
+        ev_margin = ev_ord[0] - ev_ord[1]
+        c_gate = max(0.0, (0.35 - ev_margin) / 0.35) if n >= 2 else 0.0
+        if c_gate > 0.05 and getattr(self.base, "c_core", None) is not None and domain != "wiki_fact" and q_idf:
+            c_bonuses, _ = self.base.c_core.score_deductive_qcm(
+                q_text=question,
+                q_terms=q_idf,
+                c_lists=c_disc_lists,
+                raw_choices=texts,
+            )
+            if any(abs(v) > 0.01 for v in c_bonuses):
+                organes.append("C_Core_ChampDeductif_9M")
+
+        # Synthèse symbolique complète (Preuves IDF/FTS5 + Kernel Causal + QSIM + Shards + Champ Déductif gaté + ConceptNet + WordNet)
         sym_vec = np.array([
             1.10 * float(k_bonuses[i])
             + 0.55 * float(qsim_bonuses[i])
             + 0.45 * float(-sh_bonuses[i] if is_neg else sh_bonuses[i])
+            + (0.20 * c_gate) * float(-c_bonuses[i] if is_neg else c_bonuses[i])
             + 0.25 * float(-cn_bonuses[i] if is_neg else cn_bonuses[i])
             + float(wn_bonuses[i])
             for i in range(n)

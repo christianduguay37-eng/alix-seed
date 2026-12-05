@@ -976,10 +976,109 @@ def _solve_confidence_interval(q: str, choices: Sequence[str]) -> Optional[Tuple
     return None
 
 
+_WORD_NUMS = {
+    "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+    "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20,
+}
+
+
+def _solve_df_and_t_test(q: str, choices: Sequence[str]) -> Optional[Tuple[int, str]]:
+    """Résout les questions de test t / chi2 quand les choix spécifient explicitement df = K."""
+    if not any(re.search(r"\bdf\s*=\s*\d+\b", c, re.I) for c in choices):
+        return None
+    ql = q.lower()
+    # Extraire taille d'échantillon n (chiffre ou mot)
+    n_val = None
+    m_n = re.search(r"\bsample\s+of\s+(?:size\s+)?(\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)\b", ql)
+    if m_n:
+        tok = m_n.group(1)
+        n_val = int(tok) if tok.isdigit() else _WORD_NUMS.get(tok)
+    if n_val is None or n_val < 2:
+        return None
+    expected_df = n_val - 1
+
+    # Filtrer les choix avec le bon df
+    df_hits = [i for i, c in enumerate(choices) if re.search(rf"\bdf\s*=\s*{expected_df}\b", c, re.I)]
+    if len(df_hits) == 1:
+        return df_hits[0], f"t_test_df(n={n_val} -> df={expected_df})"
+    if len(df_hits) == 2:
+        # Départager one-sided vs two-sided (ex: "different from" / "not equal" / "differ" -> 2P(t > ...))
+        is_two_sided = bool(re.search(r"\b(different|differ|not\s+equal|two[- ]sided|differs|incorrect|accurate|claim)\b", ql))
+        is_one_sided = bool(re.search(r"\b(greater\s+than|more\s+than|less\s+than|fewer\s+than|exceeds|underweight|overweight|higher|lower)\b", ql))
+        if is_two_sided and not is_one_sided:
+            two_hits = [i for i in df_hits if re.search(r"\b2\s*\*?\s*P\s*\(", choices[i], re.I)]
+            if len(two_hits) == 1:
+                return two_hits[0], f"t_test_two_sided(df={expected_df})"
+        elif is_one_sided and not is_two_sided:
+            one_hits = [i for i in df_hits if not re.search(r"\b2\s*\*?\s*P\s*\(", choices[i], re.I)]
+            if len(one_hits) == 1:
+                return one_hits[0], f"t_test_one_sided(df={expected_df})"
+    return None
+
+
+def _solve_normal_middle_interval(q: str, choices: Sequence[str]) -> Optional[Tuple[int, str]]:
+    """Résout 'normally distributed with mean M and standard deviation S ... middle P% / X of N' -> [M-zS, M+zS]."""
+    ql = q.lower()
+    if "normal" not in ql:
+        return None
+    m_mu = re.search(r"mean\s+(?:of\s+)?([+-]?\d+(?:\.\d+)?)", ql)
+    m_sd = re.search(r"standard\s+deviation\s+(?:of\s+)?(\d+(?:\.\d+)?)", ql)
+    if not m_mu or not m_sd:
+        return None
+    mu = float(m_mu.group(1))
+    sd = float(m_sd.group(1))
+    if sd <= 0:
+        return None
+
+    # Vérifier si les choix sont des intervalles "A to B"
+    intervals = []
+    for i, ch in enumerate(choices):
+        m_int = re.search(r"([+-]?\d+(?:\.\d+)?)\s*(?:to|-)\s*([+-]?\d+(?:\.\d+)?)", ch, re.I)
+        if m_int:
+            intervals.append((i, float(m_int.group(1)), float(m_int.group(2))))
+    if len(intervals) < 3:
+        return None
+
+    # Chercher la proportion centrale demandée (ex: "middle 100,000" sur 150,000, ou "middle 68%")
+    p_mid = None
+    m_pct = re.search(r"middle\s+(\d+(?:\.\d+)?)\s*%", ql)
+    if m_pct:
+        p_mid = float(m_pct.group(1)) / 100.0
+    else:
+        m_tot = re.search(r"(\d[\d,]+)\s+(?:riders|people|students|items|values|observations)", ql)
+        m_sub = re.search(r"middle\s+(\d[\d,]+)", ql)
+        if m_tot and m_sub:
+            tot = float(m_tot.group(1).replace(",", ""))
+            sub = float(m_sub.group(1).replace(",", ""))
+            if 0 < sub < tot:
+                p_mid = sub / tot
+    if p_mid is None or not (0.05 < p_mid < 0.999):
+        return None
+
+    # Inversion rapide de Phi((1 + p_mid)/2) par dichotomie
+    target_cdf = 0.5 * (1.0 + p_mid)
+    lo_z, hi_z = 0.0, 5.0
+    for _ in range(40):
+        mid_z = 0.5 * (lo_z + hi_z)
+        if _norm_cdf(mid_z) < target_cdf:
+            lo_z = mid_z
+        else:
+            hi_z = mid_z
+    z = 0.5 * (lo_z + hi_z)
+    lo_val, hi_val = mu - z * sd, mu + z * sd
+
+    hits = [i for i, a, b in intervals if abs(a - lo_val) <= max(0.35, 0.03 * sd) and abs(b - hi_val) <= max(0.35, 0.03 * sd)]
+    if len(hits) == 1:
+        return hits[0], f"normal_middle_interval(mu={mu}, sd={sd}, p={p_mid:.3f} -> [{lo_val:.2f}, {hi_val:.2f}])"
+    return None
+
+
 class AlixSolveurStatsExact:
     """Solveur formel exact Probabilités & Statistiques (0 token, < 0.5 ms)."""
 
     SOLVERS = (
+        _solve_df_and_t_test,
+        _solve_normal_middle_interval,
         _solve_bayes,
         _solve_confidence_interval,
         _solve_binomial,

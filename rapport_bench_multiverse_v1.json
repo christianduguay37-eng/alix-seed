@@ -1,0 +1,104 @@
+{
+  "engine": "ALIX MULTIVERSE ENGINE v1.0 (21 outils, 3 Detentes, 0 neurone)",
+  "init_s": 1.308,
+  "results": {
+    "MMLU-Formal-Logic": {
+      "correct": 125,
+      "total": 126,
+      "pct": 99.2,
+      "delta_pct": 0.0,
+      "delta_q": 0,
+      "p50_ms": 0.09,
+      "total_s": 2.97
+    },
+    "MMLU-HS-Physics": {
+      "correct": 109,
+      "total": 151,
+      "pct": 72.2,
+      "delta_pct": -1.3,
+      "delta_q": -2,
+      "p50_ms": 0.26,
+      "total_s": 1.25
+    },
+    "MMLU-HS-Math": {
+      "correct": 174,
+      "total": 270,
+      "pct": 64.4,
+      "delta_pct": 0.0,
+      "delta_q": 0,
+      "p50_ms": 6.73,
+      "total_s": 2.66
+    },
+    "MMLU-HS-Chem": {
+      "correct": 126,
+      "total": 203,
+      "pct": 62.1,
+      "delta_pct": -1.4,
+      "delta_q": -3,
+      "p50_ms": 3.76,
+      "total_s": 1.82
+    },
+    "MMLU-HS-Biology": {
+      "correct": 105,
+      "total": 310,
+      "pct": 33.9,
+      "delta_pct": -1.9,
+      "delta_q": -6,
+      "p50_ms": 14.89,
+      "total_s": 4.94
+    },
+    "MMLU-HS-Statistics": {
+      "correct": 48,
+      "total": 216,
+      "pct": 22.2,
+      "delta_pct": 0.0,
+      "delta_q": 0,
+      "p50_ms": 15.31,
+      "total_s": 3.39
+    },
+    "MMLU-HS-CS": {
+      "correct": 28,
+      "total": 100,
+      "pct": 28.0,
+      "delta_pct": 7.0,
+      "delta_q": 7,
+      "p50_ms": 12.97,
+      "total_s": 1.37
+    },
+    "ARC-Easy (200)": {
+      "correct": 111,
+      "total": 200,
+      "pct": 55.5,
+      "delta_pct": 3.5,
+      "delta_q": 7,
+      "p50_ms": 16.85,
+      "total_s": 3.65
+    },
+    "ARC-Challenge (200)": {
+      "correct": 49,
+      "total": 200,
+      "pct": 24.5,
+      "delta_pct": -1.5,
+      "delta_q": -3,
+      "p50_ms": 16.5,
+      "total_s": 3.54
+    }
+  },
+  "telemetry": {
+    "D3:X01_V8_Symbolique": 689,
+    "D3:X01_V8_FORT_EARLY_EXIT": 597,
+    "D3:X05_C99_InvIndex_3.6M": 270,
+    "D3:X03_C99_SVO": 196,
+    "D3:X02_C99_AVX2_SVD": 194,
+    "D1:T04_MathsExact": 148,
+    "D1:T01_LogiqueFormelle": 124,
+    "D3:X04_C99_Champ9M": 108,
+    "D1:T02_PhysiqueExact": 100,
+    "D1:T03_ChimieExact": 97,
+    "D1:T07_CSExact_AST": 10,
+    "D1:T09_QSIM": 4,
+    "D1:T08_KernelCausal": 4,
+    "D1:T05_BioExact_V2": 2,
+    "D1:T06_StatsExact": 1
+  }
+}

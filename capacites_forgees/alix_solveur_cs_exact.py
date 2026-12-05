@@ -660,10 +660,129 @@ def _solve_loop_complexity(q: str, choices: Sequence[str]) -> Optional[Tuple[int
     return None
 
 
+def _safe_eval_py_expr(expr: str, env: Dict[str, object]) -> Optional[object]:
+    """Évalue une expression Python pure (AST whitelist strict, zéro effet de bord)."""
+    import ast
+    allowed_nodes = (
+        ast.Expression, ast.Constant, ast.Name, ast.Load, ast.Tuple, ast.List, ast.Dict, ast.Set,
+        ast.UnaryOp, ast.BinOp, ast.BoolOp, ast.Compare, ast.Subscript, ast.Slice, ast.Call,
+        ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod, ast.Pow,
+        ast.LShift, ast.RShift, ast.BitOr, ast.BitXor, ast.BitAnd, ast.Invert,
+        ast.UAdd, ast.USub, ast.Not, ast.And, ast.Or,
+        ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.In, ast.NotIn,
+    )
+    safe_funcs = {
+        "len": len, "int": int, "float": float, "str": str, "bool": bool,
+        "abs": abs, "min": min, "max": max, "sum": sum, "round": round,
+        "sorted": sorted, "list": list, "tuple": tuple, "set": set,
+        "ord": ord, "chr": chr, "bin": bin, "hex": hex, "oct": oct, "range": range,
+    }
+    try:
+        tree = ast.parse(expr.strip(), mode="eval")
+    except SyntaxError:
+        return None
+    for node in ast.walk(tree):
+        if not isinstance(node, allowed_nodes):
+            return None
+        if isinstance(node, ast.Call):
+            if not isinstance(node.func, ast.Name) or node.func.id not in safe_funcs:
+                return None
+    local_env = dict(safe_funcs)
+    local_env.update(env)
+    try:
+        return eval(compile(tree, "<cs_exact>", "eval"), {"__builtins__": {}}, local_env)
+    except Exception:
+        return None
+
+
+def _solve_python_snippet(q: str, choices: Sequence[str]) -> Optional[Tuple[int, str]]:
+    """Résout les questions Python 3 directes : 'Let x = 1. What is x << 3', 'output of print X if Y = ...'."""
+    ql = q.lower()
+    if "python" not in ql and not re.search(r"\b(?:<<|>>|\*\*|//|print\s+)", q):
+        return None
+
+    env: Dict[str, object] = {}
+    # 1. Extraire les affectations simples (ex: "Let x = 1", "if tuple = ( 'abcd', 786 )")
+    for m in re.finditer(
+        r"(?:let\s+|if\s+|given\s+|where\s+)?([a-zA-Z_]\w*)\s*=\s*(\([^)]+\)|\[[^\]]+\]|\{[^}]+\}|'[^']*'|\"[^\"]*\"|-?\d+(?:\.\d+)?)",
+        q,
+        re.I,
+    ):
+        var = m.group(1)
+        if var.lower() in ("what", "which", "output", "result", "value", "print"):
+            continue
+        val = _safe_eval_py_expr(m.group(2), env)
+        if val is not None:
+            env[var] = val
+
+    # 2. Extraire l'expression cible
+    expr = None
+    m_out = re.search(r"output\s+of\s+(?:print\s*\(?\s*)?(.+?)(?:\s*\)\s*)?(?:\s+if\s+|\?|$)", q, re.I)
+    if m_out:
+        expr = m_out.group(1).strip(" ?.")
+    else:
+        m_what = re.search(r"what\s+is\s+(?:the\s+(?:value|result|output)\s+of\s+)?(.+?)(?:\s+in\s+python\s*\d*|\?|$)", q, re.I)
+        if m_what:
+            expr = m_what.group(1).strip(" ?.")
+
+    if not expr or len(expr) > 80:
+        return None
+    res = _safe_eval_py_expr(expr, env)
+    if res is None:
+        return None
+
+    # 3. Matcher de façon unique dans les choix
+    res_s = str(res).strip()
+    res_r = repr(res).strip()
+    hits = []
+    for i, ch in enumerate(choices):
+        c = ch.strip().rstrip(".")
+        if c == res_s or c == res_r or c.strip("'\"") == res_s:
+            hits.append(i)
+        elif isinstance(res, int) and not isinstance(res, bool):
+            try:
+                if int(c.replace(",", "")) == res:
+                    hits.append(i)
+            except ValueError:
+                pass
+    if len(hits) == 1:
+        return hits[0], f"python_ast_eval({expr} -> {res_s})"
+    return None
+
+
+def _solve_max_ndigit_base(q: str, choices: Sequence[str]) -> Optional[Tuple[int, str]]:
+    """Résout 'largest base-10 integer represented with N-digit base-B / hexadecimal / binary'."""
+    ql = q.lower()
+    if not re.search(r"\b(largest|maximum|max|greatest)\b", ql):
+        return None
+    m_dig = re.search(r"\b(\d+)[- ]?(?:digit|character|place|bit)s?\b", ql)
+    if not m_dig:
+        return None
+    n = int(m_dig.group(1))
+    if not (1 <= n <= 32):
+        return None
+    base = None
+    if re.search(r"\b(?:hexadecimal|hex|base[- ]?16)\b", ql):
+        base = 16
+    elif re.search(r"\b(?:octal|base[- ]?8)\b", ql):
+        base = 8
+    elif re.search(r"\b(?:binary|base[- ]?2|bit)\b", ql) and "signed" not in ql and "complement" not in ql:
+        base = 2
+    if base is None:
+        return None
+    target = (base ** n) - 1
+    idx = _match_unique_int(choices, target)
+    if idx is not None:
+        return idx, f"max_ndigit_base({base}^{n}-1 = {target})"
+    return None
+
+
 class AlixSolveurCSExact:
     """Solveur formel exact Informatique & Algorithmique (0 token, < 0.5 ms)."""
 
     SOLVERS = (
+        _solve_python_snippet,
+        _solve_max_ndigit_base,
         _solve_cidr_network,
         _solve_master_theorem,
         _solve_loop_complexity,
