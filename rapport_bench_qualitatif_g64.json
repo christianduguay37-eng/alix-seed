@@ -1,0 +1,60 @@
+{
+  "MMLU-Sociology": {
+    "n": 201,
+    "base_ok": 59,
+    "base_pct": 29.35,
+    "g64_only_ok": 47,
+    "g64_only_pct": 23.38,
+    "after_ok": 57,
+    "after_pct": 28.36,
+    "delta_pts": -1.0,
+    "g64_votes": 187,
+    "elapsed_s": 11.07
+  },
+  "MMLU-Philosophy": {
+    "n": 311,
+    "base_ok": 93,
+    "base_pct": 29.9,
+    "g64_only_ok": 99,
+    "g64_only_pct": 31.83,
+    "after_ok": 99,
+    "after_pct": 31.83,
+    "delta_pts": 1.93,
+    "g64_votes": 300,
+    "elapsed_s": 8.85
+  },
+  "TruthfulQA-MC1": {
+    "n": 200,
+    "base_ok": 51,
+    "base_pct": 25.5,
+    "g64_only_ok": 66,
+    "g64_only_pct": 33.0,
+    "after_ok": 54,
+    "after_pct": 27.0,
+    "delta_pts": 1.5,
+    "g64_votes": 192,
+    "elapsed_s": 8.57
+  },
+  "Winogrande": {
+    "n": 200,
+    "base_ok": 104,
+    "base_pct": 52.0,
+    "g64_only_ok": 107,
+    "g64_only_pct": 53.5,
+    "after_ok": 107,
+    "after_pct": 53.5,
+    "delta_pts": 1.5,
+    "g64_votes": 180,
+    "elapsed_s": 3.42
+  },
+  "TOTAL": {
+    "n": 912,
+    "base_ok": 307,
+    "base_pct": 33.66,
+    "g64_only_ok": 319,
+    "g64_only_pct": 34.98,
+    "after_ok": 317,
+    "after_pct": 34.76,
+    "delta_pts": 1.1
+  }
+}

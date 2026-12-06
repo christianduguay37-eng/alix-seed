@@ -260,4 +260,148 @@ ALIX_API int   alix_inv_score_qcm(
     AlixInvScoreC *out_scores
 );
 
+/*
+ * Cartouche #7 v2.0 — Grammaire Universitaire 128 bits, Sémantique Lexicale & Discours (C99 pur)
+ * Chaque mot-sens est un bloc 128 bits (AlixMot128 = { uint64_t syntax; uint64_t discourse; }) :
+ *   - syntax (64b)    : POS, Fonction surface, Rôle thématique profond (AGENT/PATIENT/INSTR/FRAME),
+ *                       Voix active/passive + Temps/Mode, Profondeur subordonnée, Type clause, ROOT40.
+ *   - discourse (64b) : Espace, Détermination, Modulateur/Scope négation/Double négation,
+ *                       Liaison/Subordination, Modalité (Épistémique/Déontique/Axiologique),
+ *                       Attribution/Polyphonie, Échelle (MICRO/MESO/MACRO), Figure de style.
+ * Couplé en O(1) à :
+ *   - `alix_semlex64.bin` (561k paires : Synonymes, Antonymes, Hyperonymes, Méronymes, Causes)
+ *   - `alix_paths64.bin`  (2M chemins contextuels thématiques orientés)
+ */
+typedef struct {
+    uint64_t syntax;
+    uint64_t discourse;
+} AlixMot128;
+
+typedef struct {
+    float    path_alignment;       /* Alignement chemins thématiques AGENT->PRED->PATIENT + syn/ant/hyp */
+    float    quant_modality_score; /* Modalité épistémique/déontique, attribution, nuance vs absolu */
+    float    polarity_oppos_score; /* Négations, double négation, antonymes, oppositions */
+    float    comparative_score;    /* Chemins comparatifs/causaux & échelles MICRO/MESO/MACRO */
+    float    mmap_path_score;      /* Chemins 64 bits vérifiés dans alix_paths64.bin */
+    float    semlex_score;         /* Signal sémantique lexical (synonymes/antonymes/hyperonymes/méronymes) */
+    float    contrasted_score;     /* Score final contrasté inter-choix */
+    uint64_t path_signature;       /* Hash non-commutatif 64 bits du chemin principal */
+    int      matched_links;        /* Nombre de liaisons structurelles alignées */
+    int      mmap_hits;            /* Chemins retrouvés en O(1) dans alix_paths64.bin */
+    int      semlex_hits;          /* Relations lexicales (syn/ant/hyp/mer) activées */
+} AlixGram64ScoreC;
+
+ALIX_API void *alix_g64_paths_open(const char *paths_bin_path);
+ALIX_API void  alix_g64_paths_close(void *paths_handle);
+ALIX_API void *alix_semlex_open(const char *semlex_bin_path);
+ALIX_API void  alix_semlex_close(void *semlex_handle);
+ALIX_API uint32_t alix_semlex_query_words(void *semlex_handle, const char *w1, const char *w2);
+
+ALIX_API int alix_g64_encode_sentence(
+    const char *text,
+    uint64_t   *out_words,
+    int         max_words,
+    uint64_t   *out_path_hash
+);
+
+ALIX_API int alix_g64_encode_sentence_128(
+    void       *semlex_handle,
+    const char *text,
+    AlixMot128 *out_words,
+    int         max_words,
+    uint64_t   *out_path_hash
+);
+
+ALIX_API int alix_g64_extract_paths(
+    const char *text,
+    uint64_t   *out_paths,
+    int         max_paths
+);
+
+ALIX_API int alix_g64_score_qcm(
+    void             *paths_handle,
+    void             *semlex_handle,
+    const char       *q_text,
+    int               n_choices,
+    const char      **choice_texts,
+    const char      **evidence_sents,
+    int               n_sents,
+    AlixGram64ScoreC *out_scores
+);
+
+/*
+ * Cartouche #8 — Mécanisme de Pensée en Chaîne Multi-Sauts (C99 pur, 0 neurone, 0 token)
+ * Raisonnement ouvert (hors QCM) en 5 étapes déterministes :
+ *   1. Lecture 128 bits de la question ouverte (rôles AGENT/PATIENT, échelle, intention)
+ *   2. Propagation multi-ancres & chaînage 2-3 sauts sur les 9 shards mmap (4,77M nœuds)
+ *   3. Ponts convergents (concepts-pivots reliant >= 2 ancres distinctes de la question)
+ *   4. Crible critique via alix_semlex64.bin (synonymes, antonymes/tensions dialectiques,
+ *      hyperonymes, méronymes) + détection des arêtes CONTREDIT
+ *   5. Verdict épistémique honnête (CONVERGENT / HYPOTHESE / LACUNE_MEMOIRE)
+ */
+#define ALIX_THINK_MAX_CHAINS   8
+#define ALIX_THINK_MAX_BRIDGES  8
+#define ALIX_THINK_MAX_TENSIONS 6
+#define ALIX_THINK_MAX_ANCHORS  12
+
+typedef struct {
+    char  src_label[96];
+    char  mid_label[96];
+    char  dst_label[96];
+    char  rel1_name[24];
+    char  rel2_name[24];
+    char  composed_atom[24]; /* Atome résultant de ALIX_COMP[r1, r2] */
+    int   hops;              /* 1 ou 2 sauts explicites A -> M -> B */
+    int   contradicted;      /* 1 si atome CONTREDIT/EXCLUT */
+    int   cross_shard;       /* 1 si les maillons proviennent de shards distincts */
+    float score;             /* Maillon faible escompté min_e(conf_e * gamma) */
+} AlixThoughtChainC;
+
+typedef struct {
+    char  concept_label[96];
+    int   anchor_hits;    /* Nombre d'ancres distinctes de Q convergeant sur ce concept */
+    float energy;
+} AlixThoughtBridgeC;
+
+typedef struct {
+    char  term_a[64];
+    char  term_b[64];
+    char  kind[32];       /* "OPPOSE_AXE", "EXCLUT_DISTINCT", "CONTREDIT_GRAPHE" */
+} AlixTensionC;
+
+typedef struct {
+    int                verdict_code;    /* 0=ABSTENTION, 1=HYPOTHESE, 2=VERDICT */
+    char               intent[32];      /* CAUSE, MECANISME, DEFINITION, COMPARAISON, NORMATIF, ANALYSE_OUVERTE */
+    char               scale[16];       /* MICRO, MESO, MACRO, GENERAL */
+    int                anchor_count;
+    char               anchors[ALIX_THINK_MAX_ANCHORS][48];
+    int                chain_count;
+    AlixThoughtChainC  chains[ALIX_THINK_MAX_CHAINS];
+    int                bridge_count;
+    AlixThoughtBridgeC bridges[ALIX_THINK_MAX_BRIDGES];
+    int                tension_count;
+    AlixTensionC       tensions[ALIX_THINK_MAX_TENSIONS];
+    int                inv_doc_hits;
+    char               inv_sample_labels[4][128];
+    int                inv_sample_count;
+    int                disjoint_paths;  /* Nombre de chemins indépendants (nœuds intermédiaires disjoints) */
+    int                cross_shard_ok;  /* 1 si corroboration hors shard_02 */
+    int                blocked_table;   /* Candidats tués par le vide de ALIX_COMP[1024] */
+    int                blocked_g6;      /* Relais tués par G6 HUB (in_deg/out_deg > hub_p999) */
+    float              confidence;      /* Noisy-OR sur chemins indépendants [0..1] */
+    double             elapsed_ms;
+} AlixThoughtReportC;
+
+ALIX_API void *alix_csr_open(const char *csr_bin_path);
+ALIX_API void  alix_csr_close(void *csr_handle);
+
+ALIX_API int alix_engine_think(
+    void               *engine_handle,
+    void               *csr_handle,
+    void               *inv_handle,
+    void               *semlex_handle,
+    const char         *question,
+    AlixThoughtReportC *out_report
+);
+
 #endif /* ALIX_KERNEL_H */

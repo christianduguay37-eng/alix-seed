@@ -53,6 +53,9 @@ class AlixDeductiveScoreC(ctypes.Structure):
 
 VEC_BIN_PATH = Path(r"C:\Alix\C_Alix_Core\alix_ppmi_svd.bin")
 INV_BIN_PATH = Path(r"C:\Alix\C_Alix_Core\alix_inv_v4.bin")
+P64_BIN_PATH = Path(r"C:\Alix\C_Alix_Core\alix_paths64.bin")
+SL64_BIN_PATH = Path(r"C:\Alix\C_Alix_Core\alix_semlex64.bin")
+CSR_BIN_PATH = Path(r"C:\Alix\C_Alix_Core\alix_think_csr.bin")
 
 
 class AlixInvScoreC(ctypes.Structure):
@@ -80,6 +83,126 @@ class AlixPropScoreC(ctypes.Structure):
         ("contrasted_score", ctypes.c_float),
         ("matched_sents", ctypes.c_int),
     ]
+
+
+class AlixMot128(ctypes.Structure):
+    _fields_ = [
+        ("syntax", ctypes.c_uint64),
+        ("discourse", ctypes.c_uint64),
+    ]
+
+
+class AlixThoughtChainC(ctypes.Structure):
+    _fields_ = [
+        ("src_label", ctypes.c_char * 96),
+        ("mid_label", ctypes.c_char * 96),
+        ("dst_label", ctypes.c_char * 96),
+        ("rel1_name", ctypes.c_char * 24),
+        ("rel2_name", ctypes.c_char * 24),
+        ("composed_atom", ctypes.c_char * 24),
+        ("hops", ctypes.c_int),
+        ("contradicted", ctypes.c_int),
+        ("cross_shard", ctypes.c_int),
+        ("score", ctypes.c_float),
+    ]
+
+
+class AlixThoughtBridgeC(ctypes.Structure):
+    _fields_ = [
+        ("concept_label", ctypes.c_char * 96),
+        ("anchor_hits", ctypes.c_int),
+        ("energy", ctypes.c_float),
+    ]
+
+
+class AlixTensionC(ctypes.Structure):
+    _fields_ = [
+        ("term_a", ctypes.c_char * 64),
+        ("term_b", ctypes.c_char * 64),
+        ("kind", ctypes.c_char * 32),
+    ]
+
+
+class AlixThoughtReportC(ctypes.Structure):
+    _fields_ = [
+        ("verdict_code", ctypes.c_int),
+        ("intent", ctypes.c_char * 32),
+        ("scale", ctypes.c_char * 16),
+        ("anchor_count", ctypes.c_int),
+        ("anchors", (ctypes.c_char * 48) * 12),
+        ("chain_count", ctypes.c_int),
+        ("chains", AlixThoughtChainC * 8),
+        ("bridge_count", ctypes.c_int),
+        ("bridges", AlixThoughtBridgeC * 8),
+        ("tension_count", ctypes.c_int),
+        ("tensions", AlixTensionC * 6),
+        ("inv_doc_hits", ctypes.c_int),
+        ("inv_sample_labels", (ctypes.c_char * 128) * 4),
+        ("inv_sample_count", ctypes.c_int),
+        ("disjoint_paths", ctypes.c_int),
+        ("cross_shard_ok", ctypes.c_int),
+        ("blocked_table", ctypes.c_int),
+        ("blocked_g6", ctypes.c_int),
+        ("confidence", ctypes.c_float),
+        ("elapsed_ms", ctypes.c_double),
+    ]
+
+
+class AlixGram64ScoreC(ctypes.Structure):
+    _fields_ = [
+        ("path_alignment", ctypes.c_float),
+        ("quant_modality_score", ctypes.c_float),
+        ("polarity_oppos_score", ctypes.c_float),
+        ("comparative_score", ctypes.c_float),
+        ("mmap_path_score", ctypes.c_float),
+        ("semlex_score", ctypes.c_float),
+        ("contrasted_score", ctypes.c_float),
+        ("path_signature", ctypes.c_uint64),
+        ("matched_links", ctypes.c_int),
+        ("mmap_hits", ctypes.c_int),
+        ("semlex_hits", ctypes.c_int),
+    ]
+
+
+_S_POS   = ["UNK","NOM","VERBE","ADJ","DET","ADV","PREP","CONJ_C","CONJ_S","PRON","AUX","MODAL"]
+_S_FN    = ["NONE","SUJET","PRED","OBJ_DIR","OBJ_IND","COMP_AGENT","LIEU","TEMPS","CAUSE","ATTR","COMP"]
+_S_ROLE  = ["NONE","AGENT","PATIENT","EXPER","INSTR","BENEF","CADRE","THESE"]
+_S_VT    = ["ACT_PRES","ACT_PASSE","ACT_FUT","PASS_PRES","PASS_PASSE","COND","LOI"]
+_S_SUB   = ["MAIN","REL","COMPLET","CAUSAL","CONCESS","COND","INTERROG"]
+_D_SP    = ["NONE","DEDANS","DEHORS","DESSUS","DESSOUS","VERS","ENTRE","DEPUIS"]
+_D_DET   = ["NONE","INDEF","DEF","UNIV","NUL","PARTIEL","DEM"]
+_D_MOD   = ["NEUT","PLUS","MOINS","NEG","COMP","EXTREME","NUANCE","DBL_NEG_POS"]
+_D_LNK   = ["NONE","CAUSE","EFFET","OPPOS","CONCESS","COND_NEC","COND_SUFF","COMP","DE","ET","OU"]
+_D_MD    = ["EMPIR","EPIST_CERT","EPIST_PROB","DEONT_MUST","DEONT_PERM","AXIO_POS","AXIO_NEG"]
+_D_ATT   = ["DIRECT","THESE_AUTEUR","CRITIQUE","CONCESSION","MYTHE"]
+_D_SCALE = ["NONE","MICRO","MESO","MACRO","UNIV"]
+_D_FIG   = ["LITERAL","METAPHORE","OXYMORE","HYPERBOLE","LITOTE","IRONIE","METONYMIE"]
+
+
+def decode_mot128(m: AlixMot128) -> dict:
+    def _n(arr, idx): return arr[idx] if 0 <= idx < len(arr) else str(idx)
+    s, d = int(m.syntax), int(m.discourse)
+    return {
+        "pos": _n(_S_POS, (s >> 0) & 0xF),
+        "fn": _n(_S_FN, (s >> 4) & 0xF),
+        "role": _n(_S_ROLE, (s >> 8) & 0xF),
+        "vt": _n(_S_VT, (s >> 12) & 0x7),
+        "depth": (s >> 15) & 0x3,
+        "sub": _n(_S_SUB, (s >> 17) & 0x7F),
+        "root40": f"0x{(s >> 24) & 0xFFFFFFFFFF:010x}",
+        "sp": _n(_D_SP, (d >> 0) & 0xF),
+        "det": _n(_D_DET, (d >> 4) & 0xF),
+        "mod": _n(_D_MOD, (d >> 8) & 0xF),
+        "lnk": _n(_D_LNK, (d >> 12) & 0xF),
+        "md": _n(_D_MD, (d >> 16) & 0xF),
+        "att": _n(_D_ATT, (d >> 20) & 0xF),
+        "scale": _n(_D_SCALE, (d >> 24) & 0x7),
+        "fig": _n(_D_FIG, (d >> 27) & 0xF),
+    }
+
+
+def decode_mot64(w: int) -> dict:
+    return decode_mot128(AlixMot128(syntax=w, discourse=0))
 
 
 class AlixCartStats(ctypes.Structure):
@@ -199,6 +322,74 @@ class AlixCCoreBridge:
         self._inv_handle = None
         if INV_BIN_PATH.exists():
             self._inv_handle = self._lib.alix_inv_open(str(INV_BIN_PATH).encode("utf-8"))
+
+        self._lib.alix_g64_paths_open.argtypes = [ctypes.c_char_p]
+        self._lib.alix_g64_paths_open.restype = ctypes.c_void_p
+        self._lib.alix_g64_paths_close.argtypes = [ctypes.c_void_p]
+        self._lib.alix_g64_paths_close.restype = None
+        self._lib.alix_semlex_open.argtypes = [ctypes.c_char_p]
+        self._lib.alix_semlex_open.restype = ctypes.c_void_p
+        self._lib.alix_semlex_close.argtypes = [ctypes.c_void_p]
+        self._lib.alix_semlex_close.restype = None
+        self._lib.alix_semlex_query_words.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
+        self._lib.alix_semlex_query_words.restype = ctypes.c_uint32
+        self._lib.alix_g64_encode_sentence.argtypes = [
+            ctypes.c_char_p,
+            ctypes.POINTER(ctypes.c_uint64),
+            ctypes.c_int,
+            ctypes.POINTER(ctypes.c_uint64),
+        ]
+        self._lib.alix_g64_encode_sentence.restype = ctypes.c_int
+        self._lib.alix_g64_encode_sentence_128.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_char_p,
+            ctypes.POINTER(AlixMot128),
+            ctypes.c_int,
+            ctypes.POINTER(ctypes.c_uint64),
+        ]
+        self._lib.alix_g64_encode_sentence_128.restype = ctypes.c_int
+        self._lib.alix_g64_extract_paths.argtypes = [
+            ctypes.c_char_p,
+            ctypes.POINTER(ctypes.c_uint64),
+            ctypes.c_int,
+        ]
+        self._lib.alix_g64_extract_paths.restype = ctypes.c_int
+        self._lib.alix_g64_score_qcm.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_char_p,
+            ctypes.c_int,
+            ctypes.POINTER(ctypes.c_char_p),
+            ctypes.POINTER(ctypes.c_char_p),
+            ctypes.c_int,
+            ctypes.POINTER(AlixGram64ScoreC),
+        ]
+        self._lib.alix_g64_score_qcm.restype = ctypes.c_int
+
+        self._p64_handle = None
+        if P64_BIN_PATH.exists():
+            self._p64_handle = self._lib.alix_g64_paths_open(str(P64_BIN_PATH).encode("utf-8"))
+        self._sl_handle = None
+        if SL64_BIN_PATH.exists():
+            self._sl_handle = self._lib.alix_semlex_open(str(SL64_BIN_PATH).encode("utf-8"))
+
+        self._lib.alix_csr_open.argtypes = [ctypes.c_char_p]
+        self._lib.alix_csr_open.restype = ctypes.c_void_p
+        self._lib.alix_csr_close.argtypes = [ctypes.c_void_p]
+        self._lib.alix_csr_close.restype = None
+        self._csr_handle = None
+        if CSR_BIN_PATH.exists():
+            self._csr_handle = self._lib.alix_csr_open(str(CSR_BIN_PATH).encode("utf-8"))
+
+        self._lib.alix_engine_think.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_char_p,
+            ctypes.POINTER(AlixThoughtReportC),
+        ]
+        self._lib.alix_engine_think.restype = ctypes.c_int
 
         self._lib.alix_engine_stats.argtypes = [ctypes.c_void_p, ctypes.POINTER(AlixCartStats)]
         self._lib.alix_engine_stats.restype = ctypes.c_int
@@ -387,7 +578,129 @@ class AlixCCoreBridge:
         res_list = [out_arr[i] for i in range(n)]
         return [float(r.contrasted_score) for r in res_list], res_list
 
+    def encode_grammaire64(self, text: str, max_words: int = 64) -> Tuple[List[int], int]:
+        out = (ctypes.c_uint64 * max_words)()
+        ph = ctypes.c_uint64(0)
+        n = self._lib.alix_g64_encode_sentence(
+            text.encode("utf-8", errors="ignore"), out, max_words, ctypes.byref(ph)
+        )
+        return [int(out[i]) for i in range(max(0, n))], int(ph.value)
+
+    def extract_paths64(self, text: str, max_paths: int = 64) -> List[int]:
+        out = (ctypes.c_uint64 * max_paths)()
+        n = self._lib.alix_g64_extract_paths(text.encode("utf-8", errors="ignore"), out, max_paths)
+        return [int(out[i]) for i in range(max(0, n))]
+
+    def encode_grammaire128(self, text: str, max_words: int = 64) -> Tuple[List[AlixMot128], int]:
+        out = (AlixMot128 * max_words)()
+        ph = ctypes.c_uint64(0)
+        n = self._lib.alix_g64_encode_sentence_128(
+            self._sl_handle, text.encode("utf-8", errors="ignore"), out, max_words, ctypes.byref(ph)
+        )
+        return [out[i] for i in range(max(0, n))], int(ph.value)
+
+    def semlex_query(self, w1: str, w2: str) -> int:
+        if not self._sl_handle:
+            return 0
+        return int(self._lib.alix_semlex_query_words(
+            self._sl_handle, w1.encode("utf-8", errors="ignore"), w2.encode("utf-8", errors="ignore")
+        ))
+
+    def score_grammaire64_qcm(
+        self,
+        q_text: str,
+        choice_texts: List[str],
+        evidence_sents: List[str] | None = None,
+    ) -> Tuple[List[float], List[AlixGram64ScoreC]]:
+        n = len(choice_texts)
+        if n == 0:
+            return [], []
+        cb = [c.encode("utf-8", errors="ignore") for c in choice_texts[:16]]
+        sb = [s.encode("utf-8", errors="ignore") for s in (evidence_sents or [])[:20] if s]
+        c_arr = (ctypes.c_char_p * len(cb))(*cb)
+        s_arr = (ctypes.c_char_p * len(sb))(*sb) if sb else None
+        out_arr = (AlixGram64ScoreC * len(cb))()
+        self._lib.alix_g64_score_qcm(
+            self._p64_handle,
+            self._sl_handle,
+            q_text.encode("utf-8", errors="ignore"),
+            len(cb),
+            c_arr,
+            s_arr,
+            len(sb),
+            out_arr,
+        )
+        res_list = [out_arr[i] for i in range(len(cb))]
+        return [float(r.contrasted_score) for r in res_list], res_list
+
+    def think(self, question: str) -> dict:
+        rep = AlixThoughtReportC()
+        self._lib.alix_engine_think(
+            self._handle,
+            self._csr_handle,
+            self._inv_handle,
+            self._sl_handle,
+            question.encode("utf-8", errors="ignore"),
+            ctypes.byref(rep),
+        )
+        verdicts = {0: "ABSTENTION", 1: "HYPOTHESE", 2: "VERDICT"}
+        def _s(b): return b.decode("utf-8", errors="ignore").strip()
+        return {
+            "verdict": verdicts.get(int(rep.verdict_code), "INCONNU"),
+            "confidence": round(float(rep.confidence), 3),
+            "intent": _s(rep.intent),
+            "scale": _s(rep.scale),
+            "elapsed_ms": round(float(rep.elapsed_ms), 2),
+            "disjoint_paths": int(rep.disjoint_paths),
+            "cross_shard_ok": bool(rep.cross_shard_ok),
+            "blocked_table": int(rep.blocked_table),
+            "blocked_g6": int(rep.blocked_g6),
+            "anchors": [_s(rep.anchors[i].value) for i in range(rep.anchor_count)],
+            "chains": [
+                {
+                    "src": _s(rep.chains[i].src_label),
+                    "rel1": _s(rep.chains[i].rel1_name),
+                    "mid": _s(rep.chains[i].mid_label),
+                    "rel2": _s(rep.chains[i].rel2_name),
+                    "composed": _s(rep.chains[i].composed_atom),
+                    "dst": _s(rep.chains[i].dst_label),
+                    "hops": int(rep.chains[i].hops),
+                    "contradicted": bool(rep.chains[i].contradicted),
+                    "cross_shard": bool(rep.chains[i].cross_shard),
+                    "score": round(float(rep.chains[i].score), 3),
+                }
+                for i in range(rep.chain_count)
+            ],
+            "bridges": [
+                {
+                    "concept": _s(rep.bridges[i].concept_label),
+                    "anchor_hits": int(rep.bridges[i].anchor_hits),
+                    "energy": round(float(rep.bridges[i].energy), 3),
+                }
+                for i in range(rep.bridge_count)
+            ],
+            "tensions": [
+                {
+                    "a": _s(rep.tensions[i].term_a),
+                    "b": _s(rep.tensions[i].term_b),
+                    "kind": _s(rep.tensions[i].kind),
+                }
+                for i in range(rep.tension_count)
+            ],
+            "inv_doc_hits": int(rep.inv_doc_hits),
+            "inv_samples": [_s(rep.inv_sample_labels[i].value) for i in range(rep.inv_sample_count)],
+        }
+
     def close(self):
+        if getattr(self, "_csr_handle", None):
+            self._lib.alix_csr_close(self._csr_handle)
+            self._csr_handle = None
+        if getattr(self, "_sl_handle", None):
+            self._lib.alix_semlex_close(self._sl_handle)
+            self._sl_handle = None
+        if getattr(self, "_p64_handle", None):
+            self._lib.alix_g64_paths_close(self._p64_handle)
+            self._p64_handle = None
         if getattr(self, "_inv_handle", None):
             self._lib.alix_inv_close(self._inv_handle)
             self._inv_handle = None

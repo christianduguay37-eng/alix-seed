@@ -79,10 +79,11 @@ _SI_REQUIREMENTS = [
 class AlixMultiverseEngine:
     """Batterie complète 21 outils (0 neurone, 0 GPU, 0 token) — 3 Détentes."""
 
-    def __init__(self):
+    def __init__(self, use_g64: bool = True):
         # Socle V8 (embarque déjà Kernel Causal v10, QSIM, Hadès, FTS5 P17+Wiki, Shards, C-Core DLL)
         self.v8 = AlixPenseeTotaleExocerveau(device="CPU")
         self.c_core: Optional[AlixCCoreBridge] = getattr(self.v8.base, "c_core", None)
+        self.use_g64 = use_g64
 
         # Outils dormants réveillés et branchés !
         self.expert_hidden = self._safe_init(PredicteurConceptCache)
@@ -255,11 +256,11 @@ class AlixMultiverseEngine:
         if v8_lbl in labels:
             v8_idx = labels.index(v8_lbl)
             if alive[v8_idx]:
-                # Arrêt rapide Détente 3 : si Anubis confirme une preuve textuelle écrasante (>= 0.65), on ne perd pas de temps
-                if m_anubis >= 0.65:
+                # Arrêt rapide Détente 3 uniquement si G64 est désactivé OU preuve écrasante sans conflit grammatical
+                if m_anubis >= 0.65 and not self.use_g64:
                     self.telemetry["D3:X01_V8_FORT_EARLY_EXIT"] += 1
                     return v8_lbl, "D3:X01_V8_FORT"
-                w_v8 = 1.60 if m_anubis >= 0.25 else 0.90
+                w_v8 = 1.65 if m_anubis >= 0.65 else (1.40 if m_anubis >= 0.25 else 0.85)
                 votes[v8_idx] += w_v8
                 self.telemetry["D3:X01_V8_Symbolique"] += 1
 
@@ -290,6 +291,13 @@ class AlixMultiverseEngine:
             if is_neg:
                 inv_sc = [-v for v in inv_sc]
             cast_expert_vote("X05_C99_InvIndex_3.6M", inv_sc, weight=1.10, min_margin=0.08)
+
+        # X06 : Cartouche #7 C99 — Grammaire Binaire 64 bits & Chemins Contextuels (< 0.1 ms)
+        if self.use_g64 and self.c_core is not None:
+            g64_sc, _ = self.c_core.score_grammaire64_qcm(q, choices, pool_sents)
+            if is_neg:
+                g64_sc = [-v for v in g64_sc]
+            cast_expert_vote("X06_C99_Grammaire64", g64_sc, weight=1.15, min_margin=0.08)
 
         # Choix final parmi les survivants
         best_i = max((i for i in range(n) if alive[i]), key=lambda i: votes[i])
