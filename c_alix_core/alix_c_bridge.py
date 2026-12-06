@@ -56,6 +56,7 @@ INV_BIN_PATH = Path(r"C:\Alix\C_Alix_Core\alix_inv_v4.bin")
 P64_BIN_PATH = Path(r"C:\Alix\C_Alix_Core\alix_paths64.bin")
 SL64_BIN_PATH = Path(r"C:\Alix\C_Alix_Core\alix_semlex64.bin")
 CSR_BIN_PATH = Path(r"C:\Alix\C_Alix_Core\alix_think_csr.bin")
+ZEROS_LOG_PATH = Path(r"C:\Alix\C_Alix_Core\alix_zeros.bin")
 
 
 class AlixInvScoreC(ctypes.Structure):
@@ -143,6 +144,12 @@ class AlixThoughtReportC(ctypes.Structure):
         ("cross_shard_ok", ctypes.c_int),
         ("blocked_table", ctypes.c_int),
         ("blocked_g6", ctypes.c_int),
+        ("anchors_found", ctypes.c_int),
+        ("zero_kind", ctypes.c_int),
+        ("zero_name", ctypes.c_char * 24),
+        ("zero_directive", ctypes.c_char * 72),
+        ("zeros_logged", ctypes.c_int),
+        ("taux_saisine", ctypes.c_float),
         ("confidence", ctypes.c_float),
         ("elapsed_ms", ctypes.c_double),
     ]
@@ -386,6 +393,7 @@ class AlixCCoreBridge:
             ctypes.c_void_p,
             ctypes.c_void_p,
             ctypes.c_void_p,
+            ctypes.c_char_p,
             ctypes.c_char_p,
             ctypes.POINTER(AlixThoughtReportC),
         ]
@@ -633,13 +641,15 @@ class AlixCCoreBridge:
         res_list = [out_arr[i] for i in range(len(cb))]
         return [float(r.contrasted_score) for r in res_list], res_list
 
-    def think(self, question: str) -> dict:
+    def think(self, question: str, log_zeros: bool = True) -> dict:
         rep = AlixThoughtReportC()
+        zpath = str(ZEROS_LOG_PATH).encode("utf-8") if log_zeros else None
         self._lib.alix_engine_think(
             self._handle,
             self._csr_handle,
             self._inv_handle,
             self._sl_handle,
+            zpath,
             question.encode("utf-8", errors="ignore"),
             ctypes.byref(rep),
         )
@@ -655,6 +665,11 @@ class AlixCCoreBridge:
             "cross_shard_ok": bool(rep.cross_shard_ok),
             "blocked_table": int(rep.blocked_table),
             "blocked_g6": int(rep.blocked_g6),
+            "anchors_found": int(rep.anchors_found),
+            "zero_kind": _s(rep.zero_name),
+            "zero_directive": _s(rep.zero_directive),
+            "zeros_logged": int(rep.zeros_logged),
+            "taux_saisine": round(float(rep.taux_saisine), 3),
             "anchors": [_s(rep.anchors[i].value) for i in range(rep.anchor_count)],
             "chains": [
                 {

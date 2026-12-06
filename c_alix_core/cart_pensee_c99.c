@@ -24,6 +24,8 @@
 
 #include "alix_kernel.h"
 #include "alix_alg32.h"
+#include "alix_zeros.h"
+#include "alix_blake2b.h"
 
 typedef struct {
     AlixKernel     kernel;
@@ -173,30 +175,30 @@ static void clean_copy(char *dst, size_t dst_sz, const char *src) {
     dst[i] = '\0';
 }
 
-static uint32_t detect_intent_and_mask(const char *q, const char *scale, char out[32]) {
+static uint32_t detect_intent_and_mask(const char *q, const char *scale, char out[32], uint8_t *out_iid) {
     char low[512];
     size_t i = 0;
     while (q && q[i] && i < 511) { low[i] = (char)tolower((unsigned char)q[i]); i++; }
     low[i] = '\0';
 
     if (strstr(low, "should") || strstr(low, "ought") || strstr(low, "doit") || strstr(low, "faut")) {
-        strcpy(out, "NORMATIF");
+        strcpy(out, "NORMATIF"); if (out_iid) *out_iid = 4;
         return ALIX_IMASK_NORMATIF;
     }
     if (strstr(low, "why") || strstr(low, "pourquoi") || strstr(low, "cause")) {
-        strcpy(out, "CAUSE");
+        strcpy(out, "CAUSE"); if (out_iid) *out_iid = 1;
         return ALIX_IMASK_CAUSAL | (1u << AT_EST_UN) | (1u << AT_PART_OF);
     }
     if (strstr(low, "how") || strstr(low, "comment") || strstr(low, "mechanism")) {
-        strcpy(out, "MECANISME");
+        strcpy(out, "MECANISME"); if (out_iid) *out_iid = 2;
         if (strcmp(scale, "MACRO") == 0 || strcmp(scale, "MESO") == 0) return ALIX_IMASK_SOCIAL | ALIX_IMASK_CAUSAL;
         return ALIX_IMASK_CAUSAL | ALIX_IMASK_TAXON;
     }
     if (strstr(low, "what is") || strstr(low, "define") || strstr(low, "relationship") || strstr(low, "qu'est")) {
-        strcpy(out, "DEFINITION");
+        strcpy(out, "DEFINITION"); if (out_iid) *out_iid = 3;
         return ALIX_IMASK_TAXON | (1u << AT_IMPLIQUE) | (1u << AT_CONTREDIT) | (1u << AT_CAUSE);
     }
-    strcpy(out, "ANALYSE_OUVERTE");
+    strcpy(out, "ANALYSE_OUVERTE"); if (out_iid) *out_iid = 0;
     return ALIX_IMASK_ALL_THINK;
 }
 
@@ -233,6 +235,7 @@ ALIX_API int alix_engine_think(
     void               *csr_handle,
     void               *inv_handle,
     void               *semlex_handle,
+    const char         *zeros_log_path,
     const char         *question,
     AlixThoughtReportC *out_report
 ) {
@@ -248,6 +251,10 @@ ALIX_API int alix_engine_think(
     const AlixCSRCtx *csr = (const AlixCSRCtx *)csr_handle;
     if (!g) return -1;
 
+    AlixZeroLog zlog;
+    int has_zlog = (zeros_log_path && zeros_log_path[0] && alix_zlog_open(&zlog, zeros_log_path) == 0);
+    uint64_t q_hash = alix_blake2b_64(question, strlen(question));
+
     /* --- 1. LECTURE 128 BITS : ÉCHELLE, INTENTION, MASQUE D'ATOMES --- */
     AlixMot128 m128[64];
     uint64_t ph = 0;
@@ -257,12 +264,14 @@ ALIX_API int alix_engine_think(
         uint64_t sc = (m128[i].discourse >> 24) & 0x7ULL;
         if (sc >= 1 && sc <= 3) sc_cnt[sc]++;
     }
-    if (sc_cnt[3] >= sc_cnt[2] && sc_cnt[3] >= sc_cnt[1] && sc_cnt[3] > 0) strcpy(out_report->scale, "MACRO");
-    else if (sc_cnt[2] >= sc_cnt[1] && sc_cnt[2] > 0)                      strcpy(out_report->scale, "MESO");
-    else if (sc_cnt[1] > 0)                                                strcpy(out_report->scale, "MICRO");
-    else                                                                   strcpy(out_report->scale, "GENERAL");
+    uint16_t dom_id = 0;
+    if (sc_cnt[3] >= sc_cnt[2] && sc_cnt[3] >= sc_cnt[1] && sc_cnt[3] > 0) { strcpy(out_report->scale, "MACRO"); dom_id = 3; }
+    else if (sc_cnt[2] >= sc_cnt[1] && sc_cnt[2] > 0)                      { strcpy(out_report->scale, "MESO");  dom_id = 2; }
+    else if (sc_cnt[1] > 0)                                                { strcpy(out_report->scale, "MICRO"); dom_id = 1; }
+    else                                                                   { strcpy(out_report->scale, "GENERAL"); dom_id = 0; }
 
-    uint32_t imask = detect_intent_and_mask(question, out_report->scale, out_report->intent);
+    uint8_t intent_id = 0;
+    uint32_t imask = detect_intent_and_mask(question, out_report->scale, out_report->intent, &intent_id);
 
     /* Extraction des ancres lexicales + résolution dense */
     char     raw_anc[ALIX_THINK_MAX_ANCHORS][48];
@@ -309,10 +318,16 @@ ALIX_API int alix_engine_think(
         }
         if (anc_gid[n_anc] && csr && csr_gid_to_dense(csr, anc_gid[n_anc], &anc_dense[n_anc])) {
             anc_ok[n_anc] = 1;
+        } else if (has_zlog) {
+            alix_zlog_append(&zlog, 0xFFFFFFFFu, 0xFFFFFFFFu, ALIX_ABST_NEANT, ALIX_ZSTAGE_ANCHOR,
+                             255, 255, 0, intent_id, dom_id, q_hash);
         }
         n_anc++;
     }
     out_report->anchor_count = n_anc;
+    int n_anc_found = 0;
+    for (int i = 0; i < n_anc; i++) if (anc_ok[i]) n_anc_found++;
+    out_report->anchors_found = n_anc_found;
 
     /* --- 2. TENSIONS SÉMANTIQUES & AXES VIA alix_semlex64.bin (OPPOSE_AXE vs EXCLUT) --- */
     if (semlex_handle) {
@@ -338,6 +353,7 @@ ALIX_API int alix_engine_think(
     ValidPath vpaths[128];
     int n_vpaths = 0;
     int blocked_tbl = 0, blocked_g6 = 0;
+    int n_proposed = 0, n_submitted = 0;
 
     if (csr && n_anc >= 2) {
         /* Pré-collecte les arêtes pensantes (avant+arrière) de chaque ancre */
@@ -361,6 +377,7 @@ ALIX_API int alix_engine_think(
                 /* 1 saut direct : i --[r1]--> j */
                 for (int a = 0; a < ni; a++) {
                     if (ei[a].nbr == anc_dense[j]) {
+                        n_proposed++; n_submitted++;
                         float cf = ei[a].conf * ALIX_GAMMA[ei[a].atom];
                         if (n_vpaths < 128) {
                             vpaths[n_vpaths++] = (ValidPath){
@@ -372,8 +389,7 @@ ALIX_API int alix_engine_think(
                     }
                 }
 
-                /* 2 sauts meet-in-the-middle : i --[r1]--> M <--[r2_from_j]-- j
-                   donc chemin orienté i --[r1]--> M --[CONV[r2_from_j]]--> j ! */
+                /* 2 sauts meet-in-the-middle : i --[r1]--> M <--[r2_from_j]-- j */
                 for (int a = 0; a < ni; a++) {
                     uint32_t m = ei[a].nbr;
                     if (m == anc_dense[i] || m == anc_dense[j]) continue;
@@ -381,11 +397,17 @@ ALIX_API int alix_engine_think(
                     /* Garde G6 HUB sur le relais intermédiaire M ! */
                     if (!alix_guard_g6_hub(csr->in_deg[m], csr->out_deg[m], csr->hub_p999, 0)) {
                         blocked_g6++;
+                        if (has_zlog && blocked_g6 <= 16) {
+                            alix_zlog_append(&zlog, anc_dense[i], m, ALIX_ABST_TEMOIN, ALIX_ZSTAGE_PIVOT,
+                                             ei[a].atom, 255, (uint8_t)(ALIX_SORT[ei[a].atom] << 4),
+                                             intent_id, dom_id, q_hash);
+                        }
                         continue;
                     }
 
                     for (int b = 0; b < nj; b++) {
                         if (ej[b].nbr != m) continue;
+                        n_proposed++; n_submitted++;
 
                         uint8_t r1 = ei[a].atom;
                         uint8_t r2 = ALIX_CONV[ej[b].atom]; /* Orientation M -> j */
@@ -399,6 +421,12 @@ ALIX_API int alix_engine_think(
                         uint32_t comp_mask = csr->comp[ALIX_CIDX(r1, r2)];
                         if (comp_mask == 0u) {
                             blocked_tbl++;
+                            if (has_zlog) {
+                                uint8_t spair = (uint8_t)((ALIX_SORT[r1] << 4) | (ALIX_SORT[r2] & 0x0Fu));
+                                alix_zlog_append(&zlog, anc_dense[i], anc_dense[j],
+                                                 ALIX_ABST_TYPAGE, ALIX_ZSTAGE_COMPOSE,
+                                                 r1, r2, spair, intent_id, dom_id, q_hash);
+                            }
                             continue; /* LE VIDE TUE LA FAUSSE INFÉRENCE ! */
                         }
 
@@ -507,13 +535,49 @@ ALIX_API int alix_engine_think(
         out_report->inv_doc_hits = total_inv;
     }
 
-    /* --- 6. VERDICT ÉPISTÉMIQUE STRICT (SEUILS + INDÉPENDANCE + CROSS-SHARD) --- */
+    /* --- 6. VERDICT ÉPISTÉMIQUE STRICT + CLASSIFICATION DES 5 ZÉROS TYPÉS --- */
+    out_report->taux_saisine = (n_proposed > 0) ? ((float)n_submitted / (float)n_proposed) : 1.0f;
+
     if (final_conf >= 0.60f && n_disjoint >= 2 && has_non_s02) {
         out_report->verdict_code = 2; /* VERDICT */
+        out_report->zero_kind = ALIX_ZERO_NONE;
     } else if (final_conf >= 0.35f) {
         out_report->verdict_code = 1; /* HYPOTHESE (inclut mono-shard s02 plafonné!) */
+        /* Si plafonné faute de corroboration cross-shard -> signale ABST_TEMOIN */
+        if (final_conf >= 0.60f && !has_non_s02) {
+            out_report->zero_kind = ALIX_ABST_TEMOIN;
+            if (has_zlog) alix_zlog_append(&zlog, 0xFFFFFFFFu, 0xFFFFFFFFu, ALIX_ABST_TEMOIN,
+                                           ALIX_ZSTAGE_VERDICT, 255, 255, 0, intent_id, dom_id, q_hash);
+        } else {
+            out_report->zero_kind = ALIX_ZERO_NONE;
+        }
     } else {
-        out_report->verdict_code = 0; /* ABSTENTION */
+        out_report->verdict_code = 0; /* ABSTENTION -> TYPE LE ZÉRO ! */
+        int zkind = ALIX_ABST_COUVERTURE;
+        /* Si < 2 ancres connues OU une ancre majeure absente (ex: Zorblax-999) sans aucun candidat */
+        if (n_anc_found < 2 || (n_anc_found < n_anc && n_proposed == 0 && blocked_tbl == 0 && blocked_g6 <= 4)) {
+            zkind = ALIX_ABST_NEANT;
+        } else if (blocked_tbl > 0 && n_proposed > 0) {
+            zkind = ALIX_ABST_TYPAGE;
+        } else if (n_proposed == 0 && blocked_g6 > 0) {
+            zkind = ALIX_ABST_COUVERTURE; /* Nœuds là, pas d'arêtes hors hubs -> couverture à extraire ! */
+        } else {
+            zkind = ALIX_ABST_COUVERTURE;
+        }
+        out_report->zero_kind = zkind;
+        if (has_zlog) {
+            alix_zlog_append(&zlog,
+                             n_anc_found > 0 ? anc_dense[0] : 0xFFFFFFFFu,
+                             n_anc_found > 1 ? anc_dense[1] : 0xFFFFFFFFu,
+                             (uint8_t)zkind, ALIX_ZSTAGE_VERDICT, 255, 255, 0, intent_id, dom_id, q_hash);
+        }
+    }
+
+    clean_copy(out_report->zero_name, sizeof(out_report->zero_name), alix_zero_kind_name(out_report->zero_kind));
+    clean_copy(out_report->zero_directive, sizeof(out_report->zero_directive), alix_zero_directive(out_report->zero_kind));
+    if (has_zlog) {
+        out_report->zeros_logged = zlog.count;
+        alix_zlog_close(&zlog);
     }
 
     QueryPerformanceCounter(&t1);

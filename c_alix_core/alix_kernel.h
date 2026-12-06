@@ -388,6 +388,12 @@ typedef struct {
     int                cross_shard_ok;  /* 1 si corroboration hors shard_02 */
     int                blocked_table;   /* Candidats tués par le vide de ALIX_COMP[1024] */
     int                blocked_g6;      /* Relais tués par G6 HUB (in_deg/out_deg > hub_p999) */
+    int                anchors_found;   /* Nombre d'ancres résolues dans le graphe de pensée dense */
+    int                zero_kind;       /* 0=NONE, 1=ABST_NEANT, 2=ABST_COUVERTURE, 3=ABST_TYPAGE, 4=ABST_TEMOIN */
+    char               zero_name[24];   /* Nom lisible du zéro typé */
+    char               zero_directive[72]; /* Directive de routage Discret -> Continu */
+    int                zeros_logged;    /* Nombre d'enregistrements 32B écrits dans alix_zeros.bin */
+    float              taux_saisine;    /* soumises / proposees [0..1] (audit anti-contournement) */
     float              confidence;      /* Noisy-OR sur chemins indépendants [0..1] */
     double             elapsed_ms;
 } AlixThoughtReportC;
@@ -400,6 +406,7 @@ ALIX_API int alix_engine_think(
     void               *csr_handle,
     void               *inv_handle,
     void               *semlex_handle,
+    const char         *zeros_log_path,
     const char         *question,
     AlixThoughtReportC *out_report
 );

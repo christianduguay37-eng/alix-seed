@@ -1,31 +1,43 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 r"""
-ALIX PENSER v2.0 — Interface CLI du Mécanisme de Pensée Algébrique 32 Atomes (C99 pur)
+ALIX PENSER v2.1 — Pensée Algébrique 32 Atomes + 5 Zéros Typés (`alix_zeros.bin`)
 Usage :
   python C:\Alix\C_Alix_Core\alix_penser.py "Why does a plant grow slower in shade than in sunlight?"
 """
 from __future__ import annotations
 
+import struct
 import sys
+from collections import Counter
 from pathlib import Path
 
 CORE_DIR = Path(r"C:\Alix\C_Alix_Core")
 if str(CORE_DIR) not in sys.path:
     sys.path.insert(0, str(CORE_DIR))
 
-from alix_c_bridge import AlixCCoreBridge
+from alix_c_bridge import AlixCCoreBridge, ZEROS_LOG_PATH
+
+ATOM_NAMES = [
+    "EGAL_A","EST_UN","SOUS_TYPE","PART_OF","A_POUR_PART","IMPLIQUE","REQUIERT",
+    "CAUSE","EFFET_DE","CONTREDIT","OPPOSE_AXE","EXCLUT","CORRELE","DERIVE_DE",
+    "SERT_A","USAGE_DE","PREREQUIS","REQUIS_PAR","PERMET","PERMIS_PAR","EMPECHE",
+    "EMPECHE_PAR","A_PROPRIETE","PROPRIETE_DE","SITUE_DANS","CONTIENT_LIEU",
+    "MOTIVE","MOTIVE_DE","PRESCRIT","PRESCRIT_PAR","DOMINE","SOUMIS_A",
+]
+ZKIND_NAMES = {1: "ABST_NEANT", 2: "ABST_COUVERTURE", 3: "ABST_TYPAGE", 4: "ABST_TEMOIN", 5: "TRACE_NON_SOUMISE"}
 
 
 def print_thought(q: str, r: dict):
     print("=" * 80)
     print(f"QUESTION  : {q}")
+    ztag = f" -> [{r['zero_kind']}] {r['zero_directive']}" if r["zero_kind"] != "NONE" else ""
     print(
-        f"VERDICT   : {r['verdict']} (Noisy-OR={r['confidence']:.3f}, disjoints={r['disjoint_paths']}, "
-        f"cross_shard={r['cross_shard_ok']}) | Intention={r['intent']} | Echelle={r['scale']} | {r['elapsed_ms']:.2f} ms"
+        f"VERDICT   : {r['verdict']}{ztag}\n"
+        f"            Noisy-OR={r['confidence']:.3f} | disjoints={r['disjoint_paths']} | cross_shard={r['cross_shard_ok']} | "
+        f"saisine={r['taux_saisine']:.2f} | Intention={r['intent']} | Echelle={r['scale']} | {r['elapsed_ms']:.2f} ms"
     )
-    print(f"GARDES    : bloques_table(vide)={r['blocked_table']} | bloques_G6(hubs)={r['blocked_g6']}")
-    print(f"ANCRES    : {', '.join(r['anchors'])}")
+    print(f"GARDES    : ancres_trouvees={r['anchors_found']}/{len(r['anchors'])} | bloques_table={r['blocked_table']} | bloques_G6={r['blocked_g6']} | zeros_logges={r['zeros_logged']}")
 
     if r["chains"]:
         print("CHAINES ALGEBRIQUES VALIDES (ALIX_COMP[1024] != 0, maillon faible escompte) :")
@@ -35,21 +47,37 @@ def print_thought(q: str, r: dict):
                 print(f"  - {c['src']} --[{c['rel1']}]--> {c['dst']}  => {c['composed']} (conf={c['score']:.3f}){cs}")
             else:
                 print(f"  - {c['src']} --[{c['rel1']}]--> ({c['mid']}) --[{c['rel2']}]--> {c['dst']}  => {c['composed']} (conf={c['score']:.3f}){cs}")
-    else:
-        print("CHAINES   : aucune chaine legale n'a franchi la table 32 atomes + G6 (zero hallucination).")
 
     if r["tensions"]:
         print("AXES / OPPOSITIONS (alix_semlex64.bin) :")
         for t in r["tensions"]:
             print(f"  ! {t['a']} <-> {t['b']}  [{t['kind']}]")
 
-    if r["inv_samples"]:
-        print(f"BIBLIOTHEQUE (Index Inverse 3,6M, separe du verdict : {r['inv_doc_hits']} croisements) :")
-        for s in r["inv_samples"][:2]:
-            print(f"  > {s}")
+
+def print_zeros_summary():
+    if not ZEROS_LOG_PATH.exists():
+        return
+    raw = ZEROS_LOG_PATH.read_bytes()
+    n = (len(raw) - 32) // 32
+    by_kind = Counter()
+    typage_pairs = Counter()
+    for i in range(n):
+        ts, s, d, zk, st, aa, ab, sp, iid, dom, qh = struct.unpack_from("<QIIBBBBBBHQ", raw, 32 + i * 32)
+        by_kind[ZKIND_NAMES.get(zk, str(zk))] += 1
+        if zk == 3 and aa < 32 and ab < 32:
+            typage_pairs[(ATOM_NAMES[aa], ATOM_NAMES[ab])] += 1
+    print("=" * 80)
+    print(f"JOURNAL DES ZEROS TYPES (`alix_zeros.bin` : {n} records x 32 octets = {len(raw)} octets)")
+    print("  Histogramme :", dict(by_kind))
+    if typage_pairs:
+        print("  Clusters ABST_TYPAGE (candidats Porte 0b/A/B) :", dict(typage_pairs.most_common(8)))
 
 
 def main():
+    # Repart d'un journal propre pour la démo par défaut
+    if len(sys.argv) <= 1 and ZEROS_LOG_PATH.exists():
+        ZEROS_LOG_PATH.unlink()
+
     b = AlixCCoreBridge()
     if len(sys.argv) > 1:
         qs = [" ".join(sys.argv[1:])]
@@ -64,6 +92,7 @@ def main():
         res = b.think(q)
         print_thought(q, res)
     b.close()
+    print_zeros_summary()
 
 
 if __name__ == "__main__":
