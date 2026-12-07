@@ -69,13 +69,13 @@ def _nh_label(s: str) -> int:
     return struct.unpack("<Q", hashlib.blake2b(clean.encode("utf-8"), digest_size=8).digest())[0]
 
 
-def _build_tombstone_triples(uniq_keys: np.ndarray) -> set[tuple[int, int, int]]:
+def _build_tombstone_triples(uniq_keys: np.ndarray) -> tuple[set[tuple[int, int, int]], set[int]]:
     if not TOMBSTONES_PATH.exists():
-        return set()
+        return set(), set()
     try:
         data = json.loads(TOMBSTONES_PATH.read_text(encoding="utf-8"))
     except Exception:
-        return set()
+        return set(), set()
     n_dense = len(uniq_keys)
     out: set[tuple[int, int, int]] = set()
     for item in data.get("tombstones", []):
@@ -95,7 +95,14 @@ def _build_tombstone_triples(uniq_keys: np.ndarray) -> set[tuple[int, int, int]]
                 out.add((pd, at, ps))
                 out.add((pd, CONV[at], ps))
                 out.add((ps, CONV[at], pd))
-    return out
+
+    banned_dids: set[int] = set()
+    for w in data.get("banned_nodes", []):
+        nh_w = _nh_label(w)
+        pw = int(np.searchsorted(uniq_keys, nh_w))
+        if pw < n_dense and int(uniq_keys[pw]) == nh_w:
+            banned_dids.add(pw)
+    return out, banned_dids
 
 
 def _load_bilingual_nh_pairs() -> list[tuple[int, int]]:
@@ -266,7 +273,7 @@ def main():
     dst_d = gid_to_dense[np.searchsorted(uniq_gids, dst_gids)]
     keep = src_d != dst_d
 
-    tomb_triples = _build_tombstone_triples(uniq_keys)
+    tomb_triples, banned_dids = _build_tombstone_triples(uniq_keys)
     n_tomb_purged = 0
     if tomb_triples:
         tomb_arr = np.array([(s, a, d) for (s, a, d) in tomb_triples], dtype=np.int64)
@@ -278,6 +285,13 @@ def main():
                 keep[idx] = False
                 n_tomb_purged += 1
         print(f"  Tombstones historiques masques : -{n_tomb_purged} aretes toxiques purgees du CSR")
+
+    if banned_dids:
+        ban_arr = np.array(sorted(banned_dids), dtype=np.uint32)
+        m_ban = keep & (np.isin(src_d, ban_arr) | np.isin(dst_d, ban_arr))
+        n_ban_purged = int(np.sum(m_ban))
+        keep &= ~m_ban
+        print(f"  Noeuds non-concepts/LaTeX masques (V11.1) : -{n_ban_purged:,d} aretes polluantes purgees du CSR")
 
     src_d  = src_d[keep]
     dst_d  = dst_d[keep]
