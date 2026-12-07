@@ -309,6 +309,26 @@ class AlixVLPluralReportC(ctypes.Structure):
     ]
 
 
+class AlixQuantLawReportC(ctypes.Structure):
+    _fields_ = [
+        ("matched", ctypes.c_int32),
+        ("partial_sign", ctypes.c_int32),
+        ("cause_dir", ctypes.c_int32),
+        ("predicted_dir", ctypes.c_int32),
+        ("claimed_dir", ctypes.c_int32),
+        ("consistency", ctypes.c_int32),
+        ("domain_class", ctypes.c_uint8),
+        ("pad", ctypes.c_uint8 * 3),
+        ("law_id", ctypes.c_char * 32),
+        ("law_name", ctypes.c_char * 64),
+        ("formula", ctypes.c_char * 64),
+        ("cause_var", ctypes.c_char * 32),
+        ("effect_var", ctypes.c_char * 32),
+        ("ceteris_paribus", ctypes.c_char * 48),
+        ("proof_str", ctypes.c_char * 128),
+    ]
+
+
 _S_POS   = ["UNK","NOM","VERBE","ADJ","DET","ADV","PREP","CONJ_C","CONJ_S","PRON","AUX","MODAL"]
 _S_FN    = ["NONE","SUJET","PRED","OBJ_DIR","OBJ_IND","COMP_AGENT","LIEU","TEMPS","CAUSE","ATTR","COMP"]
 _S_ROLE  = ["NONE","AGENT","PATIENT","EXPER","INSTR","BENEF","CADRE","THESE"]
@@ -539,6 +559,9 @@ class AlixCCoreBridge:
 
         self._lib.alix_engine_stats.argtypes = [ctypes.c_void_p, ctypes.POINTER(AlixCartStats)]
         self._lib.alix_engine_stats.restype = ctypes.c_int
+
+        self._lib.alix_quant_eval_question.argtypes = [ctypes.c_char_p, ctypes.POINTER(AlixQuantLawReportC)]
+        self._lib.alix_quant_eval_question.restype = ctypes.c_int
 
         self._handle = self._lib.alix_engine_open(brain_dir.encode("utf-8"))
         if not self._handle:
@@ -847,7 +870,30 @@ class AlixCCoreBridge:
             "inv_samples": [_s(rep.inv_sample_labels[i].value) for i in range(rep.inv_sample_count)],
         }
         res_dict["plural"] = self.eval_question_plural(question, res_dict)
+        res_dict["quant_law"] = self.eval_quantitative_law(question)
         return res_dict
+
+    def eval_quantitative_law(self, question: str) -> dict:
+        rep = AlixQuantLawReportC()
+        self._lib.alix_quant_eval_question(question.encode("utf-8", "ignore"), ctypes.byref(rep))
+        if not rep.matched:
+            return {"matched": False}
+        cons_map = {1: "CONFIRME_SIGN", -1: "REFUTE_SIGN", 0: "PROUVE"}
+        return {
+            "matched": True,
+            "law_id": rep.law_id.decode("utf-8", "ignore"),
+            "law_name": rep.law_name.decode("utf-8", "ignore"),
+            "formula": rep.formula.decode("utf-8", "ignore"),
+            "cause_var": rep.cause_var.decode("utf-8", "ignore"),
+            "effect_var": rep.effect_var.decode("utf-8", "ignore"),
+            "ceteris_paribus": rep.ceteris_paribus.decode("utf-8", "ignore"),
+            "partial_sign": int(rep.partial_sign),
+            "cause_dir": int(rep.cause_dir),
+            "predicted_dir": int(rep.predicted_dir),
+            "claimed_dir": int(rep.claimed_dir),
+            "consistency": cons_map.get(int(rep.consistency), "PROUVE"),
+            "proof": rep.proof_str.decode("utf-8", "ignore"),
+        }
 
     def eval_question_plural(self, question: str, think_res: dict) -> dict:
         """Route automatiquement la question vers Cartouche #9 (moniste vs arène pluraliste + Bourdieu 2-hop)."""

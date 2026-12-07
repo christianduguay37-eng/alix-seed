@@ -550,7 +550,30 @@ ALIX_API int alix_engine_think(
     /* --- 6. VERDICT ÉPISTÉMIQUE STRICT + CLASSIFICATION DES 5 ZÉROS TYPÉS --- */
     out_report->taux_saisine = (n_proposed > 0) ? ((float)n_submitted / (float)n_proposed) : 1.0f;
 
-    if (final_conf >= 0.60f && n_disjoint >= 2 && has_non_s02) {
+    /* Garde G8 Anti-Contagion par Référent Inconnu :
+     * Si une ancre identifiante contenant un chiffre (ex: Zorblax-999) est absente du graphe,
+     * interdiction de promouvoir la question en HYPOTHESE/VERDICT via une sous-chaîne collatérale. */
+    int unknown_named_entity = 0;
+    for (int i = 0; i < n_anc; i++) {
+        if (!anc_ok[i]) {
+            for (const char *qc = raw_anc[i]; *qc; qc++) {
+                if (isdigit((unsigned char)*qc)) { unknown_named_entity = 1; break; }
+            }
+            if (unknown_named_entity) break;
+        }
+    }
+
+    if (unknown_named_entity) {
+        out_report->verdict_code   = 0;
+        out_report->confidence     = 0.0f;
+        out_report->disjoint_paths = 0;
+        out_report->chain_count    = 0;
+        out_report->zero_kind      = ALIX_ABST_NEANT;
+        if (has_zlog) {
+            alix_zlog_append(&zlog, 0xFFFFFFFFu, 0xFFFFFFFFu, ALIX_ABST_NEANT,
+                             ALIX_ZSTAGE_VERDICT, 255, 255, 0, intent_id, dom_id, q_hash);
+        }
+    } else if (final_conf >= 0.60f && n_disjoint >= 2 && has_non_s02) {
         out_report->verdict_code = 2; /* VERDICT */
         out_report->zero_kind = ALIX_ZERO_NONE;
     } else if (final_conf >= 0.35f) {

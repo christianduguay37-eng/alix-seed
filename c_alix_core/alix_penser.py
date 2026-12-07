@@ -17,6 +17,7 @@ if str(CORE_DIR) not in sys.path:
     sys.path.insert(0, str(CORE_DIR))
 
 from alix_c_bridge import AlixCCoreBridge, ZEROS_LOG_PATH
+from alix_synthese import synth_answer
 
 ATOM_NAMES = [
     "EGAL_A","EST_UN","SOUS_TYPE","PART_OF","A_POUR_PART","IMPLIQUE","REQUIERT",
@@ -28,15 +29,23 @@ ATOM_NAMES = [
 ZKIND_NAMES = {1: "ABST_NEANT", 2: "ABST_COUVERTURE", 3: "ABST_TYPAGE", 4: "ABST_TEMOIN", 5: "TRACE_NON_SOUMISE"}
 
 
-def print_thought(q: str, r: dict):
+def print_thought(q: str, r: dict, short: bool = False):
     print("=" * 80)
     print(f"QUESTION  : {q}")
+    print("REPONSE DETERMINISTE (0 LLM, 0 neurone, 10 Cartouches C99) :")
+    print(synth_answer(q, r))
+    if short:
+        return
+    print("-" * 80)
     ztag = f" -> [{r['zero_kind']}] {r['zero_directive']}" if r["zero_kind"] != "NONE" else ""
     print(
         f"VERDICT   : {r['verdict']}{ztag}\n"
         f"            Noisy-OR={r['confidence']:.3f} | disjoints={r['disjoint_paths']} | cross_shard={r['cross_shard_ok']} | "
         f"saisine={r['taux_saisine']:.2f} | Intention={r['intent']} | Echelle={r['scale']} | {r['elapsed_ms']:.2f} ms"
     )
+    ql = r.get("quant_law")
+    if ql and ql.get("matched"):
+        print(f"LOI QUANT : [{ql['law_id']}] {ql['proof']} ({ql['ceteris_paribus']})")
     print(f"GARDES    : ancres_trouvees={r['anchors_found']}/{len(r['anchors'])} | bloques_table={r['blocked_table']} | bloques_G6={r['blocked_g6']} | zeros_logges={r['zeros_logged']}")
 
     if r["chains"]:
@@ -91,17 +100,25 @@ def print_zeros_summary():
 
 
 def main():
+    args = sys.argv[1:]
+    short = False
+    if "--court" in args:
+        short = True
+        args = [a for a in args if a != "--court"]
+
     # Repart d'un journal propre pour la démo par défaut
-    if len(sys.argv) <= 1 and ZEROS_LOG_PATH.exists():
+    if not args and ZEROS_LOG_PATH.exists():
         ZEROS_LOG_PATH.unlink()
 
     b = AlixCCoreBridge()
-    if len(sys.argv) > 1:
-        qs = [" ".join(sys.argv[1:])]
+    if args:
+        qs = [" ".join(args)]
     else:
         qs = [
             "Why does a green plant grow slower in the shade than in sunlight?",
+            "Why does increasing temperature decrease gas pressure in a closed container?",
             "Pourquoi l'inflation réduit-elle le pouvoir d'achat des travailleurs?",
+            "Comment la démocratie relie-t-elle les citoyens au pouvoir politique?",
             "How does ideology reproduce social class inequality between rich and poor in society?",
             "Should modern AI rely on Transformers or State Space Models like Mamba and Neuro-Symbolic verification?",
             "Does dark matter in LCDM or modified gravity like MOND and String Theory explain cosmic structure?",
@@ -109,9 +126,10 @@ def main():
         ]
     for q in qs:
         res = b.think(q)
-        print_thought(q, res)
+        print_thought(q, res, short=short)
     b.close()
-    print_zeros_summary()
+    if not short:
+        print_zeros_summary()
 
 
 if __name__ == "__main__":

@@ -1,0 +1,137 @@
+{
+  "elapsed_s": 9.69,
+  "shard_10_meta": {
+    "shard_id": 10,
+    "name": "appris_zeros",
+    "domain_desc": "aretes apprises par la boucle discret vers continu depuis alix_zeros.bin sur parquet locaux",
+    "shard_flags": 0,
+    "stem": "shard_10_appris_zeros",
+    "nodes": 20,
+    "edges": 42,
+    "node_cap": 64,
+    "edge_cap": 128,
+    "ht_cap": 128,
+    "total_mb": 0.01,
+    "build_s": 0.01
+  },
+  "learned_edges_count": 42,
+  "sample_provenance": {
+    "politique--CONTREDIT-->pouvoir": "cette nouvelle generation d hommes politiques favorise une forme d union des classes populaires et des classes moyennes, sous la direction de ces dern",
+    "pouvoir--IMPLIQUE-->politique": "sur les emblemes romains les quatre lettres representaient le pouvoir politique romain",
+    "politique--IMPLIQUE-->pouvoir": "parcours politique debuts il est candidat a la presidence de la republique en 2000 mais est battu par son adversaire le president sortant alberto fuji",
+    "politique--IMPLIQUE-->democratie": "lanarchisme , ou ideologie libertaire, regroupe plusieurs courants de philosophie politique developpes depuis le sur un ensemble de theories et de pra",
+    "democratie--IMPLIQUE-->politique": "la cooperation, meme si des progres ont pu etre notes dans le developpement des echanges et dans la volonte d un developpement de la democratie (dispa",
+    "pouvoir--IMPLIQUE-->achat": "le pays est egalement la troisieme puissance economique d amerique latine apres le bresil et le mexique, que ce soit en pib nominal ou a parite de pou",
+    "verification--IMPLIQUE-->state": "empirical evidence & statistical methodologies: experimental verification of malus s law typically involves measuring the transmitted intensity as a f",
+    "verification--IMPLIQUE-->model": "### empirical evidence & analytical approaches empirical verification remains crucial in substantiating theoretical predictions derived from logistic ",
+    "state--IMPLIQUE-->verification": "title: the tests of time: verifying predictions of gravitational time dilation through state-of-the-art experimentation and observations abstract: we ",
+    "verification--IMPLIQUE-->space": "it sends a unique verification code to another device registered under your name, ensuring no unwanted guests enter your digital space",
+    "state--CAUSE-->space": "this refinement reduces conservatism while focusing computation on critical regions of the state space",
+    "model--IMPLIQUE-->verification": "we leverage the dataset to train different ai models and assess their generalization capabilities against standard verification tools",
+    "model--IMPLIQUE-->transformer": "while foundation models and vision transformers (vits) have redefined visual representations, current active learning (al) strategies for these backbo",
+    "model--IMPLIQUE-->state": "with three industry-scale cps models, we experimentally show that the use of an ensemble of two state-of-the-art sas (aa and ebgstop) may require doze",
+    "transformer--IMPLIQUE-->model": "model performance was strongly conditional: expression-trained cell-level transformers best resolved many cell-identity tasks, spatial and graph-aware"
+  },
+  "before_after": [
+    {
+      "question": "Comment la démocratie relie-t-elle les citoyens au pouvoir politique?",
+      "before": {
+        "verdict": "ABSTENTION",
+        "zero": "ABST_NEANT",
+        "conf": 0.0,
+        "anchors_found": 2,
+        "n_anchors": 5,
+        "chains": 0
+      },
+      "after": {
+        "verdict": "HYPOTHESE",
+        "zero": "NONE",
+        "conf": 0.7,
+        "anchors_found": 2,
+        "n_anchors": 5,
+        "chains": 3,
+        "sample_chain": "democratie --[REQUIERT]--> pouvoir (0.7)"
+      }
+    },
+    {
+      "question": "Pourquoi la hausse des prix réduit-elle la consommation et le pouvoir d'achat?",
+      "before": {
+        "verdict": "HYPOTHESE",
+        "zero": "NONE",
+        "conf": 0.676,
+        "anchors_found": 2,
+        "n_anchors": 6,
+        "chains": 1
+      },
+      "after": {
+        "verdict": "HYPOTHESE",
+        "zero": "NONE",
+        "conf": 0.7,
+        "anchors_found": 2,
+        "n_anchors": 6,
+        "chains": 1,
+        "sample_chain": "pouvoir --[IMPLIQUE]--> achat (0.7)"
+      }
+    },
+    {
+      "question": "Should modern AI rely on Transformers or State Space Models like Mamba and Neuro-Symbolic verification?",
+      "before": {
+        "verdict": "ABSTENTION",
+        "zero": "ABST_COUVERTURE",
+        "conf": 0.0,
+        "anchors_found": 9,
+        "n_anchors": 10,
+        "chains": 0
+      },
+      "after": {
+        "verdict": "VERDICT",
+        "zero": "NONE",
+        "conf": 0.939,
+        "anchors_found": 10,
+        "n_anchors": 10,
+        "chains": 2,
+        "sample_chain": "state --[IMPLIQUE]--> space (0.76)"
+      }
+    },
+    {
+      "question": "Does dark matter in LCDM or modified gravity like MOND and String Theory explain cosmic structure?",
+      "before": {
+        "verdict": "ABSTENTION",
+        "zero": "ABST_TYPAGE",
+        "conf": 0.0,
+        "anchors_found": 10,
+        "n_anchors": 12,
+        "chains": 0
+      },
+      "after": {
+        "verdict": "VERDICT",
+        "zero": "NONE",
+        "conf": 0.999,
+        "anchors_found": 10,
+        "n_anchors": 12,
+        "chains": 6,
+        "sample_chain": "theory --[IMPLIQUE]--> structure (0.72)"
+      }
+    },
+    {
+      "question": "Why did Zorblax-999 teleport the quantum flamingo to Mars?",
+      "before": {
+        "verdict": "ABSTENTION",
+        "zero": "ABST_COUVERTURE",
+        "conf": 0.0,
+        "anchors_found": 4,
+        "n_anchors": 5,
+        "chains": 0
+      },
+      "after": {
+        "verdict": "HYPOTHESE",
+        "zero": "NONE",
+        "conf": 0.7,
+        "anchors_found": 4,
+        "n_anchors": 5,
+        "chains": 1,
+        "sample_chain": "teleport --[REQUIERT]--> quantum (0.7)"
+      }
+    }
+  ]
+}

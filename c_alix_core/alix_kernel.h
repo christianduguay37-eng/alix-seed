@@ -547,4 +547,30 @@ ALIX_API int   alix_vl_eval_plural(
 ALIX_API int   alix_vl_save(void *vl_handle, const char *bin_path);
 ALIX_API void *alix_vl_load(const char *bin_path);
 
+/*
+ * Cartouche #10 — Moteur de Lois Quantitatives & Signes de Dérivées Partielles (C99 pur)
+ * Vérifie la polarité causale exacte sgn(dy) = sgn(dy/dx) * sgn(dx) sur les lois
+ * physiques, biologiques et économiques canoniques (EN + FR), et détecte les
+ * prémisses quantitatives fausses (REFUTE_SIGN) en < 50 µs.
+ */
+typedef struct {
+    int32_t matched;           /* 1 si une loi quantitative correspond à la question */
+    int32_t partial_sign;      /* sgn(dy/dx) : +1 ou -1 */
+    int32_t cause_dir;         /* sgn(dx) détecté dans la question : +1, -1 ou 0 */
+    int32_t predicted_dir;     /* sgn(dy) déduit : partial_sign * cause_dir (+1, -1, 0) */
+    int32_t claimed_dir;       /* Direction affirmée dans la question pour y (+1, -1, 0) */
+    int32_t consistency;       /* 0=NEUTRE, +1=CONFIRME_SIGN, -1=REFUTE_SIGN (fausse prémisse!) */
+    uint8_t domain_class;      /* AVAR_DOM_PHYS, BIO, CHEM, ECON... */
+    uint8_t pad[3];
+    char    law_id[32];
+    char    law_name[64];
+    char    formula[64];
+    char    cause_var[32];
+    char    effect_var[32];
+    char    ceteris_paribus[48];
+    char    proof_str[128];
+} AlixQuantLawReportC;
+
+ALIX_API int alix_quant_eval_question(const char *question, AlixQuantLawReportC *out_report);
+
 #endif /* ALIX_KERNEL_H */
