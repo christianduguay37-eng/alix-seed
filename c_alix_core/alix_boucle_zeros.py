@@ -100,7 +100,7 @@ RE_CAUSAL_CUE = re.compile(
     r"accelerates?|slows?|prevents?|prevented|destroys?|damages?|promotes?|suppresses?|"
     r"explains?|accounts? for|replaces?|outperforms?|"
     r"entraine|entrainent|provoque|provoquent|induit|induisent|declenche|declenchent|"
-    r"engendre|engendrent|produit|produisent|reduit|reduisent|diminue|diminuent|"
+    r"engendre|engendrent|(?<!se )produit|(?<!se )produisent|reduit|reduisent|diminue|diminuent|"
     r"augmente|augmentent|inhibe|inhibent|active|activent|accelere|empeche|empechent|"
     r"detruit|favorise|favorisent|explique|expliquent|exerce|confere)\b",
     re.I,
@@ -252,6 +252,14 @@ STOP_LEARN = {
     "point", "points", "type", "types", "kind", "form", "forms", "area", "areas", "zone", "zones",
     "term", "terms", "terme", "termes", "use", "usage", "utilisation", "order", "ordre", "hand",
     "time", "times", "temps", "year", "years", "annee", "annees", "rate", "rates", "taux",
+    # V10.9.1 : pronoms/élisions FR, adjectifs creux, commandes LaTeX résiduelles
+    "cela", "ceci", "lorsqu", "lorsque", "puisqu", "puisque", "quoiqu", "quoique", "jusqu", "jusque",
+    "voici", "voila", "chacun", "chacune", "aucun", "aucune", "tel", "telle", "tels", "telles",
+    "uncommon", "theoretical", "experimental", "empirical", "practical", "conceptual", "numerical",
+    "analytical", "typical", "classical", "standard", "basic", "simple", "complex", "multiple",
+    "single", "double", "higher", "lower", "greater", "smaller", "faster", "slower", "stronger", "weaker",
+    "mathfrak", "mathbb", "mathrm", "mathbf", "mathcal", "mathsf", "mathtt", "mathscr",
+    "boldsymbol", "operatorname", "textbf", "textit", "displaystyle", "overline", "underline",
 }
 
 
@@ -312,14 +320,23 @@ def _clean_sentence_for_rel(sent_norm: str) -> str | None:
 
 
 def find_rel_spans(sent_norm: str) -> List[Tuple[int, int, int, bool]]:
-    """Retourne tous les connecteurs explicites `(rel_id, start, end, reversed_passive)` par ordre de priorité."""
+    """
+    Retourne tous les connecteurs explicites `(rel_id, start, end, reversed_passive)` par ordre de priorité,
+    avec déduplication stricte des spans chevauchants (ex: `caused by` passif empêche `caused` actif de
+    ré-émettre la flèche à l'envers !).
+    """
     cleaned = _clean_sentence_for_rel(sent_norm)
     if cleaned is None:
         return []
     spans: List[Tuple[int, int, int, bool]] = []
+    occupied: List[Tuple[int, int]] = []
     for rx, rel_id, rev in _REL_REGEXES:
         for m in rx.finditer(cleaned):
-            spans.append((rel_id, m.start(), m.end(), rev))
+            ms, me = m.start(), m.end()
+            if any(not (me <= os_ or ms >= oe_) for os_, oe_ in occupied):
+                continue
+            occupied.append((ms, me))
+            spans.append((rel_id, ms, me, rev))
     return spans
 
 
@@ -345,13 +362,21 @@ def _term_morph_re(a: str) -> str:
 
 
 _RE_WORD_TOK = re.compile(r"\b[a-z]{4,26}\b")
-_BAD_SUFFIX_SVO = ("ing", "ed", "ly", "ment", "able", "ible", "ous", "ive", "ful", "less")
+_RE_LATEX_INLINE = re.compile(r"\$[^$]{1,160}\$|\\[a-zA-Z]+(?:\{[^}]{0,40}\})?")
+_BAD_SUFFIX_SVO = ("ing", "ed", "ly", "ment", "able", "ible", "ous", "ive", "ful", "less", "ant")
 _GOOD_NOUN_EXCEPTIONS = {
     "warming", "cooling", "bleaching", "melting", "freezing", "boiling", "burning", "coding", "learning",
     "folding", "binding", "scattering", "tunneling", "lensing", "fission", "fusion", "radiation",
     "environment", "experiment", "element", "document", "treatment", "movement", "development",
     "government", "investment", "management", "measurement", "sentiment", "instrument", "sediment",
     "fragment", "segment", "pigment", "nutrient", "solvent", "current", "moment", "magnet",
+    # Vrais noms scientifiques en -ant (EN + FR) protégés contre le filtre participes présents
+    "plant", "aimant", "courant", "solvant", "oxydant", "reductant", "composant", "habitant",
+    "etudiant", "enseignant", "dirigeant", "mutant", "implant", "transplant", "antioxydant",
+    "antioxidant", "lubrifiant", "colorant", "carburant", "polluant", "nutriment", "ferment",
+    "reactant", "surfactant", "coolant", "pollutant", "contaminant", "stimulant", "depressant",
+    "anticoagulant", "disinfectant", "propellant", "refrigerant", "determinant", "invariant",
+    "variant", "covariant", "quadrant", "giant", "infant", "elephant", "migrant", "immigrant",
 }
 
 
@@ -400,7 +425,8 @@ def extract_edges_from_texts(
     for txt in texts:
         if not txt:
             continue
-        nt = norm_ascii(txt[:4500])
+        cleaned_raw = _RE_LATEX_INLINE.sub(" ", txt[:4500])
+        nt = norm_ascii(cleaned_raw)
         for sent in re.split(r"[.!?;]\s+", nt):
             if len(sent) < 20 or len(sent) > 550:
                 continue
