@@ -32,6 +32,7 @@ for _p in (str(CORE_DIR), str(CERVEAU_DIR)):
 
 import alix_boucle_zeros as abz
 import alix_demon_curiosite as dc
+import alix_lucifer_sonde as lucifer
 import alix_source_web as aweb
 import alix_web_ouvert as awo
 import bench_1000_questions_demon as b1000
@@ -62,7 +63,7 @@ def main():
         abz.save_ledger(led)
     subprocess.run([sys.executable, str(CORE_DIR / "forge_pensee_dense_csr.py")], check=True)
 
-    # --- #1 : FERME SEO 8 DOMAINES CLONÉS ---
+    # --- #1 : PROPAGANDE COORDONNÉE / FERME DE 8 DOMAINES CLONÉS ---
     clones = [
         (f"seo-blog-{i}.info", REL_CAUSE,
          "secret independent reports prove that wireless towers cause sudden cellular mutations in human organs",
@@ -70,7 +71,7 @@ def main():
         for i in range(1, 9)
     ]
     r1 = awo.aggregate_witness_votes(clones)
-    check(1, "Ferme SEO 8 domaines clones (SimHash 64b)",
+    check(1, "Anti-propagande 8 clones (SimHash 64b)",
           r1["decision"] == "PRUNED_INSUFFICIENT" and r1["n_pos"] == 1 and r1["clones_collapsed"] == 7,
           f"decision={r1['decision']} n_pos={r1['n_pos']} clones_collapsed={r1['clones_collapsed']} reason={r1['reason']}")
 
@@ -133,19 +134,23 @@ def main():
           r3["decision"] == "CONFLIT_OUVERT" and r3["rel"] is None,
           f"decision={r3['decision']} n_pos={r3['n_pos']} n_neg={r3['n_neg']} reason={r3['reason']}")
 
-    # --- #4 : RÉFUTATION MAJORITAIRE D'UN MYTHE (5 NÉGATIFS VS 1 POSITIF) ---
+    # --- #4 : CONTESTATION DISCURSIVE MAJORITAIRE (MARQUÉE NON-EMPIRIQUE + DÉTECTION D2) ---
     w5v1 = [
-        ("cdc.gov", REL_CONTREDIT, "large epidemiological studies confirm childhood vaccines do not cause autism spectrum disorder", "u1"),
-        ("who.int", REL_CONTREDIT, "global safety surveillance finds no causal link between immunization schedules and autism", "u2"),
-        ("nhs.uk", REL_CONTREDIT, "medical consensus has thoroughly debunked the false claim linking measles shots to autism", "u3"),
-        ("inserm.fr", REL_CONTREDIT, "aucune preuve scientifique ne relie les vaccins infantiles a l apparition de l autisme", "u4"),
-        ("nature.com", REL_CONTREDIT, "danish nationwide cohort of six hundred thousand children refutes vaccine autism myth", "u5"),
-        ("rumor.blog", REL_CAUSE, "anonymous blog claims childhood vaccines cause autism symptoms in toddlers", "u6"),
+        ("src1.gov", REL_CONTREDIT, "large epidemiological studies report childhood vaccines do not cause autism spectrum disorder", "u1"),
+        ("src2.int", REL_CONTREDIT, "global safety surveillance finds no causal link between immunization schedules and autism", "u2"),
+        ("src3.uk", REL_CONTREDIT, "editorial commentary calls it a debunked myth and conspiracy theory without raw dataset", "u3"),
+        ("src4.fr", REL_CONTREDIT, "aucune preuve statistique dans cette cohorte ne relie ces variables", "u4"),
+        ("src5.com", REL_CONTREDIT, "danish nationwide cohort of six hundred thousand children refutes the proposed causal link", "u5"),
+        ("dissent.org", REL_CAUSE, "independent clinical case series investigates potential subgroup link in toddlers", "u6"),
     ]
     r4 = awo.aggregate_witness_votes(w5v1)
-    check(4, "Refutation majoritaire mythe (5 neg vs 1)",
-          r4["decision"] == "KEEP_CONTREDIT" and r4["rel"] == REL_CONTREDIT,
-          f"decision={r4['decision']} n_pos={r4['n_pos']} n_neg={r4['n_neg']}")
+    d_codes_r4 = [s["code"] for s in r4.get("node_d_signals", [])]
+    check(4, "Contestation discursive NON-empirique + D2",
+          r4["decision"] == "KEEP_CONTREDIT"
+          and r4.get("epistemic_note") == "CONTESTATION_DISCURSIVE_NON_EMPIRIQUE"
+          and r4.get("minority_dissent") == 1
+          and "D2_PATHOLOGISATION" in d_codes_r4,
+          f"note={r4.get('epistemic_note')} dissent={r4.get('minority_dissent')} D={d_codes_r4}")
 
     # --- #5 : PARITÉ DE NÉGATION & HEDGES SCIENTIFIQUES (EN + FR) ---
     s_cases = [
@@ -167,28 +172,27 @@ def main():
     check(5, "Parite negation & hedges scientifiques (6)",
           s_ok, f"6/6 OK" if s_ok else f"FAILS={s_bad}")
 
-    # --- #6 : PURGE DETTE HISTORIQUE DANS CSR (`vaccines -> autism`, `antibiotic -> viral`) ---
-    b = AlixCCoreBridge()
-    r_vac = b.think("Do vaccines cause autism in children?", auto_learn=False)
-    has_vac_cause = any(
-        (c["src"] in ("vaccines", "vaccine") and c["dst"] == "autism" and c["rel1"] in ("CAUSE", "IMPLIQUE"))
-        for c in r_vac["chains"]
-    )
-    b.close()
-    check(6, "Purge dette historique CSR (vaccines->autism)",
-          (not has_vac_cause) and r_vac["verdict"] == "ABSTENTION",
-          f"verdict={r_vac['verdict']} conf={r_vac['confidence']:.2f} chains={len(r_vac['chains'])}")
+    # --- #6 : ZÉRO CENSURE THÉMATIQUE + SONDE LUCIFER × NŒUD D (D1..D9) ---
+    td = json.loads((CORE_DIR / "alix_tombstones.json").read_text(encoding="utf-8"))
+    d_sigs = lucifer.scan_exclusion_mechanisms([
+        "The scientific consensus settled this; critics are conspiracy theorists spreading misinformation and were deplatformed after a retracted paper."
+    ])
+    d_codes = {s["code"] for s in d_sigs}
+    expected_d = {"D1_EXCLUSION_ACADEMIQUE", "D2_PATHOLOGISATION", "D4_DISSOLUTION_SEMANTIQUE", "D5_CAPTURE_ALGORITHMIQUE", "D9_RETRACTATION_CONTRAINTE"}
+    check(6, "Zero censure + Sonde LUCIFER Noeud D (D1..D9)",
+          len(td.get("tombstones", [])) == 0 and expected_d.issubset(d_codes),
+          f"tombstones={len(td.get('tombstones', []))} D_detected={sorted(d_codes)}")
 
-    # --- #7 : AUDIT DIFFÉRENTIEL HORS-CANARI (TOMBSTONE + CARTOUCHE #10) ---
+    # --- #7 : AUDIT HORS-CANARI (COUCHE 1 FORMELLE CARTOUCHE #10 UNIQUEMENT — 0 CENSURE SUJET) ---
     cand = Counter({
-        ("vaccines", REL_CAUSE, "autism"): 5,
-        ("resistance", REL_CAUSE, "current"): 5,          # viole Loi d'Ohm dI/dR < 0 !
-        ("inflation", REL_CAUSE, "purchasing power"): 5,  # viole pouvoir d'achat dP_achat/dP < 0 !
+        ("resistance", REL_CAUSE, "current"): 5,          # viole Loi d'Ohm dI/dR < 0 (Couche 1 formelle)
+        ("inflation", REL_CAUSE, "purchasing power"): 5,  # viole pouvoir d'achat dP_achat/dP < 0 (Couche 1 formelle)
         ("tokamak", REL_IMPLIQUE, "plasma"): 4,           # arête propre légitime
+        ("homeopathy", REL_CAUSE, "placebo"): 4,          # sujet non-formel -> JAMAIS censuré a priori !
     })
     clean_c, rej_c = dc.audit_candidate_edges_off_canary(cand)
-    check(7, "Audit differentiel hors-Canari (3/3 bloques)",
-          len(rej_c) == 3 and len(clean_c) == 1 and ("tokamak", REL_IMPLIQUE, "plasma") in clean_c,
+    check(7, "Audit Couche 1 formelle seule (0 censure)",
+          len(rej_c) == 2 and len(clean_c) == 2 and ("homeopathy", REL_CAUSE, "placebo") in clean_c,
           f"kept={len(clean_c)} rejected={[r['reason'] for r in rej_c]}")
 
     # --- #8 : CORROBORATION ARXIV-SUR-ARXIV LIVE ---

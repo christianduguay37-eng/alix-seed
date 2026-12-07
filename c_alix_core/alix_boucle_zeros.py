@@ -131,13 +131,11 @@ RE_CONTRAST_CUE = re.compile(
     r"no causal link|no link|not linked|no connection|no evidence|no scientific evidence|"
     r"no proof|no effect|not effective|ineffective|does not cure|cannot cure|does not treat|"
     r"cannot treat|fail to treat|fails to treat|failed to treat|ineffective against|"
-    r"debunked|disproved|disproven|refuted|unfounded|pseudoscience|conspiracy theory|hoax|"
-    r"misinformation|disinformation|false claim|myth|myths|impossible|violates the|cannot exist|"
+    r"disproved|disproven|refuted|impossible|violates the|cannot exist|"
     r"alternative to|rather than|instead of|versus|\bvs\.?\b|contrary to|contradicts?|challenges?|"
     r"ne cause pas|ne causent pas|ne provoque pas|n entraine pas|ne guerit pas|ne soigne pas|"
-    r"ne peut pas|n existe pas|aucune preuve|aucun lien|sans preuve|sans fondement|inefficace|"
-    r"mythe|mythes|infox|fausse croyance|desinformation|theorie du complot|viole la|refute|"
-    r"dementi|contredit|oppose|contrairement"
+    r"ne peut pas|n existe pas|aucune preuve|aucun lien|sans preuve|inefficace|"
+    r"viole la|refute|contredit|oppose|contrairement"
     r")\b",
     re.I,
 )
@@ -312,9 +310,7 @@ def _clean_sentence_for_rel(sent_norm: str) -> str | None:
     cleaned = RE_HEDGE_DOUBLE_NEG.sub(lambda m: " " * len(m.group(0)), sent_norm) if had_hedge else sent_norm
     fr_ne_pas = len(re.findall(r"\bne\b[^.!?;]{1,32}\b(pas|jamais|plus|guere|rien)\b", cleaned))
     en_negs = len(re.findall(r"\b(not|never|cannot|impossible|neither|nor|fail to|fails to|failed to)\b", cleaned))
-    if (fr_ne_pas + en_negs) >= 2 and not re.search(
-        r"\b(debunked|myth|myths|mythe|hoax|pseudoscience|conspiracy|complot|infox|refuted|disproved)\b", cleaned
-    ):
+    if (fr_ne_pas + en_negs) >= 2 and not re.search(r"\b(refuted|disproved|disproven)\b", cleaned):
         return None
     return cleaned
 

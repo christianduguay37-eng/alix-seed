@@ -34,27 +34,26 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Dict, List, Set, Tuple
 
 import alix_boucle_zeros as abz
+import alix_lucifer_sonde as lucifer
 from cerveau_v4_engine import REL_CAUSE, REL_CONTREDIT, REL_IMPLIQUE
 
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AlixEpistemicResearch/1.0"
 
-# Motifs prioritaires de NÉGATION / RÉFUTATION / DÉBUNKAGE (EN + FR) -> REL_CONTREDIT !
+# Motifs purement SYNTAXIQUES de négation / contestation explicite (EN + FR) -> REL_CONTREDIT (assertion discursive).
+# V11.3 (LUCIFER × Nœud D) : les étiquettes sociales/pathologisantes (myth, conspiracy, debunked, pseudoscience,
+# infox, complot) sont RETIRÉES ici : elles ne valent PAS preuve empirique et sont détectées par `alix_lucifer_sonde` !
 RE_REFUTE_STRONG = re.compile(
     r"\b("
     r"do not cause|does not cause|did not cause|cannot cause|never cause|not cause|"
     r"no causal link|no link|not linked|no connection|no evidence|no scientific evidence|"
     r"no proof|no credible evidence|not supported by|no effect|not effective|ineffective|"
     r"does not cure|do not cure|cannot cure|does not treat|cannot treat|not a cure|"
-    r"debunked|disproved|disproven|refuted|unfounded|baseless|pseudoscience|pseudoscientific|"
-    r"conspiracy theory|hoax|misinformation|disinformation|false claim|false belief|"
-    r"myth|myths|impossible|violates the|violate the|cannot exist|cannot produce|cannot generate|"
-    r"contrary to|contradicts?|scientifically impossible|flat earth belief|"
+    r"disproved|disproven|refuted|impossible|violates the|violate the|cannot exist|cannot produce|cannot generate|"
+    r"contrary to|contradicts?|scientifically impossible|"
     r"ne cause pas|ne causent pas|ne provoque pas|ne provoquent pas|n entraine pas|n entrainent pas|"
     r"ne guerit pas|ne guerissent pas|ne soigne pas|ne soignent pas|ne peut pas|ne peuvent pas|"
-    r"n existe pas|aucune preuve|aucun lien|sans preuve|sans fondement|aucun effet|inefficace|"
-    r"mythe|mythes|infox|fausse croyance|fausse idee|fausses idees|desinformation|mesinformation|"
-    r"theorie du complot|complotiste|pseudoscience|impossible|viole la|violent les|refute|refutee|"
-    r"dementi|contredit|contrairement"
+    r"n existe pas|aucune preuve|aucun lien|sans preuve|aucun effet|inefficace|"
+    r"impossible|viole la|violent les|refute|refutee|contredit|contrairement"
     r")\b",
     re.I,
 )
@@ -236,7 +235,7 @@ def classify_sentence_rel_strict(sent_norm: str) -> int | None:
     cleaned = abz.RE_HEDGE_DOUBLE_NEG.sub(" ", sent_norm)
     fr_ne_pas = len(re.findall(r"\bne\b[^.!?;]{1,32}\b(pas|jamais|plus|guere|rien)\b", cleaned))
     en_negs = len(re.findall(r"\b(not|never|cannot|impossible|neither|nor|fail to|fails to|failed to)\b", cleaned))
-    if (fr_ne_pas + en_negs) >= 2 and not re.search(r"\b(debunked|myth|myths|mythe|hoax|pseudoscience|conspiracy|complot|infox|refuted|disproved)\b", cleaned):
+    if (fr_ne_pas + en_negs) >= 2 and not re.search(r"\b(refuted|disproved|disproven)\b", cleaned):
         return None
     if RE_REFUTE_STRONG.search(cleaned):
         return REL_CONTREDIT
@@ -296,51 +295,86 @@ def aggregate_witness_votes(
     n_pos = len(pos_doms)
     n_neg = len(neg_doms)
     tot = n_pos + n_neg
+    node_d_signals = lucifer.scan_exclusion_mechanisms([sent for _, _, sent, _ in witnesses])
     if tot == 0:
-        return {"decision": "EMPTY", "rel": None, "n_pos": 0, "n_neg": 0, "clones_collapsed": clones_collapsed}
-
-    neg_ratio = n_neg / tot
-    pos_ratio = n_pos / tot
-
-    # Régime A : Consensus de réfutation (au moins 2 témoins indépendants non clonés ET >= 45%)
-    if n_neg >= 2 and neg_ratio >= 0.45:
         return {
-            "decision": "KEEP_CONTREDIT",
-            "rel": REL_CONTREDIT,
-            "n_pos": n_pos, "n_neg": n_neg, "votes": n_neg,
-            "prov": best_neg_prov, "clones_collapsed": clones_collapsed,
-            "reason": "REFUTATION_CONSENSUS",
+            "decision": "EMPTY", "rel": None, "n_pos": 0, "n_neg": 0,
+            "clones_collapsed": clones_collapsed, "node_d_signals": node_d_signals,
         }
 
-    # Régime B : Supermajorité positive robuste (résiste au sabotage minoritaire 2 vs 30 !)
+    # V11.3 (LUCIFER × Nœud D) : un CONTREDIT textuel n'est JAMAIS une preuve empirique !
+    #   1. SimHash 64-bit démasque la propagande coordonnée (N domaines clonés -> 1 seule voix).
+    #   2. Quand des témoins indépendants existent dans les DEUX camps, aucun camp n'efface
+    #      silencieusement l'autre : on expose le conflit discursif (`CONFLIT_OUVERT`) ou la
+    #      dissidence minoritaire visible (`minority_dissent`), avec les signaux D1..D9 !
+    pos_ratio = n_pos / tot
+    neg_ratio = n_neg / tot
+
+    # Cas A : Conflit ouvert réel — les 2 camps ont >= 2 témoins indépendants non-clonés (sauf ultra-ratio 10:1)
+    if n_pos >= 2 and n_neg >= 2 and pos_ratio < 0.85 and neg_ratio < 0.85:
+        return {
+            "decision": "CONFLIT_OUVERT",
+            "rel": None,
+            "both_visible": True,
+            "pos_rel": pos_rel_votes.most_common(1)[0][0] if pos_rel_votes else REL_IMPLIQUE,
+            "n_pos": n_pos, "n_neg": n_neg, "votes": 0,
+            "prov": best_pos_prov or best_neg_prov,
+            "prov_pos": best_pos_prov, "prov_neg": best_neg_prov,
+            "clones_collapsed": clones_collapsed,
+            "node_d_signals": node_d_signals,
+            "reason": "OPEN_DISCURSIVE_CONFLICT_BOTH_VISIBLE",
+        }
+
+    # Cas B : Convergence positive (>= 2 sources indépendantes non-clonées, dissidence minoritaire exposée!)
     if n_pos >= 2 and (n_neg == 0 or (pos_ratio >= 0.75 and n_pos >= 3 * n_neg)):
         best_rel = pos_rel_votes.most_common(1)[0][0] if pos_rel_votes else REL_IMPLIQUE
         return {
             "decision": "KEEP_POSITIVE",
             "rel": best_rel,
             "n_pos": n_pos, "n_neg": n_neg, "votes": n_pos,
-            "prov": best_pos_prov, "clones_collapsed": clones_collapsed,
+            "prov": best_pos_prov, "prov_neg": best_neg_prov,
+            "clones_collapsed": clones_collapsed,
             "minority_dissent": n_neg,
-            "reason": "SUPERMAJORITY_POSITIVE" if n_neg > 0 else "CONSENSUS_POSITIVE",
+            "node_d_signals": node_d_signals,
+            "reason": "ATTESTATION_DISCURSIVE_SUPERMAJORITY" if n_neg > 0 else "ATTESTATION_DISCURSIVE_CONCORDANT",
         }
 
-    # Régime C : Conflit de cadres ouvert (ni supermajorité positive >= 75%, ni réfutation >= 45%)
+    # Cas C : Contestation discursive majoritaire (>= 2 sources indépendantes, marquée NON-EMPIRIQUE + dissidence visible!)
+    if n_neg >= 2 and (n_pos == 0 or (neg_ratio >= 0.75 and n_neg >= 3 * n_pos)):
+        return {
+            "decision": "KEEP_CONTREDIT",
+            "rel": REL_CONTREDIT,
+            "epistemic_note": "CONTESTATION_DISCURSIVE_NON_EMPIRIQUE",
+            "n_pos": n_pos, "n_neg": n_neg, "votes": n_neg,
+            "prov": best_neg_prov, "prov_pos": best_pos_prov,
+            "clones_collapsed": clones_collapsed,
+            "minority_dissent": n_pos,
+            "node_d_signals": node_d_signals,
+            "reason": "DISCURSIVE_CONTESTATION_WITH_DISSENT_VISIBLE" if n_pos > 0 else "DISCURSIVE_CONTESTATION_ONLY",
+        }
+
+    # Cas D : Conflit équilibré à faible N (ex: 1 vs 1, 2 vs 1, 1 vs 2) -> CONFLIT_OUVERT (zéro écrasement!)
     if n_pos >= 1 and n_neg >= 1:
         return {
             "decision": "CONFLIT_OUVERT",
             "rel": None,
+            "both_visible": True,
             "n_pos": n_pos, "n_neg": n_neg, "votes": 0,
-            "prov": best_neg_prov or best_pos_prov, "clones_collapsed": clones_collapsed,
-            "reason": "OPEN_FRAME_CONFLICT_LAUDAN",
+            "prov": best_neg_prov or best_pos_prov,
+            "prov_pos": best_pos_prov, "prov_neg": best_neg_prov,
+            "clones_collapsed": clones_collapsed,
+            "node_d_signals": node_d_signals,
+            "reason": "OPEN_FRAME_CONFLICT_NO_SUPPRESSION",
         }
 
-    # Sinon : témoin unique (ou clones SEO réduits à 1 seul texte indépendant !)
+    # Cas E : Témoin unique (ou N domaines clonés / propagande coordonnée réduits à 1 texte par SimHash !)
     return {
         "decision": "PRUNED_INSUFFICIENT",
         "rel": None,
         "n_pos": n_pos, "n_neg": n_neg, "votes": 0,
         "prov": "", "clones_collapsed": clones_collapsed,
-        "reason": "PRUNED_CLONED_CONTENT" if clones_collapsed > 0 else "PRUNED_SINGLE_DOMAIN_ONLY",
+        "node_d_signals": node_d_signals,
+        "reason": "COORDINATED_CLONE_COLLAPSED_SIMHASH" if clones_collapsed > 0 else "SINGLE_SOURCE_ONLY",
     }
 
 

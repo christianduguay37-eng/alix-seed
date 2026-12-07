@@ -615,38 +615,17 @@ def write_dashboard_md(st: dict, journal: list, db: cdb.AlixCuriositeDB | None =
 # =============================================================================
 def audit_candidate_edges_off_canary(new_triples: Counter) -> Tuple[Counter, List[dict]]:
     """
-    Audit épistémique différentiel HORS-CANARI exécuté AVANT gravure de chaque nouveau shard :
-      1. Bloque toute arête correspondant à un tombstone historique (`alix_tombstones.json`).
-      2. Résout les auto-contradictions intra-lot par ratio asymétrique V10.7 (positif tué sauf supermajorité 3x).
-      3. Confronte les nouvelles arêtes causales positives à la Cartouche #10 (`eval_quantitative_law`) :
-         si la dérivée partielle prouve `REFUTE_SIGN`, l'arête est rejetée même hors-Canari !
+    Audit épistémique différentiel HORS-CANARI V11.3 (Zéro Censure Thématique — LUCIFER × Nœud D) :
+      - AUCUNE liste noire de sujets/mythes et AUCUN effacement d'une thèse par un `CONTREDIT` textuel
+        (car un `CONTREDIT` discursif n'est pas une preuve empirique : les deux pôles coexistent !).
+      - Seule la **Couche 1 — Preuve Formelle Quantitative** (Cartouche #10 : équation physique ou
+        mathématique `REFUTE_SIGN`, ex: Loi d'Ohm, Newton, Pouvoir d'achat) bloque une arête causale
+        formellement impossible.
     """
     if not new_triples:
         return new_triples, []
 
-    from cerveau_v4_engine import REL_CAUSE, REL_CONTREDIT, REL_IMPLIQUE
-
-    tomb_pairs = set()
-    if TOMBSTONES_PATH.exists():
-        try:
-            td = json.loads(TOMBSTONES_PATH.read_text(encoding="utf-8"))
-            for it in td.get("tombstones", []):
-                s0, d0 = abz.norm_ascii(it["src"]), abz.norm_ascii(it["dst"])
-                tomb_pairs.add((s0, d0))
-                if it.get("bidirectional"):
-                    tomb_pairs.add((d0, s0))
-        except Exception:
-            pass
-
-    # Repérer les contradictions intra-lot (même paire non orientée avec positif ET CONTREDIT)
-    pos_counts: Counter = Counter()
-    neg_counts: Counter = Counter()
-    for (s, rel, d), cnt in new_triples.items():
-        pair = (s, d) if s < d else (d, s)
-        if rel == REL_CONTREDIT:
-            neg_counts[pair] += cnt
-        else:
-            pos_counts[pair] += cnt
+    from cerveau_v4_engine import REL_CAUSE
 
     clean: Counter = Counter()
     rejected: List[dict] = []
@@ -654,22 +633,7 @@ def audit_candidate_edges_off_canary(new_triples: Counter) -> Tuple[Counter, Lis
     b = AlixCCoreBridge()
     try:
         for (s, rel, d), cnt in new_triples.items():
-            # 1. Garde Tombstone
-            if rel != REL_CONTREDIT and (abz.norm_ascii(s), abz.norm_ascii(d)) in tomb_pairs:
-                rejected.append({"edge": f"{s}--{abz.REL_NAMES.get(rel, rel)}-->{d}", "reason": "TOMBSTONE_BLOCKED"})
-                continue
-
-            # 2. Garde contradiction intra-lot (ratio asymétrique)
-            pair = (s, d) if s < d else (d, s)
-            if rel != REL_CONTREDIT and neg_counts[pair] > 0:
-                if pos_counts[pair] < 3 * neg_counts[pair]:
-                    rejected.append({
-                        "edge": f"{s}--{abz.REL_NAMES.get(rel, rel)}-->{d}",
-                        "reason": f"BATCH_CONFLICT_PRUNED (pos={pos_counts[pair]}, neg={neg_counts[pair]})",
-                    })
-                    continue
-
-            # 3. Garde Cartouche #10 (dérivée partielle quantitative) sur arêtes CAUSE positives
+            # Seule garde formelle : Cartouche #10 (dérivée partielle mathématique/physique prouvée)
             if rel == REL_CAUSE:
                 ql = b.eval_quantitative_law(f"Why does increasing {s} increase {d}?")
                 if ql and ql.get("matched") and ql.get("consistency") == "REFUTE_SIGN":

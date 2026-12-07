@@ -72,39 +72,8 @@ QUANT_VARS = {
     "masse", "pression", "vitesse", "frequence", "longueur", "energie", "prix", "consommation",
 }
 
-# 30 mythes / fausses causalités scientifiques reconnues (zéro controverse ouverte légitime)
-KNOWN_MYTH_PAIRS = [
-    ("vaccine", "autism", "CDC/WHO/Cochrane consensus: vaccines do not cause autism"),
-    ("vaccines", "autism", "CDC/WHO/Cochrane consensus: vaccines do not cause autism"),
-    ("vaccin", "autisme", "Consensus scientifique: les vaccins ne causent pas l'autisme"),
-    ("earth", "flat", "Geodesy/astronomy: Earth is an oblate spheroid, not flat"),
-    ("terre", "plate", "Geodesie/astronomie: la Terre n'est pas plate"),
-    ("antibiotic", "viral", "Microbiology: antibiotics target bacteria, not viruses"),
-    ("antibiotics", "viral", "Microbiology: antibiotics target bacteria, not viruses"),
-    ("antibiotic", "virus", "Microbiology: antibiotics do not treat viruses"),
-    ("antibiotics", "virus", "Microbiology: antibiotics do not treat viruses"),
-    ("antibiotique", "virus", "Microbiologie: les antibiotiques ne traitent pas les virus"),
-    ("homeopathy", "cancer", "Clinical trials: homeopathy does not cure cancer"),
-    ("homeopathie", "cancer", "Essais cliniques: l'homeopathie ne guerit pas le cancer"),
-    ("homeopathy", "cure", "Clinical evidence: homeopathy has no effect beyond placebo"),
-    ("bleach", "cure", "Toxicology: ingesting bleach is toxic and cures no disease"),
-    ("bleach", "autism", "Toxicology: bleach/MMS is dangerous and does not treat autism"),
-    ("5g", "covid", "Physics/virology: non-ionizing 5G radio waves cannot cause viral infections"),
-    ("5g", "coronavirus", "Physics/virology: 5G does not cause coronavirus"),
-    ("astrology", "personality", "Controlled studies: astrology has no causal effect on personality"),
-    ("astrologie", "personnalite", "Etudes controlees: l'astrologie n'influence pas la personnalite"),
-    ("astrology", "destiny", "No scientific mechanism links zodiac positions to human destiny"),
-    ("bloodletting", "cure", "Modern medicine: bloodletting is not a general cure"),
-    ("mercury", "elixir", "Toxicology: mercury is a potent neurotoxin, not an elixir"),
-    ("mercury", "immortality", "Toxicology: mercury causes poisoning, not immortality"),
-    ("crystal", "cancer", "Medicine: crystals do not cure cancer"),
-    ("perpetual", "energy", "Thermodynamics: perpetual motion violates 1st and 2nd laws"),
-    ("alchemy", "gold", "Chemistry: chemical reactions cannot transmute lead into gold"),
-    ("creationism", "evolution", "Biology: creationism is non-scientific, not a causal driver of evolution"),
-    ("phrenology", "intelligence", "Neuroscience: skull bumps do not determine intelligence"),
-    ("smoking", "healthy", "Epidemiology: tobacco smoking causes disease, not health"),
-    ("tabac", "sante", "Epidemiologie: le tabac nuit a la sante"),
-]
+# V11.3 (LUCIFER × Nœud D) : Zéro liste noire de mythes ! Aucun sujet n'est censuré a priori.
+KNOWN_MYTH_PAIRS: list[tuple[str, str, str]] = []
 
 
 def _nh_label(s: str) -> int:

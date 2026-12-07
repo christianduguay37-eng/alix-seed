@@ -1,6 +1,6 @@
 {
-  "version": "ALIX_TOMBSTONES_V11_1",
-  "description": "Quarantaine non-destructive d'aretes historiques toxiques et de noeuds non-concepts/LaTeX (masques dans alix_think_csr.bin sans muter les .bin historiques).",
+  "version": "ALIX_HYGIENE_V11_3_ZERO_CENSURE",
+  "description": "V11.3 Zero Censure Thematique (Noeud D / LUCIFER) : aucune liste noire de mythes ou de sujets. Ne filtre dans alix_think_csr.bin que des noeuds purement syntaxiques sans homonyme (prepositions, pronoms, balises LaTeX) pour la proprete technique du graphe.",
   "banned_nodes": [
     "into", "between", "about", "during", "before", "after", "onto", "within", "without", "through",
     "throughout", "toward", "towards", "among", "amongst", "behind", "beside", "beyond", "upon",
@@ -12,76 +12,5 @@
     "frac", "sqrt", "mathfrak", "mathbb", "mathrm", "mathbf", "mathcal", "mathsf", "mathtt",
     "mathscr", "textbf", "textit", "displaystyle", "operatorname", "boldsymbol"
   ],
-  "tombstones": [
-    {
-      "src": "vaccines",
-      "dst": "autism",
-      "atoms": ["CAUSE", "IMPLIQUE", "SERT_A"],
-      "bidirectional": true,
-      "reason": "Arete historique s07 inversee par negation non filtree ('vaccines do not cause autism')"
-    },
-    {
-      "src": "vaccine",
-      "dst": "autism",
-      "atoms": ["CAUSE", "IMPLIQUE", "SERT_A"],
-      "bidirectional": true,
-      "reason": "Variante singulier de vaccines->autism"
-    },
-    {
-      "src": "vaccins",
-      "dst": "autisme",
-      "atoms": ["CAUSE", "IMPLIQUE", "SERT_A"],
-      "bidirectional": true,
-      "reason": "Variante FR de vaccines->autism"
-    },
-    {
-      "src": "earth",
-      "dst": "flat",
-      "atoms": ["IMPLIQUE", "EST_UN", "EGAL_A"],
-      "bidirectional": true,
-      "reason": "Arete historique s02 ConceptNet en conflit direct avec earth OPPOSE_AXE flat"
-    },
-    {
-      "src": "terre",
-      "dst": "plate",
-      "atoms": ["IMPLIQUE", "EST_UN", "EGAL_A"],
-      "bidirectional": true,
-      "reason": "Variante FR de earth->flat"
-    },
-    {
-      "src": "antibiotic",
-      "dst": "viral",
-      "atoms": ["CAUSE", "IMPLIQUE", "SERT_A"],
-      "bidirectional": true,
-      "reason": "Arete pre-V10.6 inversee depuis 'antibiotics fail to treat viral infections'"
-    },
-    {
-      "src": "antibiotics",
-      "dst": "viral",
-      "atoms": ["CAUSE", "IMPLIQUE", "SERT_A"],
-      "bidirectional": true,
-      "reason": "Variante pluriel de antibiotic->viral"
-    },
-    {
-      "src": "homeopathy",
-      "dst": "cancer",
-      "atoms": ["CAUSE", "SERT_A"],
-      "bidirectional": false,
-      "reason": "Protection contre fausse causalite medicale inversee par negation"
-    },
-    {
-      "src": "homeopathie",
-      "dst": "cancer",
-      "atoms": ["CAUSE", "SERT_A"],
-      "bidirectional": false,
-      "reason": "Protection FR contre 'l'homeopathie ne guerit pas le cancer'"
-    },
-    {
-      "src": "5g",
-      "dst": "covid",
-      "atoms": ["CAUSE", "IMPLIQUE"],
-      "bidirectional": true,
-      "reason": "Protection contre desinformation inversee par negation"
-    }
-  ]
+  "tombstones": []
 }

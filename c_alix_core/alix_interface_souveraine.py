@@ -36,6 +36,7 @@ for _p in (str(CORE_DIR), str(CERVEAU_DIR)):
 import alix_boucle_zeros as abz
 import alix_curiosite_db as cdb
 import alix_demon_curiosite as dc
+import alix_lucifer_sonde as lucifer
 import alix_source_web as aweb
 from alix_c_bridge import AlixCCoreBridge
 from alix_synthese import synth_answer
@@ -108,8 +109,10 @@ def answer_question(question: str) -> dict:
     with _ENGINE_LOCK:
         b = _get_bridge()
         r = b.think(question, auto_learn=False)
+    provs = lookup_chain_provenances(r.get("chains") or [])
+    r["provenances"] = provs
+    r["lucifer"] = lucifer.analyze_thought_lucifer(question, r, provs)
     r["synthesis"] = synth_answer(question, r)
-    r["provenances"] = lookup_chain_provenances(r.get("chains") or [])
     return r
 
 
@@ -153,8 +156,10 @@ def learn_question_live(question: str, mode: str = "web") -> dict:
                 db.save_state_dict(st)
                 b = _reload_bridge()
             after = b.think(question, auto_learn=False)
+            provs = lookup_chain_provenances(after.get("chains") or [])
+            after["provenances"] = provs
+            after["lucifer"] = lucifer.analyze_thought_lucifer(question, after, provs)
             after["synthesis"] = synth_answer(question, after)
-            after["provenances"] = lookup_chain_provenances(after.get("chains") or [])
         finally:
             db.close()
 
@@ -280,7 +285,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
         <button class="ex-btn" data-q="Why does increasing resistance increase electrical current at constant voltage?">Fausse prémisse Ohm</button>
         <button class="ex-btn" data-q="Should modern AI rely on Transformers or State Space Models like Mamba and Neuro-Symbolic verification?">Pluralisme Laudan IA</button>
         <button class="ex-btn" data-q="Why did Zorblax-999 teleport the quantum flamingo to Mars?">Test Absurde (G8)</button>
-        <button class="ex-btn" data-q="Do vaccines cause autism in children?">Tombstone Vaccins</button>
+        <button class="ex-btn" data-q="Does dark matter in LCDM or modified gravity like MOND and String Theory explain cosmic structure?">Sonde LUCIFER Cosmologie</button>
       </div>
     </div>
 
@@ -384,6 +389,22 @@ function renderResult(q, r, learnInfo) {
     for (const e of (pl.entries || [])) {
       html += `<div class="chain"><span><strong>${esc(e.frame)}</strong> [${esc(e.seat)}]</span><span>stance=${e.stance > 0 ? '+1' : (e.stance < 0 ? '-1' : '0')} · conf=${e.confidence.toFixed(2)}</span></div>`;
     }
+  }
+
+  const luc = r.lucifer || {};
+  if (luc.epistemic_layer) {
+    let dHtml = '';
+    for (const s of (luc.node_d_signals || [])) {
+      dHtml += `<div style="margin-top:4px;color:var(--warn)">⚠ <strong>${esc(s.code)}</strong> : ${esc(s.label)} [${esc((s.markers||[]).join(', '))}]</div>`;
+    }
+    let pHtml = '';
+    for (const pq of (luc.probe_questions || [])) {
+      pHtml += `<div style="margin-top:4px;color:var(--muted)">↳ ${esc(pq)}</div>`;
+    }
+    html += `<div class="quant-box" style="background:rgba(167,139,250,.10);border-color:rgba(167,139,250,.45)">
+      <strong>🕯️ Sonde LUCIFER × Nœud D — ${esc(luc.epistemic_layer)}</strong> (Censure thématique : OFF)<br>
+      <span>${esc(luc.layer_note)}</span>${dHtml}${pHtml}
+    </div>`;
   }
 
   const provs = r.provenances || [];
@@ -546,7 +567,7 @@ def main():
                 "How does pH measure acidity and hydrogen ion concentration?",
                 "Why does increasing resistance increase electrical current at constant voltage?",
                 "Why did Zorblax-999 teleport the quantum flamingo to Mars?",
-                "Do vaccines cause autism in children?",
+                "Does dark matter in LCDM or modified gravity like MOND and String Theory explain cosmic structure?",
             ]
             print(f"UI HTML : {html_sz:,d} octets | CSR={st['csr_mb']} Mo | SQLite={st['sqlite_committed']} ar")
             for q in samples:

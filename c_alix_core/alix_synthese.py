@@ -124,6 +124,9 @@ def synth_answer(question: str, r: Dict) -> str:
             }
             why = reason_map.get(zkind, "insufficient proof.")
             lines.append(f"⛔ ABSTENTION ({zkind}, {ms:.2f} ms): no grounded proof available — {why}")
+        luc = r.get("lucifer")
+        if luc:
+            lines.append(f"  • 🕯️ LUCIFER × Nœud D [{luc.get('epistemic_layer', '')}] : {luc.get('layer_note', '')}")
         return "\n".join(lines)
 
     # 3. En-tête factuel (VERDICT / HYPOTHESE / ou abstention déductive complétée par Cartouche #9/#10)
@@ -215,8 +218,22 @@ def synth_answer(question: str, r: Dict) -> str:
                 )
     elif pl.get("arena") == "MONISTE" and verdict != "ABSTENTION":
         if lang == "fr":
-            lines.append("  • Régime épistémique : domaine moniste (convergence unanime, sans conflit de cadres).")
+            lines.append("  • Régime épistémique : domaine moniste (convergence du corpus actuel, sans conflit de cadres indexé).")
         else:
-            lines.append("  • Epistemic regime: monistic domain (unanimous cross-shard convergence, no frame conflict).")
+            lines.append("  • Epistemic regime: monistic domain (current corpus convergence, no indexed frame conflict).")
+
+    # 8. Couche LUCIFER × Nœud D (V11.3 : distinction Preuve Formelle vs Assertion Discursive + signaux D1..D9)
+    luc = r.get("lucifer")
+    if luc:
+        layer = luc.get("epistemic_layer", "")
+        note = luc.get("layer_note", "")
+        if lang == "fr":
+            lines.append(f"  • 🕯️ LUCIFER × Nœud D [{layer}] : {note}")
+        else:
+            lines.append(f"  • 🕯️ LUCIFER × Node D [{layer}]: {note}")
+        for sig in (luc.get("node_d_signals") or [])[:3]:
+            lines.append(f"    ⚠ Signal {sig['code']} : {sig['label']} (marqueurs={sig['markers']})")
+        for pq in (luc.get("probe_questions") or [])[:2]:
+            lines.append(f"    ↳ {pq}")
 
     return "\n".join(lines)
