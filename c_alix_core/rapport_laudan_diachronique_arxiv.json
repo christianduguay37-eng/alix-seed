@@ -1,0 +1,420 @@
+{
+  "elapsed_s": 80.82,
+  "total_arxiv_scanned": 3215335,
+  "matched_papers": 183171,
+  "arena_calibration": {
+    "IA": {
+      "tau_R": 0.313,
+      "tau_B": 0.655,
+      "tau_Z": 0.068,
+      "W": 80
+    },
+    "Cosmo": {
+      "tau_R": 0.164,
+      "tau_B": 0.436,
+      "tau_Z": 0.302,
+      "W": 80
+    }
+  },
+  "arena_frames": {
+    "IA": [
+      {
+        "attrib_id": 101,
+        "is_meta": false,
+        "name": "SVM_Kernels",
+        "seat": "SEAT_OPINION",
+        "claims": 2500,
+        "cm_total": 596,
+        "cm_resolved": 157,
+        "ad_hoc": 5,
+        "ext_bridges": 2007,
+        "emp_bridges": 1813,
+        "abst_temoin": 84,
+        "res_ratio": 0.263,
+        "ext_bridge_ratio": 0.803,
+        "abst_temoin_ratio": 0.034
+      },
+      {
+        "attrib_id": 102,
+        "is_meta": false,
+        "name": "RNN_LSTM",
+        "seat": "SEAT_ACTIVE",
+        "claims": 2500,
+        "cm_total": 656,
+        "cm_resolved": 240,
+        "ad_hoc": 1,
+        "ext_bridges": 2069,
+        "emp_bridges": 1888,
+        "abst_temoin": 65,
+        "res_ratio": 0.366,
+        "ext_bridge_ratio": 0.828,
+        "abst_temoin_ratio": 0.026
+      },
+      {
+        "attrib_id": 103,
+        "is_meta": false,
+        "name": "Transformer_Attn",
+        "seat": "SEAT_ACTIVE",
+        "claims": 2500,
+        "cm_total": 1069,
+        "cm_resolved": 373,
+        "ad_hoc": 6,
+        "ext_bridges": 1762,
+        "emp_bridges": 1945,
+        "abst_temoin": 119,
+        "res_ratio": 0.349,
+        "ext_bridge_ratio": 0.705,
+        "abst_temoin_ratio": 0.048
+      },
+      {
+        "attrib_id": 104,
+        "is_meta": false,
+        "name": "StateSpace_Mamba",
+        "seat": "SEAT_ACTIVE",
+        "claims": 2016,
+        "cm_total": 899,
+        "cm_resolved": 415,
+        "ad_hoc": 3,
+        "ext_bridges": 1834,
+        "emp_bridges": 1610,
+        "abst_temoin": 39,
+        "res_ratio": 0.462,
+        "ext_bridge_ratio": 0.91,
+        "abst_temoin_ratio": 0.019
+      },
+      {
+        "attrib_id": 105,
+        "is_meta": false,
+        "name": "NeuroSymbolic_Formal",
+        "seat": "SEAT_OPINION",
+        "claims": 2500,
+        "cm_total": 822,
+        "cm_resolved": 257,
+        "ad_hoc": 15,
+        "ext_bridges": 1926,
+        "emp_bridges": 1407,
+        "abst_temoin": 205,
+        "res_ratio": 0.313,
+        "ext_bridge_ratio": 0.77,
+        "abst_temoin_ratio": 0.082
+      },
+      {
+        "attrib_id": 4095,
+        "is_meta": true,
+        "name": "ALIX_EPISTEMIC_IA",
+        "seat": "SEAT_ACTIVE",
+        "claims": 5,
+        "cm_total": 0,
+        "cm_resolved": 3,
+        "ad_hoc": 0,
+        "ext_bridges": 5,
+        "emp_bridges": 5,
+        "abst_temoin": 0,
+        "res_ratio": 0.0,
+        "ext_bridge_ratio": 1.0,
+        "abst_temoin_ratio": 0.0
+      }
+    ],
+    "Cosmo": [
+      {
+        "attrib_id": 201,
+        "is_meta": false,
+        "name": "LCDM_DarkMatter",
+        "seat": "SEAT_ACTIVE",
+        "claims": 2500,
+        "cm_total": 391,
+        "cm_resolved": 73,
+        "ad_hoc": 6,
+        "ext_bridges": 1282,
+        "emp_bridges": 1641,
+        "abst_temoin": 208,
+        "res_ratio": 0.187,
+        "ext_bridge_ratio": 0.513,
+        "abst_temoin_ratio": 0.083
+      },
+      {
+        "attrib_id": 202,
+        "is_meta": false,
+        "name": "MOND_ModGravity",
+        "seat": "SEAT_REVOKED",
+        "claims": 2500,
+        "cm_total": 286,
+        "cm_resolved": 47,
+        "ad_hoc": 12,
+        "ext_bridges": 1723,
+        "emp_bridges": 1110,
+        "abst_temoin": 210,
+        "res_ratio": 0.164,
+        "ext_bridge_ratio": 0.689,
+        "abst_temoin_ratio": 0.084
+      },
+      {
+        "attrib_id": 203,
+        "is_meta": false,
+        "name": "StringTheory_AdSCFT",
+        "seat": "SEAT_OPINION",
+        "claims": 2500,
+        "cm_total": 259,
+        "cm_resolved": 25,
+        "ad_hoc": 3,
+        "ext_bridges": 1036,
+        "emp_bridges": 287,
+        "abst_temoin": 705,
+        "res_ratio": 0.097,
+        "ext_bridge_ratio": 0.414,
+        "abst_temoin_ratio": 0.282
+      },
+      {
+        "attrib_id": 204,
+        "is_meta": false,
+        "name": "LoopQuantumGravity",
+        "seat": "SEAT_ACTIVE",
+        "claims": 2500,
+        "cm_total": 203,
+        "cm_resolved": 40,
+        "ad_hoc": 6,
+        "ext_bridges": 1507,
+        "emp_bridges": 472,
+        "abst_temoin": 355,
+        "res_ratio": 0.197,
+        "ext_bridge_ratio": 0.603,
+        "abst_temoin_ratio": 0.142
+      },
+      {
+        "attrib_id": 4095,
+        "is_meta": true,
+        "name": "ALIX_EPISTEMIC_Cosmo",
+        "seat": "SEAT_ACTIVE",
+        "claims": 4,
+        "cm_total": 1,
+        "cm_resolved": 2,
+        "ad_hoc": 0,
+        "ext_bridges": 4,
+        "emp_bridges": 4,
+        "abst_temoin": 0,
+        "res_ratio": 2.0,
+        "ext_bridge_ratio": 1.0,
+        "abst_temoin_ratio": 0.0
+      }
+    ]
+  },
+  "arena_plurals": {
+    "IA": {
+      "is_pluralist": true,
+      "conflict_detected": true,
+      "active_count": 3,
+      "outside_count": 2,
+      "entries": [
+        {
+          "attrib_id": 103,
+          "frame": "Transformer_Attn",
+          "seat": "SEAT_ACTIVE",
+          "stance": 1,
+          "confidence": 0.9
+        },
+        {
+          "attrib_id": 104,
+          "frame": "StateSpace_Mamba",
+          "seat": "SEAT_ACTIVE",
+          "stance": -1,
+          "confidence": 0.8
+        },
+        {
+          "attrib_id": 105,
+          "frame": "NeuroSymbolic_Formal",
+          "seat": "SEAT_OPINION",
+          "stance": -1,
+          "confidence": 0.78
+        },
+        {
+          "attrib_id": 102,
+          "frame": "RNN_LSTM",
+          "seat": "SEAT_ACTIVE",
+          "stance": -1,
+          "confidence": 0.72
+        },
+        {
+          "attrib_id": 101,
+          "frame": "SVM_Kernels",
+          "seat": "SEAT_OPINION",
+          "stance": -1,
+          "confidence": 0.7
+        }
+      ]
+    },
+    "Cosmo": {
+      "is_pluralist": true,
+      "conflict_detected": true,
+      "active_count": 2,
+      "outside_count": 2,
+      "entries": [
+        {
+          "attrib_id": 201,
+          "frame": "LCDM_DarkMatter",
+          "seat": "SEAT_ACTIVE",
+          "stance": 1,
+          "confidence": 0.85
+        },
+        {
+          "attrib_id": 202,
+          "frame": "MOND_ModGravity",
+          "seat": "SEAT_REVOKED",
+          "stance": -1,
+          "confidence": 0.75
+        },
+        {
+          "attrib_id": 203,
+          "frame": "StringTheory_AdSCFT",
+          "seat": "SEAT_OPINION",
+          "stance": 1,
+          "confidence": 0.7
+        },
+        {
+          "attrib_id": 204,
+          "frame": "LoopQuantumGravity",
+          "seat": "SEAT_ACTIVE",
+          "stance": -1,
+          "confidence": 0.7
+        }
+      ]
+    }
+  },
+  "raw_totals_per_program": {
+    "SVM_Kernels": 5516,
+    "RNN_LSTM": 11584,
+    "Transformer_Attn": 110481,
+    "StateSpace_Mamba": 2016,
+    "NeuroSymbolic_Formal": 3322,
+    "LCDM_DarkMatter": 27415,
+    "MOND_ModGravity": 7308,
+    "StringTheory_AdSCFT": 19604,
+    "LoopQuantumGravity": 2716
+  },
+  "year_spans": {
+    "101": "1995-2026",
+    "102": "2004-2026",
+    "103": "2004-2026",
+    "104": "1996-2026",
+    "105": "1996-2026",
+    "201": "1995-2026",
+    "202": "1995-2026",
+    "203": "1995-2026",
+    "204": "1995-2026"
+  },
+  "transitions": {
+    "101": [
+      "1995:SEAT_OPINION"
+    ],
+    "102": [
+      "2004:SEAT_OPINION",
+      "2017:SEAT_ACTIVE",
+      "2017:SEAT_REVOKED",
+      "2018:SEAT_ACTIVE",
+      "2019:SEAT_PROBATION",
+      "2019:SEAT_REVOKED",
+      "2020:SEAT_ACTIVE",
+      "2020:SEAT_PROBATION",
+      "2021:SEAT_REVOKED",
+      "2021:SEAT_ACTIVE",
+      "2021:SEAT_PROBATION",
+      "2022:SEAT_REVOKED",
+      "2022:SEAT_ACTIVE",
+      "2023:SEAT_PROBATION",
+      "2023:SEAT_ACTIVE",
+      "2024:SEAT_PROBATION",
+      "2024:SEAT_ACTIVE",
+      "2025:SEAT_PROBATION",
+      "2025:SEAT_ACTIVE"
+    ],
+    "103": [
+      "2004:SEAT_OPINION",
+      "2020:SEAT_ACTIVE",
+      "2020:SEAT_REVOKED",
+      "2021:SEAT_ACTIVE",
+      "2021:SEAT_REVOKED",
+      "2022:SEAT_ACTIVE",
+      "2023:SEAT_PROBATION",
+      "2023:SEAT_ACTIVE",
+      "2023:SEAT_PROBATION",
+      "2024:SEAT_REVOKED",
+      "2024:SEAT_ACTIVE",
+      "2024:SEAT_PROBATION",
+      "2024:SEAT_REVOKED",
+      "2024:SEAT_ACTIVE",
+      "2024:SEAT_PROBATION",
+      "2025:SEAT_ACTIVE",
+      "2025:SEAT_PROBATION",
+      "2025:SEAT_ACTIVE",
+      "2025:SEAT_PROBATION",
+      "2025:SEAT_ACTIVE",
+      "2026:SEAT_PROBATION",
+      "2026:SEAT_ACTIVE",
+      "2026:SEAT_PROBATION",
+      "2026:SEAT_ACTIVE",
+      "2026:SEAT_PROBATION",
+      "2026:SEAT_REVOKED",
+      "2026:SEAT_ACTIVE"
+    ],
+    "104": [
+      "1996:SEAT_OPINION",
+      "2021:SEAT_ACTIVE",
+      "2024:SEAT_PROBATION",
+      "2024:SEAT_ACTIVE",
+      "2025:SEAT_PROBATION",
+      "2025:SEAT_ACTIVE",
+      "2025:SEAT_PROBATION",
+      "2025:SEAT_ACTIVE"
+    ],
+    "105": [
+      "1996:SEAT_OPINION"
+    ],
+    "201": [
+      "1995:SEAT_OPINION",
+      "2021:SEAT_PROBATION",
+      "2022:SEAT_ACTIVE",
+      "2023:SEAT_PROBATION",
+      "2024:SEAT_REVOKED",
+      "2024:SEAT_ACTIVE",
+      "2025:SEAT_PROBATION",
+      "2025:SEAT_REVOKED",
+      "2026:SEAT_ACTIVE"
+    ],
+    "202": [
+      "1995:SEAT_OPINION",
+      "1996:SEAT_ACTIVE",
+      "1997:SEAT_REVOKED",
+      "2001:SEAT_ACTIVE",
+      "2001:SEAT_REVOKED",
+      "2026:SEAT_PROBATION",
+      "2026:SEAT_REVOKED"
+    ],
+    "203": [
+      "1995:SEAT_OPINION"
+    ],
+    "204": [
+      "1995:SEAT_OPINION",
+      "2007:SEAT_ACTIVE",
+      "2007:SEAT_REVOKED",
+      "2009:SEAT_PROBATION",
+      "2010:SEAT_REVOKED",
+      "2010:SEAT_ACTIVE",
+      "2010:SEAT_REVOKED",
+      "2011:SEAT_PROBATION",
+      "2011:SEAT_REVOKED",
+      "2012:SEAT_ACTIVE",
+      "2012:SEAT_PROBATION",
+      "2013:SEAT_ACTIVE",
+      "2014:SEAT_PROBATION",
+      "2014:SEAT_ACTIVE",
+      "2015:SEAT_PROBATION",
+      "2015:SEAT_REVOKED",
+      "2016:SEAT_ACTIVE",
+      "2016:SEAT_REVOKED",
+      "2017:SEAT_PROBATION",
+      "2017:SEAT_REVOKED",
+      "2019:SEAT_ACTIVE",
+      "2024:SEAT_PROBATION",
+      "2024:SEAT_ACTIVE"
+    ]
+  }
+}

@@ -87,14 +87,23 @@ STOP_EN = {
 
 RE_WORD = re.compile(r"[a-z]{3,24}")
 
-# Patterns français (appliqués sur texte normalisé ASCII minuscules)
+# Patterns français (appliqués sur texte normalisé ASCII minuscules — tournures verbales + nominales encyclopédiques)
+_FR_DET = r"(?:une?\s+|la\s+|le\s+|les\s+|des\s+|du\s+|de la\s+|de l\s+|d\s+|l\s+|au\s+|aux\s+)?"
+_FR_NP  = r"([a-z]{3,22}(?:\s+(?:de|du|des|d|a|en)\s+[a-z]{3,20}|\s+[a-z]{3,20})?)"
+
 FR_PATTERNS: List[Tuple[re.Pattern, int]] = [
-    (re.compile(r"\b([a-z]{3,22}(?: [a-z]{3,20})?)\s+(?:provoque|entraine|cause|engendre|declenche|genere|induit|produit)\s+(?:une?\s+|la\s+|le\s+|les\s+|des\s+|l')?([a-z]{3,22}(?: [a-z]{3,20})?)"), REL_CAUSE),
-    (re.compile(r"\b([a-z]{3,22}(?: [a-z]{3,20})?)\s+(?:reduit|diminue|baisse|augmente|accroit|erode|affaiblit|renforce|favorise|stimule|ralentit|accelere)\s+(?:une?\s+|la\s+|le\s+|les\s+|des\s+|l')?([a-z]{3,22}(?: [a-z]{3,20})?)"), REL_CAUSE),
-    (re.compile(r"\b([a-z]{3,22}(?: [a-z]{3,20})?)\s+(?:implique|necessite|requiert|exige|suppose|depend de|repose sur)\s+(?:une?\s+|la\s+|le\s+|les\s+|des\s+|l')?([a-z]{3,22}(?: [a-z]{3,20})?)"), REL_IMPLIQUE),
-    (re.compile(r"\b([a-z]{3,22})\s+(?:est une?|designe une?|constitue une?)\s+([a-z]{3,22}(?: [a-z]{3,20})?)"), REL_IS_A),
-    (re.compile(r"\b([a-z]{3,22})\s+(?:fait partie de|appartient a|compose)\s+(?:la\s+|le\s+|les\s+|l'|du\s+|des\s+)?([a-z]{3,22})"), REL_PART_OF),
-    (re.compile(r"\b([a-z]{3,22})\s+(?:sert a|permet de|permet la|permet le|permet l')\s*([a-z]{3,22})"), REL_USED_FOR),
+    # Causalité verbale directe
+    (re.compile(rf"\b([a-z]{{3,22}})\s+(?:provoque|entraine|cause|engendre|declenche|genere|induit|produit)\s+{_FR_DET}{_FR_NP}"), REL_CAUSE),
+    (re.compile(rf"\b([a-z]{{3,22}})\s+(?:reduit|diminue|baisse|augmente|accroit|erode|affaiblit|renforce|favorise|stimule|ralentit|accelere|affecte)\s+{_FR_DET}{_FR_NP}"), REL_CAUSE),
+    # Tournures nominales causales typiques du français ("est la perte du...", "se traduit par une augmentation de...", "entraine une baisse du...")
+    (re.compile(rf"\b([a-z]{{3,22}})\s+(?:est|correspond a|se traduit par|conduit a|mene a|aboutit a|provoque|entraine)\s+(?:la\s+|le\s+|une?\s+)?(?:perte|baisse|hausse|augmentation|diminution|reduction|chute|erosion|croissance|elevation|baisse)\s+(?:du|de la|des|de|d)\s+{_FR_NP}"), REL_CAUSE),
+    # Implication / dépendance / utilisation
+    (re.compile(rf"\b([a-z]{{3,22}})\s+(?:implique|necessite|requiert|exige|suppose|depend de|repose sur)\s+{_FR_DET}{_FR_NP}"), REL_IMPLIQUE),
+    (re.compile(rf"\b([a-z]{{3,22}})\s+(?:utilise|en utilisant|consomme|absorbe|transforme|convertit)\s+{_FR_DET}{_FR_NP}"), REL_USED_FOR),
+    # Définitions & taxonomie (article indéfini ET défini)
+    (re.compile(rf"\b([a-z]{{3,22}})\s+(?:est une?|est le|est la|designe une?|designe le|designe la|constitue une?)\s+{_FR_NP}"), REL_IS_A),
+    (re.compile(rf"\b([a-z]{{3,22}})\s+(?:fait partie de|appartient a|compose)\s+{_FR_DET}([a-z]{{3,22}})"), REL_PART_OF),
+    (re.compile(rf"\b([a-z]{{3,22}})\s+(?:sert a|permet de|permet la|permet le|permet aux|permet a)\s+(?:[a-z]{{3,20}}\s+de\s+)?{_FR_NP}"), REL_USED_FOR),
 ]
 
 # Patterns anglais causaux / scientifiques OpenStax (appliqués sur texte normalisé ASCII minuscules)
@@ -141,10 +150,10 @@ def ingest_wikipedia_fr(triples: Counter) -> int:
         for title, txt in zip(titles, texts):
             if not txt:
                 continue
-            head_txt = norm_ascii(txt[:900])
+            head_txt = norm_ascii(txt[:2200])
             t_norm = clean_term(norm_ascii(title or ""), STOP_FR, sing_fr=True)
 
-            # 1. Patterns directs sur l'introduction de l'article
+            # 1. Patterns directs sur les 2 200 premiers caractères de l'article
             for rx, rel in FR_PATTERNS:
                 for m in rx.finditer(head_txt):
                     s = clean_term(m.group(1), STOP_FR, sing_fr=True)
@@ -152,10 +161,12 @@ def ingest_wikipedia_fr(triples: Counter) -> int:
                     if s and d and s != d:
                         triples[(s, rel, d)] += 1
                         added += 1
-                    # Si l'objet est un syntagme de 2 mots (ex: "pouvoir achat"), relier aussi les 2 têtes
-                    d_words = [w for w in RE_WORD.findall(m.group(2)) if w not in STOP_FR]
+                    # Si l'objet est un syntagme nominal (ex: "pouvoir d achat", "augmentation des prix"),
+                    # relier aussi le 2e nom significatif au sujet ET au 1er nom !
+                    d_words = [clean_term(w, STOP_FR, sing_fr=True) for w in RE_WORD.findall(m.group(2))]
+                    d_words = [w for w in d_words if w]
                     if s and len(d_words) >= 2:
-                        d2 = clean_term(d_words[1], STOP_FR, sing_fr=True)
+                        d2 = d_words[1]
                         if d2 and d2 != s and d2 != d:
                             triples[(s, rel, d2)] += 1
                             if d:
@@ -163,17 +174,21 @@ def ingest_wikipedia_fr(triples: Counter) -> int:
                                 added += 1
                             added += 1
 
-            # 2. Ancrage titre -> concepts causaux clés de la première phrase
+            # 2. Ancrage titre -> concepts causaux / définitionnels clés des 2 premières phrases
             if t_norm:
-                first_sent = head_txt.split(".")[0][:320]
-                if any(v in first_sent for v in ("provoque", "entraine", "reduit", "diminue", "augmente", "cause", "implique")):
-                    for w in RE_WORD.findall(first_sent):
-                        cw = clean_term(w, STOP_FR, sing_fr=True)
-                        if cw and cw != t_norm:
-                            # Garder seulement si mot adjacent à un verbe causal
-                            if re.search(rf"(?:provoque|entraine|reduit|diminue|augmente|cause|implique|baisse)\s+(?:\w+\s+){{0,4}}{re.escape(cw)}", first_sent):
-                                triples[(t_norm, REL_CAUSE, cw)] += 2
-                                added += 2
+                lead = " ".join(head_txt.split(".")[:2])[:520]
+                for m_nom in re.finditer(
+                    r"(?:perte|baisse|hausse|augmentation|diminution|reduction|chute|erosion|provoque|entraine|reduit|diminue|augmente|cause|implique|se traduit par|correspond a|permet|utilise)\s+([a-z\s]{4,60})",
+                    lead,
+                ):
+                    seg_words = [clean_term(w, STOP_FR, sing_fr=True) for w in RE_WORD.findall(m_nom.group(1))]
+                    seg_words = [w for w in seg_words if w and w != t_norm][:3]
+                    for sw in seg_words:
+                        triples[(t_norm, REL_CAUSE, sw)] += 2
+                        added += 2
+                    if len(seg_words) >= 2 and seg_words[0] != seg_words[1]:
+                        triples[(seg_words[0], REL_PART_OF, seg_words[1])] += 1
+                        added += 1
     return added
 
 
@@ -213,17 +228,27 @@ def ingest_openstax_causal(triples: Counter) -> int:
 
 
 def main():
+    import argparse
+    parser = argparse.ArgumentParser(description="Forge shard causal EN/FR (OpenStax + Wikipedia FR)")
+    parser.add_argument("--shard-id", type=int, default=8, help="ID du shard KSILSHD4 (ex: 8 ou 9)")
+    parser.add_argument("--name", type=str, default="causal_fr", help="Nom court du shard")
+    parser.add_argument("--fr-only", action="store_true", help="Ingérer uniquement Wikipédia FR (évite de dupliquer OpenStax)")
+    args = parser.parse_args()
+
     t0 = time.perf_counter()
     print("=" * 82)
-    print("FORGE SHARD 08 — CAUSALITE SCIENTIFIQUE (OPENSTAX) & FRANCAIS (WIKI FR)")
+    print(f"FORGE SHARD {args.shard_id:02d} ({args.name}) — CAUSALITE & FRANCAIS NOMINAL")
     print("=" * 82)
 
     triples: Counter = Counter()
     n_fr = ingest_wikipedia_fr(triples)
     print(f"  [1/2] Wikipedia FR (150k articles) : +{n_fr:,} occurrences ({time.perf_counter()-t0:.1f}s)")
 
-    n_en = ingest_openstax_causal(triples)
-    print(f"  [2/2] OpenStax Causal (31k textes) : +{n_en:,} occurrences ({time.perf_counter()-t0:.1f}s)")
+    if not args.fr_only:
+        n_en = ingest_openstax_causal(triples)
+        print(f"  [2/2] OpenStax Causal (31k textes) : +{n_en:,} occurrences ({time.perf_counter()-t0:.1f}s)")
+    else:
+        print("  [2/2] Mode --fr-only actif (OpenStax deja scelle dans shard_08)")
 
     print(f"  Total triplets uniques bruts : {len(triples):,}")
 
@@ -239,9 +264,9 @@ def main():
     print(f"  Triplets retenus (freq >= 2) : {kept:,} sur {len(by_src):,} noeuds sources")
 
     builder = ShardBuilderV4(
-        shard_id=8,
-        name="causal_fr",
-        domain_desc="causalite scientifique openstax francais wikipedia fr economie sociologie physique biologie",
+        shard_id=args.shard_id,
+        name=args.name,
+        domain_desc="causalite scientifique openstax francais nominal wikipedia fr economie sociologie physique biologie",
         shard_flags=FLAG_SHARD_NORMAL,
     )
     for s, lst in by_src.items():
@@ -255,10 +280,10 @@ def main():
             builder.add_edge(sloc, dgid, rel, weight=w, hops=1, flags=FLAG_VALID)
 
     meta = builder.write_to_disk(CERVEAU_DIR)
-    print(f"  Shard 08 ecrit : {meta['nodes']:,} noeuds | {meta['edges']:,} aretes | {meta['total_mb']:.2f} Mo en {meta['build_s']:.2f}s")
+    print(f"  Shard {args.shard_id:02d} ecrit : {meta['nodes']:,} noeuds | {meta['edges']:,} aretes | {meta['total_mb']:.2f} Mo en {meta['build_s']:.2f}s")
 
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
-    shards = [sh for sh in manifest["shards"] if sh["shard_id"] != 8]
+    shards = [sh for sh in manifest["shards"] if sh["shard_id"] != args.shard_id]
     shards.append(meta)
     shards.sort(key=lambda x: x["shard_id"])
     manifest["shards"] = shards
@@ -270,7 +295,7 @@ def main():
     tmp.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
     tmp.replace(MANIFEST_PATH)
 
-    print(f"OK SHARD 08 SCELLE | Total Cerveau V4 : {manifest['total_nodes']:,} noeuds | {manifest['total_edges']:,} aretes | {time.perf_counter()-t0:.1f}s")
+    print(f"OK SHARD {args.shard_id:02d} SCELLE | Total Cerveau V4 : {manifest['total_nodes']:,} noeuds | {manifest['total_edges']:,} aretes | {time.perf_counter()-t0:.1f}s")
 
 
 if __name__ == "__main__":

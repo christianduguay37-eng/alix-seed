@@ -1,9 +1,9 @@
 {
   "version": "ALIX_CERVEAU_V4.0",
   "built_at": "2026-12-01 16:23:03",
-  "total_nodes": 4782783,
-  "total_edges": 9254501,
-  "total_mb": 1002.77,
+  "total_nodes": 4805473,
+  "total_edges": 9294634,
+  "total_mb": 1006.33,
   "build_s": 84.76,
   "shards": [
     {
@@ -135,6 +135,20 @@
       "build_s": 0.02
     },
     {
+      "shard_id": 9,
+      "name": "fr_nominal",
+      "domain_desc": "causalite scientifique openstax francais nominal wikipedia fr economie sociologie physique biologie",
+      "shard_flags": 0,
+      "stem": "shard_09_fr_nominal",
+      "nodes": 22690,
+      "edges": 40133,
+      "node_cap": 22690,
+      "edge_cap": 40133,
+      "ht_cap": 65536,
+      "total_mb": 3.56,
+      "build_s": 0.03
+    },
+    {
       "shard_id": 99,
       "name": "imaginaire",
       "domain_desc": "sanctuaire imaginaire temporia romans mythes litterature fiction etanche",
@@ -149,5 +163,5 @@
       "build_s": 0.01
     }
   ],
-  "updated_at": "2026-12-07 00:49:49"
+  "updated_at": "2026-12-07 00:59:31"
 }
