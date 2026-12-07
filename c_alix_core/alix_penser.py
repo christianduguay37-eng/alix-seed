@@ -53,6 +53,23 @@ def print_thought(q: str, r: dict):
         for t in r["tensions"]:
             print(f"  ! {t['a']} <-> {t['b']}  [{t['kind']}]")
 
+    pl = r.get("plural")
+    if pl and pl.get("is_pluralist"):
+        conf_lbl = "OUI (CONFLIT_DE_CADRES)" if pl["conflict_detected"] else "NON (consensus actif)"
+        print(f"PLURALISME LAUDAN (Cartouche #9 | {pl['arena']}) :")
+        print(f"  Conflit={conf_lbl} | sieges_actifs={pl['active_count']} | hors_verdict_visibles={pl['outside_count']}")
+        for e in pl["entries"]:
+            tag = "VOTE" if e["seat"] in ("SEAT_ACTIVE", "SEAT_PROBATION") else "HORS_VERDICT"
+            st_lbl = "+1" if e["stance"] > 0 else ("-1" if e["stance"] < 0 else " 0")
+            print(f"  * [{e['seat']:<14} | {tag:<12}] {e['frame']:<25} stance={st_lbl} conf={e['confidence']:.2f}")
+        b2 = pl.get("bourdieu_2hop")
+        if b2 and b2.get("hits"):
+            print(f"  CHAMP BOURDIEU 2-HOP (Invariant I4 : {b2['indep_relnodes']} champs independants | Noisy-OR={b2['noisy_or']:.3f}) :")
+            for h in b2["hits"][:3]:
+                print(f"    -> ({h['rel']}) <-> {h['peer']} (w={h['score']:.3f})")
+    elif pl and pl.get("arena") == "MONISTE" and r["verdict"] != "ABSTENTION":
+        print("REGIME    : DOMAINE MONISTE (verdict unanime cross-shard, hors pluralisme de cadres)")
+
 
 def print_zeros_summary():
     if not ZEROS_LOG_PATH.exists():
@@ -84,8 +101,10 @@ def main():
     else:
         qs = [
             "Why does a green plant grow slower in the shade than in sunlight?",
+            "Pourquoi l'inflation réduit-elle le pouvoir d'achat des travailleurs?",
             "How does ideology reproduce social class inequality between rich and poor in society?",
-            "What is the relationship between democracy, freedom, and justice?",
+            "Should modern AI rely on Transformers or State Space Models like Mamba and Neuro-Symbolic verification?",
+            "Does dark matter in LCDM or modified gravity like MOND and String Theory explain cosmic structure?",
             "Why did Zorblax-999 teleport the quantum flamingo to Mars?",
         ]
     for q in qs:

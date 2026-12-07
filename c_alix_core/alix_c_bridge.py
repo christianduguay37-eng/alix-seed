@@ -545,6 +545,7 @@ class AlixCCoreBridge:
             raise RuntimeError(f"Échec montage alix_core.dll sur {brain_dir}")
 
         self.vl = AlixVarsLaudanBridge(dll_path=dll_path, lib=self._lib, load_path=VL_BIN_PATH if VL_BIN_PATH.exists() else None)
+        self._vl_frames_cache = {f["attrib_id"]: f for f in self.vl.list_frames()} if self.vl else {}
 
     def stats(self) -> AlixCartStats:
         st = AlixCartStats()
@@ -795,7 +796,7 @@ class AlixCCoreBridge:
         )
         verdicts = {0: "ABSTENTION", 1: "HYPOTHESE", 2: "VERDICT"}
         def _s(b): return b.decode("utf-8", errors="ignore").strip()
-        return {
+        res_dict = {
             "verdict": verdicts.get(int(rep.verdict_code), "INCONNU"),
             "confidence": round(float(rep.confidence), 3),
             "intent": _s(rep.intent),
@@ -845,6 +846,89 @@ class AlixCCoreBridge:
             "inv_doc_hits": int(rep.inv_doc_hits),
             "inv_samples": [_s(rep.inv_sample_labels[i].value) for i in range(rep.inv_sample_count)],
         }
+        res_dict["plural"] = self.eval_question_plural(question, res_dict)
+        return res_dict
+
+    def eval_question_plural(self, question: str, think_res: dict) -> dict:
+        """Route automatiquement la question vers Cartouche #9 (moniste vs arène pluraliste + Bourdieu 2-hop)."""
+        empty = {"is_pluralist": False, "arena": "MONISTE", "conflict_detected": False, "active_count": 0, "outside_count": 0, "entries": [], "bourdieu_2hop": None}
+        if not getattr(self, "vl", None) or not self._vl_frames_cache:
+            return empty
+        if think_res.get("zero_kind") == "ABST_NEANT" or think_res.get("anchors_found", 0) == 0:
+            empty["arena"] = "NEANT"
+            return empty
+
+        ql = question.lower()
+        # Détecter l'arène pluraliste (sinon domaine moniste physique/bio/chimie)
+        is_cosmo = bool(re.search(r"\b(dark matter|matiere noire|matière noire|dark energy|energie noire|lcdm|lambda-cdm|mond|modified gravity|string theory|theorie des cordes|théorie des cordes|quantum gravity|gravite quantique|gravité quantique|loop quantum|hubble tension|cosmolog|ads/cft)\b", ql))
+        is_ia = bool(re.search(r"\b(transformer|transformers|self-attention|attention|llm|llms|mamba|state space|lstm|rnn|svm|kernel|neuro-symbolic|neurosymbolic|deep learning|neural network|reseau de neurones|architecture ia|sequence model)\b", ql))
+        is_soc = bool(re.search(r"\b(ideolog|social class|classe sociale|inequalit|inegalit|inégalit|stratification|society|societe|société|bourgeoisie|proletariat|power|pouvoir|travailleur|workers?|inflation|capitalis|democrac|democratie|démocratie|patriarch|gender|racism|marx|weber|durkheim|bourdieu|habitus|freedom|justice|rich|poor)\b", ql))
+
+        if not (is_cosmo or is_ia or is_soc):
+            return empty
+
+        def _conf(aid: int, floor: float = 0.55) -> float:
+            f = self._vl_frames_cache.get(aid)
+            if not f:
+                return floor
+            # Confiance dérivée des vraies métriques du corpus (résolution + ancrage empirique)
+            emp_bonus = min(0.25, 0.05 * (1.0 if f["emp_bridges"] > 0 else 0.0) + 0.04 * min(5, f["emp_bridges"] // 10))
+            return round(min(0.95, max(floor, 0.45 + 0.35 * f["res_ratio"] + emp_bonus)), 3)
+
+        bourdieu_2hop = None
+        if is_cosmo:
+            arena = "Cosmologie_Gravite (ArXiv 1995-2026)"
+            dom = AVAR_DOM_PHILO
+            # Axe : modèle standard géométrique/matière noire (+1) vs alternatives modifiées/quantiques (-1)
+            claims = [
+                (201, +1, _conf(201, 0.62)),
+                (204, -1, _conf(204, 0.60)),
+                (202, -1, _conf(202, 0.58)),
+                (203, +1, _conf(203, 0.55)),
+            ]
+        elif is_ia:
+            arena = "Architectures_IA (ArXiv 1995-2026)"
+            dom = AVAR_DOM_SOCIAL
+            # Axe : attention quadratique dense (+1) vs alternatives linéaires/récurrentes/symboliques (-1)
+            claims = [
+                (103, +1, _conf(103, 0.65)),
+                (104, -1, _conf(104, 0.65)),
+                (102, -1, _conf(102, 0.62)),
+                (105, -1, _conf(105, 0.58)),
+                (101, -1, _conf(101, 0.55)),
+            ]
+        else:
+            arena = "Sociologie_Structure (OpenStax 426 ch)"
+            dom = AVAR_DOM_SOCIAL
+            # Axe : stabilisation/cohésion fonctionnelle (+1) vs reproduction de conflits/inégalités (-1)
+            claims = [
+                (3, +1, _conf(3, 0.62)),  # Functionalism_Durkheim
+                (1, -1, _conf(1, 0.65)),  # Conflict_Marx
+                (2, -1, _conf(2, 0.65)),  # Weberian
+                (6, -1, _conf(6, 0.60)),  # Bourdieu_Field
+                (5, -1, _conf(5, 0.65)),  # Feminist_Theory
+                (9, +1, _conf(9, 0.52)),  # Social_Darwinism_Spencer (hors verdict OPINION)
+            ]
+            # Sonde 2-hop Bourdieu (Invariant I4) sur le nœud social pertinent (IDs 0..5 dans alix_vars_laudan.bin)
+            entity_match = [
+                (0, r"\b(worker|workers|travailleur|proletariat|working class|poor)\b"),
+                (1, r"\b(elite|bourgeoisie|rich|upper class|ruling)\b"),
+                (3, r"\b(minorities|women|marginalized|inequalit|inegalit|inégalit)\b"),
+                (4, r"\b(institution|ideolog|state|democracy|democratie|démocratie|bureaucrac)\b"),
+                (5, r"\b(capital|wealth|achat|pouvoir|inflation)\b"),
+                (2, r"\b(society|societe|société|individual|citizen|citoyen)\b"),
+            ]
+            for nid, pat in entity_match:
+                if re.search(pat, ql):
+                    q2 = self.vl.query_2hop(nid, max_hits=6)
+                    if q2["indep_relnodes"] > 0:
+                        bourdieu_2hop = q2
+                    break
+
+        rep_pl = self.vl.eval_plural(dom, claims)
+        rep_pl["arena"] = arena
+        rep_pl["bourdieu_2hop"] = bourdieu_2hop
+        return rep_pl
 
     def close(self):
         if getattr(self, "vl", None):
