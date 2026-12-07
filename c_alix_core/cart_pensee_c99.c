@@ -266,17 +266,30 @@ typedef struct {
     float    conf;       /* maillon faible escompté : min_e(conf_e * gamma) */
 } ValidPath;
 
-/* V11.0 : Résolution transparente d'un pont d'identité haute confiance (AT_EGAL_A >= 0.97, ex: FR<->EN) */
-static uint32_t csr_find_canon_equiv(const AlixCSRCtx *c, uint32_t d) {
-    if (!c || d >= c->n_dense) return 0xFFFFFFFFu;
+/* V12.0 : Résolution transparente jusqu'à 3 équivalents bilingues canoniques (AT_EGAL_A >= 0.97, shard lexique) */
+static int csr_find_canon_equivs(const AlixCSRCtx *c, uint32_t d, uint32_t out_eq[3]) {
+    if (!c || d >= c->n_dense) return 0;
+    int cnt = 0;
     uint32_t f0 = c->fwd_off[d], f1 = c->fwd_off[d + 1];
-    for (uint32_t fe = f0; fe < f1 && fe < f0 + 8; fe++) {
+    for (uint32_t fe = f0; fe < f1 && fe < f0 + 16 && cnt < 3; fe++) {
         if (c->fwd_e[fe].conf < 0.97f) break;
         if (c->fwd_e[fe].atom == AT_EGAL_A && c->fwd_e[fe].nbr != d) {
-            return c->fwd_e[fe].nbr;
+            uint32_t nb = c->fwd_e[fe].nbr;
+            int dup = 0;
+            for (int k = 0; k < cnt; k++) if (out_eq[k] == nb) { dup = 1; break; }
+            if (!dup) out_eq[cnt++] = nb;
         }
     }
-    return 0xFFFFFFFFu;
+    return cnt;
+}
+
+static inline int dense_matches_anc(
+    uint32_t m, uint32_t d_main, uint32_t d_alt, const uint32_t d_eq[3], int n_eq
+) {
+    if (m == d_main) return 1;
+    if (d_alt != 0xFFFFFFFFu && m == d_alt) return 1;
+    for (int k = 0; k < n_eq; k++) if (m == d_eq[k]) return 1;
+    return 0;
 }
 
 /* Collecte équilibrée jusqu'à max_out voisins (avant + arrière) sans jamais affamer rev_e ! */
@@ -349,12 +362,13 @@ ALIX_API int alix_engine_think(
     uint8_t intent_id = 0;
     uint32_t imask = detect_intent_and_mask(question, out_report->scale, out_report->intent, &intent_id);
 
-    /* Extraction des ancres lexicales + résolution dense triple (forme exacte + lemme singulier + équivalent bilingue AT_EGAL_A) */
+    /* Extraction des ancres lexicales + résolution dense multi-équivalents (forme exacte + lemme + jusqu'à 3 ponts FR<->EN) */
     char     raw_anc[ALIX_THINK_MAX_ANCHORS][48];
     uint64_t anc_gid[ALIX_THINK_MAX_ANCHORS];
     uint32_t anc_dense[ALIX_THINK_MAX_ANCHORS];
     uint32_t anc_dense_alt[ALIX_THINK_MAX_ANCHORS];
-    uint32_t anc_dense_eq[ALIX_THINK_MAX_ANCHORS];
+    uint32_t anc_dense_eq[ALIX_THINK_MAX_ANCHORS][3];
+    int      anc_neq[ALIX_THINK_MAX_ANCHORS];
     int      anc_ok[ALIX_THINK_MAX_ANCHORS];
     int      n_anc = 0;
 
@@ -402,7 +416,8 @@ ALIX_API int alix_engine_think(
         anc_gid[n_anc] = 0ULL;
         anc_dense[n_anc] = 0xFFFFFFFFu;
         anc_dense_alt[n_anc] = 0xFFFFFFFFu;
-        anc_dense_eq[n_anc] = 0xFFFFFFFFu;
+        anc_dense_eq[n_anc][0] = anc_dense_eq[n_anc][1] = anc_dense_eq[n_anc][2] = 0xFFFFFFFFu;
+        anc_neq[n_anc] = 0;
         anc_ok[n_anc] = 0;
 
         uint64_t g_exact = 0ULL, g_stem = 0ULL;
@@ -453,14 +468,17 @@ ALIX_API int alix_engine_think(
             alix_zlog_append(&zlog, 0xFFFFFFFFu, 0xFFFFFFFFu, ALIX_ABST_NEANT, ALIX_ZSTAGE_ANCHOR,
                              255, 255, 0, intent_id, dom_id, q_hash);
         }
-        /* V11.0 : Résolution transparente d'équivalent canonique (AT_EGAL_A >= 0.97, pont FR<->EN) */
+        /* V12.0 : Résolution transparente jusqu'à 3 équivalents bilingues canoniques (AT_EGAL_A >= 0.97) */
         if (anc_ok[n_anc] && csr) {
-            uint32_t eq = csr_find_canon_equiv(csr, anc_dense[n_anc]);
-            if (eq == 0xFFFFFFFFu && anc_dense_alt[n_anc] != 0xFFFFFFFFu) {
-                eq = csr_find_canon_equiv(csr, anc_dense_alt[n_anc]);
+            uint32_t tmp_eq[3];
+            int ne = csr_find_canon_equivs(csr, anc_dense[n_anc], tmp_eq);
+            if (ne == 0 && anc_dense_alt[n_anc] != 0xFFFFFFFFu) {
+                ne = csr_find_canon_equivs(csr, anc_dense_alt[n_anc], tmp_eq);
             }
-            if (eq != 0xFFFFFFFFu && eq != anc_dense[n_anc] && eq != anc_dense_alt[n_anc]) {
-                anc_dense_eq[n_anc] = eq;
+            for (int k = 0; k < ne && anc_neq[n_anc] < 3; k++) {
+                if (tmp_eq[k] != anc_dense[n_anc] && tmp_eq[k] != anc_dense_alt[n_anc]) {
+                    anc_dense_eq[n_anc][anc_neq[n_anc]++] = tmp_eq[k];
+                }
             }
         }
         n_anc++;
@@ -497,24 +515,29 @@ ALIX_API int alix_engine_think(
     int n_proposed = 0, n_submitted = 0;
 
     if (csr && n_anc >= 2) {
-        /* Pré-collecte équilibrée (max 320 arêtes/ancre = forme exacte + lemme singulier + équivalent bilingue AT_EGAL_A) */
-        const int EDGE_CAP = 320;
+        /* Pré-collecte équilibrée (max 384 arêtes/ancre = forme exacte + lemme singulier + jusqu'à 3 équivalents bilingues) */
+        const int EDGE_CAP = 384;
         CSREdge *anc_e = (CSREdge *)calloc((size_t)n_anc * (size_t)EDGE_CAP, sizeof(CSREdge));
         int anc_ne[ALIX_THINK_MAX_ANCHORS];
         for (int i = 0; i < n_anc; i++) {
             if (!anc_ok[i]) { anc_ne[i] = 0; continue; }
             int n_tot = 0;
             int has_alt = (anc_dense_alt[i] != 0xFFFFFFFFu);
-            int has_eq  = (anc_dense_eq[i]  != 0xFFFFFFFFu);
-            int cap_main = (has_alt && has_eq) ? 112 : ((has_alt || has_eq) ? 160 : EDGE_CAP);
+            int neq = anc_neq[i];
+            int slots = 1 + (has_alt ? 1 : 0) + neq;
+            int cap_main = (slots == 1) ? EDGE_CAP : ((slots == 2) ? 192 : 128);
             n_tot += gather_bidir_edges(csr, anc_dense[i], imask, anc_e + i * EDGE_CAP + n_tot, cap_main);
             if (has_alt && n_tot < EDGE_CAP) {
-                int cap_a = has_eq ? 96 : (EDGE_CAP - n_tot);
+                int cap_a = (neq > 0) ? 96 : (EDGE_CAP - n_tot);
                 if (cap_a > EDGE_CAP - n_tot) cap_a = EDGE_CAP - n_tot;
                 n_tot += gather_bidir_edges(csr, anc_dense_alt[i], imask, anc_e + i * EDGE_CAP + n_tot, cap_a);
             }
-            if (has_eq && n_tot < EDGE_CAP) {
-                n_tot += gather_bidir_edges(csr, anc_dense_eq[i], imask, anc_e + i * EDGE_CAP + n_tot, EDGE_CAP - n_tot);
+            for (int k = 0; k < neq && n_tot < EDGE_CAP; k++) {
+                int rem_eq = neq - k;
+                int cap_e = (EDGE_CAP - n_tot) / rem_eq;
+                if (cap_e > 96) cap_e = 96;
+                if (cap_e < 16) cap_e = EDGE_CAP - n_tot;
+                n_tot += gather_bidir_edges(csr, anc_dense_eq[i][k], imask, anc_e + i * EDGE_CAP + n_tot, cap_e);
             }
             anc_ne[i] = n_tot;
         }
@@ -531,11 +554,9 @@ ALIX_API int alix_engine_think(
                 int nj = anc_ne[j];
                 int pair_hits = 0;
 
-                /* 1 saut direct : i --[r1]--> j (inclut les variantes singulier + équivalent bilingue) */
+                /* 1 saut direct : i --[r1]--> j (inclut les variantes singulier + jusqu'à 3 équivalents bilingues) */
                 for (int a = 0; a < ni; a++) {
-                    if (ei[a].nbr == anc_dense[j] ||
-                        (anc_dense_alt[j] != 0xFFFFFFFFu && ei[a].nbr == anc_dense_alt[j]) ||
-                        (anc_dense_eq[j]  != 0xFFFFFFFFu && ei[a].nbr == anc_dense_eq[j])) {
+                    if (dense_matches_anc(ei[a].nbr, anc_dense[j], anc_dense_alt[j], anc_dense_eq[j], anc_neq[j])) {
                         n_proposed++; n_submitted++;
                         float cf = ei[a].conf * ALIX_GAMMA[ei[a].atom];
                         if (n_vpaths < 128) {
@@ -552,9 +573,8 @@ ALIX_API int alix_engine_think(
                 /* 2 sauts meet-in-the-middle : i --[r1]--> M <--[r2_from_j]-- j */
                 for (int a = 0; a < ni; a++) {
                     uint32_t m = ei[a].nbr;
-                    if (m == anc_dense[i] || m == anc_dense[j] ||
-                        m == anc_dense_alt[i] || m == anc_dense_alt[j] ||
-                        m == anc_dense_eq[i]  || m == anc_dense_eq[j]) continue;
+                    if (dense_matches_anc(m, anc_dense[i], anc_dense_alt[i], anc_dense_eq[i], anc_neq[i]) ||
+                        dense_matches_anc(m, anc_dense[j], anc_dense_alt[j], anc_dense_eq[j], anc_neq[j])) continue;
 
                     /* Garde G6 HUB sur le relais intermédiaire M ! */
                     if (!alix_guard_g6_hub(csr->in_deg[m], csr->out_deg[m], csr->hub_p999, 0)) {
@@ -609,10 +629,7 @@ ALIX_API int alix_engine_think(
                     }
                 }
 
-                /* V11.0 — 3 sauts meet-in-the-middle ultra-contrôlé (i --[r1]--> M1 --[r2]--> M2 <--[r3_from_j]-- j) :
-                 * Déclenché uniquement si la paire (i, j) a < 2 chemins en 1-2 sauts !
-                 * Garde G6 STRICTE (`hub_p99` sur M1 et M2), double composition associative ALIX_COMP[1024],
-                 * garde G4 ALIX_MAX_HOPS32, et rejet des chaînes 3-sauts purement ConceptNet (s02). */
+                /* V11.0/V12.0 — 3 sauts meet-in-the-middle ultra-contrôlé */
                 if (pair_hits < 2 && n_vpaths < 124) {
                     uint32_t strict_hub = csr->hub_p99 > 0 ? csr->hub_p99 : 25u;
                     int lim_i = ni < 24 ? ni : 24;
@@ -623,21 +640,21 @@ ALIX_API int alix_engine_think(
                     for (int a = 0; a < lim_i && added3 < 2 && n_vpaths < 128; a++) {
                         uint32_t m1 = ei[a].nbr;
                         uint8_t r1 = ei[a].atom;
-                        if (r1 == AT_EGAL_A) continue; /* déjà couvert par anc_dense_eq */
-                        if (m1 == anc_dense[i] || m1 == anc_dense[j] ||
-                            m1 == anc_dense_alt[i] || m1 == anc_dense_alt[j] ||
-                            m1 == anc_dense_eq[i]  || m1 == anc_dense_eq[j]) continue;
+                        if (r1 == AT_EGAL_A) continue;
+                        if (dense_matches_anc(m1, anc_dense[i], anc_dense_alt[i], anc_dense_eq[i], anc_neq[i]) ||
+                            dense_matches_anc(m1, anc_dense[j], anc_dense_alt[j], anc_dense_eq[j], anc_neq[j])) continue;
                         if (!alix_guard_g6_hub(csr->in_deg[m1], csr->out_deg[m1], strict_hub, 0)) continue;
 
                         int nm1 = gather_bidir_edges(csr, m1, imask, m1_e, 24);
                         for (int k = 0; k < nm1 && added3 < 2 && n_vpaths < 128; k++) {
                             uint32_t m2 = m1_e[k].nbr;
-                            if (m2 == m1 || m2 == anc_dense[i] || m2 == anc_dense[j] ||
-                                m2 == anc_dense_alt[i] || m2 == anc_dense_alt[j] ||
-                                m2 == anc_dense_eq[i]  || m2 == anc_dense_eq[j]) continue;
+                            if (m2 == m1 ||
+                                dense_matches_anc(m2, anc_dense[i], anc_dense_alt[i], anc_dense_eq[i], anc_neq[i]) ||
+                                dense_matches_anc(m2, anc_dense[j], anc_dense_alt[j], anc_dense_eq[j], anc_neq[j])) continue;
                             if (!alix_guard_g6_hub(csr->in_deg[m2], csr->out_deg[m2], strict_hub, 0)) continue;
 
                             uint8_t r2 = m1_e[k].atom;
+                            if (r2 == AT_EGAL_A) continue;
                             uint32_t mask12 = csr->comp[ALIX_CIDX(r1, r2)];
                             if (mask12 == 0u) continue;
 
@@ -645,8 +662,6 @@ ALIX_API int alix_engine_think(
                                 if (ej[b].nbr != m2) continue;
                                 uint8_t r3 = ALIX_CONV[ej[b].atom];
                                 if (r3 == AT_EGAL_A) continue;
-
-                                /* Exiger au moins 1 maillon scientifique (hors ConceptNet s02) sur un 3-sauts ! */
                                 if (ei[a].src_shard == 2 && m1_e[k].src_shard == 2 && ej[b].src_shard == 2) continue;
 
                                 uint32_t mask123 = alix_compose_mask(csr->comp, mask12, 1u << r3);
@@ -655,7 +670,6 @@ ALIX_API int alix_engine_think(
                                     continue;
                                 }
                                 uint8_t res_atom = (uint8_t)alix_ctz32(mask123);
-                                /* Garde G4 : un 3-sauts n'est légal que si ALIX_MAX_HOPS32[res_atom] >= 3 ! */
                                 if (ALIX_MAX_HOPS32[res_atom] < 3) continue;
 
                                 float c1 = ei[a].conf * ALIX_GAMMA[r1];
@@ -663,7 +677,7 @@ ALIX_API int alix_engine_think(
                                 float c3 = ej[b].conf * ALIX_GAMMA[r3];
                                 float cf = c1 < c2 ? c1 : c2;
                                 if (c3 < cf) cf = c3;
-                                cf *= 0.88f; /* Escompte de profondeur 3-sauts */
+                                cf *= 0.88f;
                                 if (cf < 0.45f) continue;
 
                                 n_proposed++; n_submitted++;
@@ -686,10 +700,16 @@ ALIX_API int alix_engine_think(
     out_report->blocked_table = blocked_tbl;
     out_report->blocked_g6    = blocked_g6;
 
-    /* Tri décroissant des chemins légaux par confiance (maillon faible) */
+    /* V12.0 (Garde G10 Anti-Bigrammes) : trier en priorisant les chaînes transversales (`span >= 2`,
+     * reliant deux zones distinctes de la question) devant les bigrammes adjacents (`carbon->dioxide`,
+     * `magnetic->fields`, `nuclear->energy`) ! */
     for (int i = 0; i < n_vpaths; i++) {
         for (int j = i + 1; j < n_vpaths; j++) {
-            if (vpaths[j].conf > vpaths[i].conf) {
+            int sp_i = vpaths[i].b_idx - vpaths[i].a_idx; if (sp_i < 0) sp_i = -sp_i;
+            int sp_j = vpaths[j].b_idx - vpaths[j].a_idx; if (sp_j < 0) sp_j = -sp_j;
+            int tr_i = (sp_i >= 2) ? 1 : 0;
+            int tr_j = (sp_j >= 2) ? 1 : 0;
+            if (tr_j > tr_i || (tr_j == tr_i && vpaths[j].conf > vpaths[i].conf)) {
                 ValidPath tmp = vpaths[i]; vpaths[i] = vpaths[j]; vpaths[j] = tmp;
             }
         }
@@ -858,6 +878,11 @@ ALIX_API int alix_engine_think(
                              (n_anc >= 4 && n_disjoint == 1 && n_cov_anc <= 2 &&
                               (!head0_cov || max_span <= 1 || (n_anc >= 5 && lone_taxonomic_on_cause)));
 
+    /* Garde G10 Anti-Bigrammes Composés (V12.0) : sur une question riche (>= 4 ancres),
+     * si AUCUN chemin ne traverse au moins 2 ancres de portée (`max_span <= 1`, ex. uniquement
+     * `carbon -- dioxide` ou `magnetic -- fields`), on refuse le VERDICT (plafonné à HYPOTHESE) ! */
+    int bigram_only_cap = (n_anc >= 4 && max_span <= 1);
+
     if (unknown_named_entity || g9_incoherent_leak) {
         out_report->verdict_code   = 0;
         out_report->confidence     = 0.0f;
@@ -869,7 +894,7 @@ ALIX_API int alix_engine_think(
             alix_zlog_append(&zlog, 0xFFFFFFFFu, 0xFFFFFFFFu, (uint8_t)out_report->zero_kind,
                              ALIX_ZSTAGE_VERDICT, 255, 255, 0, intent_id, dom_id, q_hash);
         }
-    } else if (final_conf >= 0.60f && n_disjoint >= 2 && has_non_s02) {
+    } else if (final_conf >= 0.60f && n_disjoint >= 2 && has_non_s02 && !bigram_only_cap) {
         out_report->verdict_code = 2; /* VERDICT */
         out_report->zero_kind = ALIX_ZERO_NONE;
     } else if (final_conf >= 0.35f) {

@@ -72,16 +72,16 @@ static const QuantLawDef QUANT_LAWS[] = {
         "force", "acceleration", "masse m constante",
         AVAR_DOM_PHYS, +1,
         "force|thrust|poussee",
-        "acceleration|accelere|speed|vitesse",
+        "acceleration|accelerate|accelerates|accelerating|accelere|speed|vitesse",
         "mass|masse|newton|motion|mouvement"
     },
     {
         "NEWTON_2_MA", "Inertie de Newton (a = F / m)", "a = F / m",
         "mass", "acceleration", "force F constante",
         AVAR_DOM_PHYS, -1,
-        "mass|masse|heavier|lourd",
-        "acceleration|accelere",
-        "force|newton|inertia|inertie"
+        "mass|masse|heavier|lighter|lourd|leger",
+        "acceleration|accelerate|accelerates|accelerating|accelere",
+        "force|newton|inertia|inertie|object|objet"
     },
     {
         "GRAVITY_DIST", "Loi universelle de gravitation", "F = G*m1*m2 / r^2",
@@ -97,8 +97,8 @@ static const QuantLawDef QUANT_LAWS[] = {
         "resistance", "current", "tension V constante",
         AVAR_DOM_PHYS, -1,
         "resistance|resistor",
-        "current|courant|amperage",
-        "circuit|voltage|tension|ohm"
+        "intensite du courant|current|courant|amperage|intensite",
+        "circuit|voltage|tension|ohm|electrique|electrical"
     },
     {
         "PLANCK_EF", "Relation de Planck-Einstein (E = hf)", "E = h * f",
@@ -107,6 +107,14 @@ static const QuantLawDef QUANT_LAWS[] = {
         "frequency|frequence",
         "energy|energie",
         "photon|light|lumiere|quantum|quantique|wave|onde"
+    },
+    {
+        "PLANCK_EL", "Relation de Planck-Einstein (E = hc / lambda)", "E = h * c / lambda",
+        "wavelength", "photon_energy", "constantes h, c",
+        AVAR_DOM_PHYS, -1,
+        "wavelength|longueur d onde",
+        "energy|energie",
+        "photon|light|lumiere|lumineuse|quantum|quantique|wave|onde"
     },
     {
         "WAVE_LF", "Dispersion ondulatoire (c = lambda * f)", "lambda = c / f",
@@ -175,9 +183,10 @@ static int is_var_held_constant(const char *norm, int pos, int tok_len) {
     if (!norm || pos < 0) return 0;
     int n = (int)strlen(norm);
 
-    /* 1. Immédiatement AVANT `pos` (ex: "constant force", "constant temperature", "fixed volume") */
+    /* 1. Immédiatement AVANT `pos` (ex: "constant force", "same applied force", "fixed volume", "meme force") */
     static const char *const PRE_CONST[] = {
-        "constant", "constante", "fixed", "unchanged", "invariant", "invariante", NULL
+        "constant", "constante", "fixed", "unchanged", "invariant", "invariante",
+        "same applied", "same", "equal", "meme", NULL
     };
     int p = pos;
     while (p > 0 && norm[p - 1] == ' ') p--;
@@ -260,17 +269,17 @@ static int scan_polarity_segment(const char *norm, int a, int b, int ref_pos) {
         "erode", "erodes", "perte", "decline", "declines", "diminish", "diminishes",
         "shorter", "narrower", "weaker", "lighter", "smaller", "colder", "cooler",
         "compress", "compresses", "compressing", "compressed", "compression", "comprimer", "comprime",
-        "shrink", "shrinks", "scarcity", "penurie", "shortage", "weaken", "weakens", NULL
+        "shrink", "shrinks", "scarcity", "penurie", "shortage", "weaken", "weakens", "halving", "halve", "leger", "legere", NULL
     };
     static const char *const POS_WORDS[] = {
         "plus longue", "plus long", "plus grande", "plus grand", "plus fort", "plus forte",
-        "plus eleve", "plus elevee", "plus chaud", "plus rapide", "grow faster",
+        "plus eleve", "plus elevee", "plus chaud", "plus rapide", "plus lourd", "plus lourde", "grow faster",
         "increase", "increases", "increasing", "increased",
         "raise", "raises", "raising", "higher", "augmente", "augmenter", "augmentent",
         "hausse", "more", "plus", "rise", "rises", "rising", "faster", "boost", "boosts",
-        "longer", "wider", "stronger", "heavier", "greater", "larger", "bigger",
+        "longer", "wider", "stronger", "heavier", "lourd", "greater", "larger", "bigger",
         "hotter", "warmer", "denser", "heating", "chauffe", "chauffer",
-        "expand", "expands", "expanding", "monter", "monte", NULL
+        "expand", "expands", "expanding", "monter", "monte", "doubling", "double", "tripling", NULL
     };
 
     int center = ref_pos - a;
@@ -304,24 +313,25 @@ static int scan_polarity_segment(const char *norm, int a, int b, int ref_pos) {
     return best_sign;
 }
 
-/* Détecte la direction (+1/-1) d'une variable à `pos`, avec priorité GAUCHE et isolement vis-à-vis de `other_pos` */
-static int detect_local_dir_scoped(const char *norm, int pos, int other_pos) {
+/* Détecte la direction (+1/-1) d'une variable à `pos` (longueur `tok_len`), avec priorité GAUCHE + mot lui-même */
+static int detect_local_dir_scoped(const char *norm, int pos, int tok_len, int other_pos) {
     int n = (int)strlen(norm);
-    /* 1. Fenêtre strictement à GAUCHE de `pos` (sans jamais franchir `other_pos`) */
-    int l_start = pos - 28;
+    /* 1. Fenêtre à GAUCHE de `pos` INCLUANT le token lui-même [l_start, pos + tok_len) (ex: "heavier", "lighter", "augmente ... courant") */
+    int l_start = pos - 38;
     if (l_start < 0) l_start = 0;
     if (other_pos >= 0 && other_pos < pos) {
-        int cut = other_pos + 3;
+        int cut = other_pos + 4;
         if (cut > l_start) l_start = cut;
     }
-    int left_dir = scan_polarity_segment(norm, l_start, pos, pos);
+    int l_end = pos + (tok_len > 0 ? tok_len : 0);
+    if (l_end > n) l_end = n;
+    int left_dir = scan_polarity_segment(norm, l_start, l_end, pos);
     if (left_dir != 0) return left_dir;
 
-    /* 2. Repli à DROITE uniquement si aucun marqueur n'a été trouvé à gauche (ex: "grow slower", "pression baisse") */
-    int r_end = pos + 18;
+    /* 2. Repli à DROITE uniquement si aucun marqueur n'a été trouvé à gauche (ex: "accelerate faster", "grow slower", "pression baisse") */
+    int r_end = pos + tok_len + 20;
     if (r_end > n) r_end = n;
     if (other_pos >= 0 && pos < other_pos) {
-        /* Ne pas manger le verbe/modificateur directement collé à gauche de `other_pos` */
         int mid = pos + (other_pos - pos) / 2;
         if (mid < r_end) r_end = mid;
     }
@@ -343,8 +353,8 @@ ALIX_API int alix_quant_eval_question(const char *question, AlixQuantLawReportC 
 
     int best_idx = -1;
     int best_score = 0;
-    int best_cpos = -1;
-    int best_epos = -1;
+    int best_cpos = -1, best_clen = 0;
+    int best_epos = -1, best_elen = 0;
 
     for (int i = 0; i < NUM_QUANT_LAWS; i++) {
         int ch = 0, eh = 0, hh = 0;
@@ -365,8 +375,8 @@ ALIX_API int alix_quant_eval_question(const char *question, AlixQuantLawReportC 
         if (sc > best_score) {
             best_score = sc;
             best_idx = i;
-            best_cpos = cpos;
-            best_epos = epos;
+            best_cpos = cpos; best_clen = clen;
+            best_epos = epos; best_elen = elen;
         }
     }
 
@@ -386,11 +396,11 @@ ALIX_API int alix_quant_eval_question(const char *question, AlixQuantLawReportC 
         /* Cas spécial inflation : "inflation" implique par définition ΔP > 0 (+1) */
         cdir = +1;
     } else {
-        cdir = detect_local_dir_scoped(norm, best_cpos, best_epos);
+        cdir = detect_local_dir_scoped(norm, best_cpos, best_clen, best_epos);
     }
     if (cdir == 0) cdir = +1; /* Par défaut : choc positif d'analyse ∂y/∂x */
 
-    int edir = detect_local_dir_scoped(norm, best_epos, best_cpos);
+    int edir = detect_local_dir_scoped(norm, best_epos, best_elen, best_cpos);
     if (strcmp(L->law_id, "PHOTOSYNTH_LIGHT") == 0 && (strstr(norm, "slower") || strstr(norm, "lent"))) {
         edir = -1;
     }

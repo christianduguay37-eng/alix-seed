@@ -208,6 +208,10 @@ def main():
         fl  = edges["flags"]
         valid = ((fl & 1) != 0) | ((rel == 4) & (fl == 2))
         think = valid & (rel >= 1) & (rel <= 7)
+        # V12.0 (Faille #4) : purger les EGAL_A (rel==2) trop lâches de ConceptNet s02
+        # (`pressure == feeling`, `distance == magnitude`) — le pont bilingue propre est dans shard_97_lexique_fr_en !
+        if sid == 2:
+            think &= (rel != 2)
         if not np.any(think):
             continue
 
