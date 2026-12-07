@@ -344,7 +344,11 @@ def mine_web_questions(
     seen: set,
     q_hash_fn,
     target_total: int = 30,
+    dynamic_topics_en: List[str] | None = None,
+    dynamic_topics_fr: List[str] | None = None,
 ) -> Tuple[List[Tuple[str, str]], Dict[str, List[Tuple[str, str]]]]:
+    dyn_en = list(dynamic_topics_en or [])
+    dyn_fr = list(dynamic_topics_fr or [])
     n_se = max(4, (target_total * 28) // 100)
     n_hal = max(4, (target_total * 24) // 100)
     n_doaj = max(3, (target_total * 20) // 100)
@@ -396,15 +400,19 @@ def mine_web_questions(
             se_got += 1
     st["web_se_idx"] = se_idx
 
-    # 2. HAL France (CNRS/INRIA — vrais résumés scientifiques français!)
+    # 2. HAL France (CNRS/INRIA — vrais résumés scientifiques français + frontière organique!)
     hal_idx = int(st.get("web_hal_idx", 0))
     hal_got = 0
-    for _ in range(max(3, n_hal // 3 + 1)):
+    for step_i in range(max(3, n_hal // 3 + 1)):
         if hal_got >= n_hal:
             break
-        topic = HAL_TOPICS_FR[hal_idx % len(HAL_TOPICS_FR)]
-        start = ((hal_idx // len(HAL_TOPICS_FR)) % 15) * 20
-        hal_idx += 1
+        if step_i < len(dyn_fr):
+            topic = dyn_fr[step_i]
+            start = 0
+        else:
+            topic = HAL_TOPICS_FR[hal_idx % len(HAL_TOPICS_FR)]
+            start = ((hal_idx // len(HAL_TOPICS_FR)) % 15) * 20
+            hal_idx += 1
         url = (
             "https://api.archives-ouvertes.fr/search/?"
             + urllib.parse.urlencode({
@@ -438,15 +446,18 @@ def mine_web_questions(
             hal_got += 1
     st["web_hal_idx"] = hal_idx
 
-    # 3. DOAJ (Directory of Open Access Journals — EN & FR peer-reviewed)
+    # 3. DOAJ (Directory of Open Access Journals — EN & FR peer-reviewed + frontière organique!)
     doaj_idx = int(st.get("web_doaj_idx", 0))
     doaj_got = 0
-    for _ in range(max(3, n_doaj // 3 + 1)):
+    for step_i in range(max(3, n_doaj // 3 + 1)):
         if doaj_got >= n_doaj:
             break
-        lang, topic = DOAJ_TOPICS[doaj_idx % len(DOAJ_TOPICS)]
-        page = (doaj_idx // len(DOAJ_TOPICS)) % 12 + 1
-        doaj_idx += 1
+        if step_i < len(dyn_en):
+            lang, topic, page = "EN", dyn_en[step_i], 1
+        else:
+            lang, topic = DOAJ_TOPICS[doaj_idx % len(DOAJ_TOPICS)]
+            page = (doaj_idx // len(DOAJ_TOPICS)) % 12 + 1
+            doaj_idx += 1
         q_enc = urllib.parse.quote(topic)
         url = f"https://doaj.org/api/search/articles/{q_enc}?page={page}&pageSize=20"
         data = _http_get_json(url)
@@ -489,12 +500,16 @@ def mine_web_questions(
         "parfois", "souvent", "plusieurs", "chaque", "toute", "toutes", "divers", "certains",
         "être", "avoir", "faire", "sont", "dont", "alors", "lorsque", "quelques",
     }
-    for _ in range(max(3, n_wfr // 2 + 1)):
+    for step_i in range(max(3, n_wfr // 2 + 1)):
         if wfr_got >= n_wfr:
             break
-        topic = WIKIFR_TOPICS_LIVE[wfr_idx % len(WIKIFR_TOPICS_LIVE)]
-        offset = ((wfr_idx // len(WIKIFR_TOPICS_LIVE)) % 8) * 20
-        wfr_idx += 1
+        if step_i == 0 and dyn_fr:
+            topic = dyn_fr[-1]
+            offset = 0
+        else:
+            topic = WIKIFR_TOPICS_LIVE[wfr_idx % len(WIKIFR_TOPICS_LIVE)]
+            offset = ((wfr_idx // len(WIKIFR_TOPICS_LIVE)) % 8) * 20
+            wfr_idx += 1
         url = (
             "https://fr.wikipedia.org/w/api.php?"
             + urllib.parse.urlencode({
