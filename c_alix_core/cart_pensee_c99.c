@@ -161,7 +161,7 @@ static const char *const THINK_STOP[] = {
     "though","because","therefore","however","thus","hence","instead","rather","either","neither",
     "better","worse","best","worst","well","average","generally","usually","actually","really",
     "simply","mainly","mostly","largely","directly","indirectly","often","now","yet","far",
-    "being","been","make","makes","made","doesnt","dont",
+    "being","been","make","makes","made","not","nor","but","yet","you","she","him","her","his","per","via","due","let","etc","doesnt","dont",
     "ensure","ensures","fail","fails","failed","suffer","suffers","help","helps","keep","keeps",
     "give","gives","take","takes","use","uses","used","using","allow","allows","enable","enables",
     "become","becomes","remain","remains","seem","seems","appear","appears","show","shows",

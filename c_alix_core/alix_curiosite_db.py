@@ -287,11 +287,27 @@ class AlixCuriositeDB:
         return n
 
     def pop_frontier_terms(self, lang: str, limit: int = 4) -> List[str]:
-        rows = self.conn.execute(
+        """V10.9 : Mix 50% hits DESC / 50% RANDOM() pour éviter les ornières thématiques."""
+        n_top = max(1, limit // 2)
+        n_rand = max(0, limit - n_top)
+        top_rows = self.conn.execute(
             "SELECT term FROM curiosity_frontier WHERE explored = 0 AND lang = ? ORDER BY hits DESC, updated_at DESC LIMIT ?",
-            (lang, limit),
+            (lang, n_top),
         ).fetchall()
-        terms = [r[0] for r in rows]
+        terms = [r[0] for r in top_rows]
+        if n_rand > 0:
+            if terms:
+                placeholders = ",".join("?" for _ in terms)
+                rand_rows = self.conn.execute(
+                    f"SELECT term FROM curiosity_frontier WHERE explored = 0 AND lang = ? AND term NOT IN ({placeholders}) ORDER BY RANDOM() LIMIT ?",
+                    [lang, *terms, n_rand],
+                ).fetchall()
+            else:
+                rand_rows = self.conn.execute(
+                    "SELECT term FROM curiosity_frontier WHERE explored = 0 AND lang = ? ORDER BY RANDOM() LIMIT ?",
+                    (lang, n_rand),
+                ).fetchall()
+            terms.extend(r[0] for r in rand_rows)
         if terms:
             self.conn.executemany("UPDATE curiosity_frontier SET explored = 1 WHERE term = ?", [(t,) for t in terms])
             self.conn.commit()
@@ -301,6 +317,100 @@ class AlixCuriositeDB:
         unexp = int(self.conn.execute("SELECT COUNT(*) FROM curiosity_frontier WHERE explored = 0").fetchone()[0])
         tot = int(self.conn.execute("SELECT COUNT(*) FROM curiosity_frontier").fetchone()[0])
         return unexp, tot
+
+    # --- PURGE & AUDIT QUALITÉ RÉEL (V10.9) ---
+    def purge_shards(self, shard_ids: List[int]) -> int:
+        if not shard_ids:
+            return 0
+        placeholders = ",".join("?" for _ in shard_ids)
+        cur = self.conn.execute(f"DELETE FROM edges WHERE shard_id IN ({placeholders})", [int(x) for x in shard_ids])
+        self.conn.commit()
+        return cur.rowcount
+
+    def purge_stopword_edges(self, bad_words: Set[str]) -> int:
+        if not bad_words:
+            return 0
+        bads = sorted(bad_words)
+        placeholders = ",".join("?" for _ in bads)
+        cur = self.conn.execute(
+            f"DELETE FROM edges WHERE s IN ({placeholders}) OR d IN ({placeholders})",
+            [*bads, *bads],
+        )
+        self.conn.commit()
+        return cur.rowcount
+
+    def quality_audit(
+        self,
+        shard_ids: List[int] | None = None,
+        sample_size: int = 10,
+        seed: int | None = None,
+        rel_names: Dict[int, str] | None = None,
+    ) -> dict:
+        """
+        Audit Qualité Réel NON FILTRÉ (V10.9) :
+          - Répartition exacte des types de relations (CAUSE, CONTREDIT, EST_UN, PART_OF, SERT_A, IMPLIQUE)
+          - Taux de symétrie bidirectionnelle artificielle (`A->B` ET `B->A`)
+          - Top 10 des nœuds les plus fréquents (détecte immédiatement un mot-outil qui fuit !)
+          - Échantillon 100% aléatoire de `sample_size` arêtes brutes avec provenance exacte.
+        """
+        import random as _rnd
+
+        rnames = rel_names or {1: "IMPLIQUE", 2: "EGAL_A", 3: "CAUSE", 4: "CONTREDIT", 5: "EST_UN", 6: "PART_OF", 7: "SERT_A"}
+        if shard_ids:
+            placeholders = ",".join("?" for _ in shard_ids)
+            rows = self.conn.execute(
+                f"SELECT s, rel, d, cnt, prov, shard_id FROM edges WHERE shard_id IN ({placeholders})",
+                [int(x) for x in shard_ids],
+            ).fetchall()
+        else:
+            rows = self.conn.execute(
+                "SELECT s, rel, d, cnt, prov, shard_id FROM edges WHERE committed = 1"
+            ).fetchall()
+
+        n = len(rows)
+        if n == 0:
+            return {
+                "total_edges": 0,
+                "rel_counts": {},
+                "rel_pct": {},
+                "symmetry_pct": 0.0,
+                "top_nodes": [],
+                "random_sample": [],
+            }
+
+        rel_c: Counter = Counter()
+        node_c: Counter = Counter()
+        pairs = set()
+        for s, rel, d, cnt, prov, sid in rows:
+            rel_c[rnames.get(int(rel), str(rel))] += 1
+            node_c[s] += 1
+            node_c[d] += 1
+            pairs.add((s, d))
+
+        sym = sum(1 for (s, d) in pairs if (d, s) in pairs)
+        sym_pct = round(100.0 * sym / max(1, len(pairs)), 1)
+        rel_pct = {k: round(100.0 * v / n, 1) for k, v in rel_c.most_common()}
+
+        rng = _rnd.Random(seed) if seed is not None else _rnd.SystemRandom()
+        k = min(sample_size, n)
+        chosen = rng.sample(rows, k)
+        sample_out = [
+            {
+                "edge": f"{s} --[{rnames.get(int(rel), str(rel))}]--> {d}",
+                "cnt": int(cnt),
+                "shard_id": sid,
+                "prov": (prov or "")[:160],
+            }
+            for s, rel, d, cnt, prov, sid in chosen
+        ]
+        return {
+            "total_edges": n,
+            "rel_counts": dict(rel_c.most_common()),
+            "rel_pct": rel_pct,
+            "symmetry_pct": sym_pct,
+            "top_nodes": node_c.most_common(10),
+            "random_sample": sample_out,
+        }
 
 
 def reclaim_obsolete_shard_slots() -> dict:

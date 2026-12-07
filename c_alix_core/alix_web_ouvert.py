@@ -231,13 +231,13 @@ def fetch_open_web_docs(query: str, is_fr: bool, max_html_fetch: int = 6) -> Lis
     return docs
 
 
-def classify_sentence_rel_strict(sent_norm: str) -> int:
+def classify_sentence_rel_strict(sent_norm: str) -> int | None:
     """Priorité négation/réfutation AVEC protection contre doubles négations & hedges de prudence scientifique."""
     cleaned = abz.RE_HEDGE_DOUBLE_NEG.sub(" ", sent_norm)
     fr_ne_pas = len(re.findall(r"\bne\b[^.!?;]{1,32}\b(pas|jamais|plus|guere|rien)\b", cleaned))
     en_negs = len(re.findall(r"\b(not|never|cannot|impossible|neither|nor|fail to|fails to|failed to)\b", cleaned))
     if (fr_ne_pas + en_negs) >= 2 and not re.search(r"\b(debunked|myth|myths|mythe|hoax|pseudoscience|conspiracy|complot|infox|refuted|disproved)\b", cleaned):
-        return REL_IMPLIQUE
+        return None
     if RE_REFUTE_STRONG.search(cleaned):
         return REL_CONTREDIT
     return abz.infer_rel_from_sentence(cleaned)
@@ -395,6 +395,8 @@ def extract_and_prune_open_web(
             if len(present) < 2:
                 continue
             rel = classify_sentence_rel_strict(sent)
+            if rel is None:
+                continue
             if rel == REL_CONTREDIT:
                 sent_refute_hits += 1
             else:

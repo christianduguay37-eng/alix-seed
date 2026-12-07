@@ -513,10 +513,12 @@ def flush_pending_to_shard(db: cdb.AlixCuriositeDB, st: dict, verbose: bool = Tr
         cdb.reclaim_obsolete_shard_slots()
         subprocess.run([sys.executable, str(CORE_DIR / "forge_pensee_dense_csr.py")], check=True, stdout=subprocess.DEVNULL)
         st["total_rollbacks"] = st.get("total_rollbacks", 0) + 1
+        qa_audit = None
     else:
         n_comm = db.mark_pending_committed(shard_id)
         st["total_edges_learned"] = st.get("total_edges_learned", 0) + n_comm
         st["total_flushes"] = st.get("total_flushes", 0) + 1
+        qa_audit = db.quality_audit(shard_ids=[shard_id], sample_size=10, rel_names=abz.REL_NAMES)
         comp_info = maybe_compact_learned_shards(max_active_learned=10, db=db)
         if comp_info.get("compacted"):
             st["total_compactions"] = st.get("total_compactions", 0) + 1
@@ -528,6 +530,11 @@ def flush_pending_to_shard(db: cdb.AlixCuriositeDB, st: dict, verbose: bool = Tr
             f"({canary['absurd_blocked']}/12, {canary['fp_refuted']}/10, {canary['witness_verdict']}/12)"
             f"{' [COMPACT->s' + str(comp_info['new_shard_id']) + ']' if comp_info.get('compacted') else ''}"
         )
+        if qa_audit and qa_audit["total_edges"] > 0:
+            rel_str = " ".join(f"{k}={v}%" for k, v in qa_audit["rel_pct"].items())
+            print(f"  [AUDIT QUALITE shard_{shard_id:02d}] {rel_str} | symetrie={qa_audit['symmetry_pct']}% | top={qa_audit['top_nodes'][:5]}")
+            for s_ex in qa_audit["random_sample"][:5]:
+                print(f"     RAND: {s_ex['edge']} (cnt={s_ex['cnt']}) | {s_ex['prov'][:90]}")
 
     return {
         "flushed": True,
@@ -537,6 +544,7 @@ def flush_pending_to_shard(db: cdb.AlixCuriositeDB, st: dict, verbose: bool = Tr
         "rolled_back": rolled_back,
         "canary": canary,
         "compaction": comp_info,
+        "quality_audit": qa_audit,
     }
 
 
@@ -555,7 +563,7 @@ def write_dashboard_md(st: dict, journal: list, db: cdb.AlixCuriositeDB | None =
             db.close()
 
     lines = [
-        "# État du Démon Local de Curiosité Épistémique (Alix V10.8 — SQLite WAL)",
+        "# État du Démon Local de Curiosité Épistémique (Alix V10.9 — Typage Strict + Audit Réel)",
         "",
         f"- **Dernière mise à jour :** {time.strftime('%Y-%m-%d %H:%M:%S')}",
         f"- **Cycles exécutés :** {st['cycle_count']} (flushes consolidés : {st.get('total_flushes', 0)} | rollbacks : {st['total_rollbacks']} | compactions LSM : {st['total_compactions']})",
@@ -584,6 +592,21 @@ def write_dashboard_md(st: dict, journal: list, db: cdb.AlixCuriositeDB | None =
         ])
         for ex in last.get("rectified_samples", [])[:10]:
             lines.append(f"- `[{ex['src']}]` {ex['before']} ➔ **{ex['after']}** — *{ex['q']}* (`{ex['top']}`)")
+
+        qa = last.get("quality_audit")
+        if qa and qa.get("total_edges", 0) > 0:
+            rel_s = " · ".join(f"**{k}** `{v}%` ({qa['rel_counts'].get(k, 0)})" for k, v in qa.get("rel_pct", {}).items())
+            lines.extend([
+                "",
+                f"## Audit Qualité Réel — Dernier Flush (shard `{last.get('shard_id')}`, `{qa['total_edges']}` arêtes, échantillon aléatoire non filtré)",
+                f"- **Répartition des relations :** {rel_s}",
+                f"- **Symétrie bidirectionnelle (`A→B` & `B→A`) :** `{qa['symmetry_pct']}%`",
+                f"- **Top 8 nœuds :** `{qa['top_nodes'][:8]}`",
+                "",
+                "### 10 arêtes tirées au hasard brut (avec provenance)",
+            ])
+            for s_ex in qa.get("random_sample", [])[:10]:
+                lines.append(f"- `{s_ex['edge']}` (cnt={s_ex['cnt']}) — _{s_ex['prov']}_")
     DASHBOARD_MD.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -697,7 +720,7 @@ def run_one_cycle(
         if web_mode == "web_only":
             if verbose:
                 print("=" * 92)
-                print(f"CYCLE CURIOSITE #{st['cycle_count'] + 1} [WEB V10.8] — {batch_size} Q (frontiere EN={dyn_en} FR={dyn_fr})...")
+                print(f"CYCLE CURIOSITE #{st['cycle_count'] + 1} [WEB V10.9] — {batch_size} Q (frontiere EN={dyn_en} FR={dyn_fr})...")
                 print("=" * 92)
             mined, seed_docs_map = aweb.mine_web_questions(
                 st, seen, q_hash, target_total=batch_size,
@@ -824,6 +847,7 @@ def run_one_cycle(
 
         # --- DÉCISION DE FLUSH VERS SHARD KSIL + CSR ---
         do_flush = (force_flush and pending_now > 0) or (flush_threshold > 0 and pending_now >= flush_threshold)
+        quality_audit = None
         if do_flush:
             fres = flush_pending_to_shard(db, st, verbose=verbose)
             flushed = fres["flushed"]
@@ -832,6 +856,7 @@ def run_one_cycle(
             canary = fres["canary"]
             comp_info = fres["compaction"]
             committed_now = fres["edges"]
+            quality_audit = fres.get("quality_audit")
         else:
             flushed = False
             shard_id = None
@@ -897,6 +922,7 @@ def run_one_cycle(
             "rolled_back": rolled_back,
             "canary": canary,
             "compaction": comp_info,
+            "quality_audit": quality_audit,
             "rectified_count": len(rectified),
             "rectified_samples": rectified[:15],
             "questions_sample": [{"src": r["src"], "q": r["q"], "before": r["verdict"], "after": a["verdict"], "top": a["top"]} for r, a in zip(before_rows, after_rows)],
@@ -945,10 +971,27 @@ def main() -> None:
     ap.add_argument("--interval", type=int, default=30, help="Pause en secondes entre deux cycles en mode --loop (défaut: 30s)")
     ap.add_argument("--max-cycles", type=int, default=0, help="Limite optionnelle de cycles en mode --loop (0 = infini)")
     ap.add_argument("--status", action="store_true", help="Affiche l'état du démon et le bilan cumulé")
+    ap.add_argument("--audit", type=int, nargs="?", const=15, default=0, help="Lance un audit qualité réel aléatoire (N arêtes brutes, défaut 15) sur la base SQLite")
     ap.add_argument("--stop", action="store_true", help="Demande l'arrêt propre du démon actif (avec flush final)")
     args = ap.parse_args()
 
     web_mode = "web_only" if args.web_only else ("hybrid" if args.web else "off")
+
+    if args.audit > 0:
+        db = cdb.AlixCuriositeDB()
+        try:
+            qa = db.quality_audit(sample_size=args.audit, rel_names=abz.REL_NAMES)
+            print("=" * 92)
+            print(f"AUDIT QUALITE REEL ALIX V10.9 ({qa['total_edges']} aretes commitees dans SQLite)")
+            print("=" * 92)
+            print("  Relations :", qa["rel_pct"], qa["rel_counts"])
+            print(f"  Symetrie  : {qa['symmetry_pct']}% | Top 10 noeuds : {qa['top_nodes']}")
+            print(f"\n  Echantillon 100% aleatoire ({len(qa['random_sample'])} aretes brutes) :")
+            for i, ex in enumerate(qa["random_sample"], 1):
+                print(f"   {i:2d}. [s{ex['shard_id']}] {ex['edge']:<46s} (cnt={ex['cnt']}) | {ex['prov'][:80]}")
+        finally:
+            db.close()
+        return
 
     if args.status:
         show_status()

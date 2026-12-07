@@ -76,7 +76,7 @@ _HOST_MIN_GAP = {
     "doaj.org": 0.25,
     "api.crossref.org": 0.25,
     "api.datacite.org": 0.25,
-    "export.arxiv.org": 0.50,
+    "export.arxiv.org": 3.00,
     "api.biorxiv.org": 0.30,
     "eutils.ncbi.nlm.nih.gov": 0.35,
     "pubchem.ncbi.nlm.nih.gov": 0.30,
@@ -292,6 +292,43 @@ def _shares_root(a: str, b: str) -> bool:
     return bool(ta & tb)
 
 
+_LANG_EN_STOP = {"the", "of", "and", "in", "to", "for", "is", "are", "with", "that", "by", "from", "as", "this", "on"}
+_LANG_FR_STOP = {"le", "la", "les", "de", "des", "du", "un", "une", "et", "en", "dans", "pour", "par", "sur", "est", "sont", "qui", "que", "avec", "aux"}
+_LANG_NON_ENFR = {
+    # Indonésien / Malais (fuite DOAJ détectée en autopsie 30 min)
+    "yang", "dan", "untuk", "dengan", "pada", "dari", "dalam", "adalah", "penelitian",
+    "pengembangan", "perencanaan", "pembelajaran", "terhadap", "melalui", "berdasarkan",
+    # Espagnol / Portugais / Allemand / Turc
+    "para", "los", "las", "del", "por", "una", "con", "como", "sobre", "tambien", "nao", "com", "uma",
+    "und", "der", "die", "das", "mit", "fur", "nicht", "eine", "einem", "einer",
+    "bir", "ve", "icin", "ile", "olan", "olarak", "bu",
+}
+
+
+def _doaj_is_lang_ok(bj: dict, text: str, expected_lang: str) -> bool:
+    """Filtre langue STRICT EN/FR sur DOAJ (métadonnées journal + détection lexicale anti-indonésien/autres)."""
+    exp = expected_lang.upper()
+    # 1. Vérifier métadonnées DOAJ (`bibjson.journal.language`) si présentes
+    langs = [str(x).strip().lower() for x in ((bj.get("journal") or {}).get("language") or [])]
+    if langs:
+        ok_codes = {"en", "eng", "english"} if exp == "EN" else {"fr", "fre", "fra", "french", "francais"}
+        if not any(lc in ok_codes for lc in langs):
+            return False
+    # 2. Vérifier la langue réelle du texte (certains journaux déclarent "EN" pour des résumés indonésiens !)
+    nt = abz.norm_ascii(text[:1200])
+    toks = re.findall(r"[a-z]{2,}", nt)[:90]
+    if len(toks) < 12:
+        return False
+    foreign_hits = sum(1 for w in toks if w in _LANG_NON_ENFR)
+    if foreign_hits >= 2:
+        return False
+    if exp == "EN":
+        en_hits = sum(1 for w in toks if w in _LANG_EN_STOP)
+        return en_hits >= 4
+    fr_hits = sum(1 for w in toks if w in _LANG_FR_STOP)
+    return fr_hits >= 4
+
+
 def _title_to_question_en(title: str) -> str | None:
     ti = _strip_html(title).rstrip(".")
     if len(ti) < 20 or len(ti) > 120 or any(ch.isdigit() for ch in ti) or "$" in ti:
@@ -470,6 +507,8 @@ def mine_web_questions(
             ti = bj.get("title") or ""
             ab = bj.get("abstract") or ""
             if len(ab) < 100:
+                continue
+            if not _doaj_is_lang_ok(bj, f"{ti}. {ab}", lang):
                 continue
             q = _title_to_question_fr(ti) if lang == "FR" else _title_to_question_en(ti)
             if not q:
@@ -663,10 +702,11 @@ def _fetch_one_question_evidence(
         for art in ((d_data or {}).get("results") or []):
             bj = art.get("bibjson") or {}
             ab = bj.get("abstract") or ""
-            if len(ab) >= 60:
+            ti = bj.get("title") or ""
+            if len(ab) >= 60 and _doaj_is_lang_ok(bj, f"{ti}. {ab}", "EN"):
                 links = bj.get("link") or []
                 u_src = links[0].get("url", "https://doaj.org") if links else "https://doaj.org"
-                texts.append(f"{bj.get('title', '')}. {ab}")
+                texts.append(f"{ti}. {ab}")
                 provs.append(f"WEB:doaj:{u_src}")
 
     # 3. Corroboration ArXiv-sur-ArXiv pour les requêtes ArXiv ou techniques EN (sort du plafond 38% !)
