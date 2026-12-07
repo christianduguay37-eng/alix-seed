@@ -54,6 +54,7 @@ for _p in (str(CORE_DIR), str(CERVEAU_DIR)):
         sys.path.insert(0, _p)
 
 import alix_boucle_zeros as abz
+import alix_source_web as aweb
 from alix_c_bridge import AlixCCoreBridge
 
 CATH_ROOT = Path(r"C:\Alix\SAUVEGARDE_ALIX\Cerveau Alix\Cathedrale_du_Savoir_Universel")
@@ -522,26 +523,58 @@ def write_dashboard_md(st: dict, journal: list) -> None:
 # =============================================================================
 #  4. UN CYCLE COMPLET DE CURIOSITÉ AUTO-APPRENANTE
 # =============================================================================
-def run_one_cycle(batch_size: int = 30, verbose: bool = True) -> dict:
+def run_one_cycle(batch_size: int = 30, verbose: bool = True, web_mode: str = "off") -> dict:
+    """
+    web_mode:
+      - "off"      : 100% hors ligne (Cathédrale NVMe locale uniquement)
+      - "hybrid"   : 50% web scientifique (OpenAlex/Wiki/ArXiv live) + 50% Cathédrale locale
+      - "web_only" : 100% web scientifique ouvert (whitelist 4 hôtes)
+    """
     t0 = time.perf_counter()
     st = load_state()
     seen = set(st.get("seen_hashes", []))
 
-    n_os = max(4, (batch_size * 4) // 10)
-    n_fr = max(4, (batch_size * 4) // 10)
-    n_ax = max(2, batch_size - n_os - n_fr)
-
-    if verbose:
-        print("=" * 92)
-        print(f"CYCLE CURIOSITE #{st['cycle_count'] + 1} — Minage de {batch_size} questions inedites ({n_os} OpenStax, {n_fr} WikiFR, {n_ax} ArXiv)...")
-        print("=" * 92)
-
     fr_source_rgs: List[int] = []
-    mined = (
-        mine_openstax_questions(st, seen, n_os)
-        + mine_wikifr_questions(st, seen, n_fr, out_rgs=fr_source_rgs)
-        + mine_arxiv_questions(st, seen, n_ax)
-    )
+    seed_docs_map: Dict[str, List[Tuple[str, str]]] = {}
+    mined: List[Tuple[str, str]] = []
+
+    if web_mode == "web_only":
+        if verbose:
+            print("=" * 92)
+            print(f"CYCLE CURIOSITE #{st['cycle_count'] + 1} [WEB SCIENTIFIQUE] — Minage de {batch_size} questions vivantes (OpenAlex EN/FR, WikiFR, ArXiv)...")
+            print("=" * 92)
+        mined, seed_docs_map = aweb.mine_web_questions(st, seen, q_hash, target_total=batch_size)
+    elif web_mode == "hybrid":
+        n_web = max(6, batch_size // 2)
+        n_loc = max(4, batch_size - n_web)
+        n_os = max(2, (n_loc * 4) // 10)
+        n_fr = max(2, (n_loc * 4) // 10)
+        n_ax = max(2, n_loc - n_os - n_fr)
+        if verbose:
+            print("=" * 92)
+            print(f"CYCLE CURIOSITE #{st['cycle_count'] + 1} [HYBRIDE LOCAL+WEB] — Minage de {batch_size} questions ({n_web} Web + {n_loc} Local)...")
+            print("=" * 92)
+        web_qs, seed_docs_map = aweb.mine_web_questions(st, seen, q_hash, target_total=n_web)
+        loc_qs = (
+            mine_openstax_questions(st, seen, n_os)
+            + mine_wikifr_questions(st, seen, n_fr, out_rgs=fr_source_rgs)
+            + mine_arxiv_questions(st, seen, n_ax)
+        )
+        mined = web_qs + loc_qs
+    else:
+        n_os = max(4, (batch_size * 4) // 10)
+        n_fr = max(4, (batch_size * 4) // 10)
+        n_ax = max(2, batch_size - n_os - n_fr)
+        if verbose:
+            print("=" * 92)
+            print(f"CYCLE CURIOSITE #{st['cycle_count'] + 1} — Minage de {batch_size} questions inedites ({n_os} OpenStax, {n_fr} WikiFR, {n_ax} ArXiv)...")
+            print("=" * 92)
+        mined = (
+            mine_openstax_questions(st, seen, n_os)
+            + mine_wikifr_questions(st, seen, n_fr, out_rgs=fr_source_rgs)
+            + mine_arxiv_questions(st, seen, n_ax)
+        )
+
     random.shuffle(mined)
     src_counts = dict(Counter(s for s, _ in mined))
 
@@ -571,16 +604,29 @@ def run_one_cycle(batch_size: int = 30, verbose: bool = True) -> dict:
     if verbose:
         print(f"  2. Passe AVANT : VERDICT={v_before} | HYPOTHESE={h_before} | ABSTENTION={a_before} ({len(failing)} a explorer)")
 
-    # --- EXTRACTION CIBLÉE EN 1 PASSE BATCH C++ PYARROW SUR PARQUET LOCAUX ---
+    # --- EXTRACTION CIBLÉE (LOCAL PARQUET ET/OU WEB SCIENTIFIQUE OUVERT) ---
     t_ext = time.perf_counter()
     triples: Counter = Counter()
     provenance: Dict[str, str] = {}
-    batch_items = [
-        (idx, ancs, (src == "Wiki_FR") or bool(abz.FR_HINTS.search(abz.norm_ascii(q))))
-        for idx, (src, q, ancs) in enumerate(failing)
-    ]
-    bstats = abz.query_parquet_batch(batch_items, triples, provenance, extra_rgs_fr=fr_source_rgs)
-    blocked_neant = bstats["blocked_neant"]
+    blocked_neant = 0
+    web_docs_fetched = 0
+
+    if web_mode != "web_only" and failing:
+        batch_items = [
+            (idx, ancs, (src in ("Wiki_FR", "Web_Wiki_FR", "Web_OpenAlex_FR")) or bool(abz.FR_HINTS.search(abz.norm_ascii(q))))
+            for idx, (src, q, ancs) in enumerate(failing)
+        ]
+        bstats = abz.query_parquet_batch(batch_items, triples, provenance, extra_rgs_fr=fr_source_rgs)
+        blocked_neant += bstats["blocked_neant"]
+
+    if web_mode in ("hybrid", "web_only") and failing:
+        web_items = [
+            (idx, q, ancs, (src in ("Wiki_FR", "Web_Wiki_FR", "Web_OpenAlex_FR")) or bool(abz.FR_HINTS.search(abz.norm_ascii(q))))
+            for idx, (src, q, ancs) in enumerate(failing)
+        ]
+        wstats = aweb.query_web_batch(web_items, triples, provenance, seed_docs_map=seed_docs_map)
+        blocked_neant += wstats["blocked_neant"]
+        web_docs_fetched = wstats["web_docs_total"]
 
     # Filtrer uniquement les nouvelles arêtes attestées >= 2 absentes du ledger
     ledger_backup_text = LEDGER_PATH.read_text(encoding="utf-8") if LEDGER_PATH.exists() else None
@@ -596,7 +642,8 @@ def run_one_cycle(batch_size: int = 30, verbose: bool = True) -> dict:
             new_triples[(s_tok, rel, d_tok)] = cnt
 
     if verbose:
-        print(f"  3. Extraction Parquet ({time.perf_counter() - t_ext:.1f}s) : +{len(new_triples)} nouvelles aretes (freq>=2) | G9-Learn bloques={blocked_neant}")
+        extra_w = f" | docs_web={web_docs_fetched}" if web_docs_fetched else ""
+        print(f"  3. Extraction ({time.perf_counter() - t_ext:.1f}s) : +{len(new_triples)} nouvelles aretes (freq>=2) | G9-Learn bloques={blocked_neant}{extra_w}")
 
     shard_id = None
     rolled_back = False
@@ -686,6 +733,8 @@ def run_one_cycle(batch_size: int = 30, verbose: bool = True) -> dict:
 
     report = {
         "cycle": st["cycle_count"],
+        "mode": web_mode,
+        "web_docs_fetched": web_docs_fetched,
         "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
         "elapsed_s": round(time.perf_counter() - t0, 1),
         "batch_size": len(mined),
@@ -736,12 +785,16 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Démon local de curiosité épistémique Alix V10.3")
     ap.add_argument("--once", action="store_true", help="Exécute un seul cycle contrôlé et s'arrête")
     ap.add_argument("--loop", action="store_true", help="Tourne en démon continu (arrêt propre via --stop)")
+    ap.add_argument("--web", action="store_true", help="Mode hybride : Cathédrale locale + Web scientifique ouvert (OpenAlex/Wiki/ArXiv)")
+    ap.add_argument("--web-only", action="store_true", help="Mode 100%% Web scientifique ouvert (whitelist 4 hôtes)")
     ap.add_argument("--batch", type=int, default=30, help="Nombre de questions inédites par cycle (défaut: 30)")
     ap.add_argument("--interval", type=int, default=300, help="Pause en secondes entre deux cycles en mode --loop")
     ap.add_argument("--max-cycles", type=int, default=0, help="Limite optionnelle de cycles en mode --loop (0 = infini)")
     ap.add_argument("--status", action="store_true", help="Affiche l'état du démon et le bilan cumulé")
     ap.add_argument("--stop", action="store_true", help="Demande l'arrêt propre du démon actif")
     args = ap.parse_args()
+
+    web_mode = "web_only" if args.web_only else ("hybrid" if args.web else "off")
 
     if args.status:
         show_status()
@@ -758,11 +811,11 @@ def main() -> None:
     PID_FILE.write_text(str(os.getpid()), encoding="utf-8")
     try:
         if args.once or not args.loop:
-            run_one_cycle(batch_size=args.batch, verbose=True)
+            run_one_cycle(batch_size=args.batch, verbose=True, web_mode=web_mode)
         else:
             done = 0
             while not STOP_FLAG.exists():
-                run_one_cycle(batch_size=args.batch, verbose=True)
+                run_one_cycle(batch_size=args.batch, verbose=True, web_mode=web_mode)
                 done += 1
                 if args.max_cycles > 0 and done >= args.max_cycles:
                     break
