@@ -146,16 +146,45 @@ static inline int csr_gid_to_dense(const AlixCSRCtx *c, uint64_t gid, uint32_t *
 #define SEM_DISTINCT  (1U << 8)
 
 static const char *const THINK_STOP[] = {
-    "the","and","for","that","with","from","this","are","was","were","have","has","had",
-    "what","which","who","whom","whose","when","where","why","how","does","did","can","could",
-    "would","should","will","shall","may","might","into","onto","about","between","during",
-    "after","before","above","below","under","over","than","then","there","their","they",
-    "them","these","those","some","many","most","more","less","very","much","only","just",
-    "also","both","each","other","such","being","been","make","makes","made","doesnt","dont",
-    "les","des","une","dans","avec","pour","sur","sous","entre","par","qui","que","quoi",
-    "dont","est","sont","etait","mais","donc","car","comme","plus","moins","tres","tout",
-    "tous","toute","toutes","cette","ces","son","ses","leur","leurs","elle","ils","elles",
-    "pourquoi","comment","quel","quelle","quels","quelles","selon","peut","doit","fait", NULL
+    /* Anglais — déterminants, prépositions, adverbes, conjonctions, verbes légers */
+    "the","and","for","that","with","from","this","are","was","were","have","has","had","having",
+    "what","which","who","whom","whose","when","where","why","how","does","did","done","doing",
+    "can","could","would","should","will","shall","may","might","must",
+    "into","onto","about","between","during","after","before","above","below","under","over",
+    "across","around","through","throughout","within","without","against","toward","towards",
+    "along","among","amongst","behind","beside","beyond","inside","outside","upon","near",
+    "than","then","there","their","they","them","these","those","its","our","your","out","off",
+    "some","many","most","more","less","very","much","only","just","also","both","each","other",
+    "others","another","every","several","certain","various","different","similar","same","such",
+    "own","all","any","few","too","quite","enough","still","often","sometimes","always","never",
+    "almost","already","ever","even","here","whether","while","since","until","unless","although",
+    "though","because","therefore","however","thus","hence","instead","rather","either","neither",
+    "better","worse","best","worst","well","average","generally","usually","actually","really",
+    "simply","mainly","mostly","largely","directly","indirectly","often","now","yet","far",
+    "being","been","make","makes","made","doesnt","dont",
+    "ensure","ensures","fail","fails","failed","suffer","suffers","help","helps","keep","keeps",
+    "give","gives","take","takes","use","uses","used","using","allow","allows","enable","enables",
+    "become","becomes","remain","remains","seem","seems","appear","appears","show","shows",
+    "get","gets","got","run","runs","put","puts","need","needs","want","wants","try","tries",
+    "work","works","create","creates","produce","produces","affect","affects","influence","influences",
+    "relationship","relationships",
+    /* Français — déterminants, prépositions, adverbes, conjonctions, verbes légers */
+    "les","des","une","dans","avec","pour","sur","sous","entre","par","qui","que","quoi","aux",
+    "dont","est","sont","etait","etaient","ete","ont","mais","donc","car","comme","plus","moins",
+    "tres","tout","tous","toute","toutes","cette","ces","cet","son","ses","leur","leurs","notre",
+    "votre","nos","vos","elle","ils","elles","celui","celle","ceux","celles","pas","non","oui",
+    "a-t","y-a-t","va-t","est-ce","hausse","baisse","manque","reduit","reduire","reduisent",
+    "augmente","augmenter","augmentent","diminue","diminuer","diminuent","monter","forme","formes",
+    "pourquoi","comment","quel","quelle","quels","quelles","selon","peut","peuvent","doit","doivent",
+    "fait","font","faut","etre","avoir","faire","parfois","souvent","toujours","jamais","encore",
+    "aussi","ainsi","alors","puis","ensuite","enfin","cependant","pourtant","toutefois","neanmoins",
+    "malgre","pendant","durant","depuis","avant","apres","autour","travers","vers","chez","contre",
+    "sans","hors","pres","loin","mieux","pire","bien","mal","peu","beaucoup","assez","trop","autant",
+    "tellement","plutot","environ","presque","seulement","meme","memes","autre","autres","chaque",
+    "quelque","quelques","plusieurs","certains","certaine","certaines","divers","diverses",
+    "differents","differentes","permet","permettent","rend","rendent","devient","deviennent",
+    "reste","restent","passe","passent","donne","donnent","prend","prennent","met","mettent",
+    "tient","tiennent","vient","viennent","rapport","maniere","facon", NULL
 };
 
 static int think_is_stop(const char *w) {
@@ -187,7 +216,8 @@ static uint32_t detect_intent_and_mask(const char *q, const char *scale, char ou
     }
     if (strstr(low, "why") || strstr(low, "pourquoi") || strstr(low, "cause")) {
         strcpy(out, "CAUSE"); if (out_iid) *out_iid = 1;
-        return ALIX_IMASK_CAUSAL | (1u << AT_EST_UN) | (1u << AT_PART_OF);
+        /* Toujours ouvrir les paires de converses (EST_UN<->SOUS_TYPE, PART_OF<->A_POUR_PART) pour la recherche bidirectionnelle ! */
+        return ALIX_IMASK_CAUSAL | (1u << AT_EST_UN) | (1u << AT_SOUS_TYPE) | (1u << AT_PART_OF) | (1u << AT_A_POUR_PART);
     }
     if (strstr(low, "how") || strstr(low, "comment") || strstr(low, "mechanism")) {
         strcpy(out, "MECANISME"); if (out_iid) *out_iid = 2;
@@ -214,18 +244,29 @@ typedef struct {
     float    conf;      /* maillon faible escompté : min(conf_e * gamma) */
 } ValidPath;
 
-/* Collecte jusqu'à max_out voisins sortants+entrants d'un nœud dense (filtrés par imask) */
+/* Collecte équilibrée jusqu'à max_out voisins (avant + arrière) sans jamais affamer rev_e ! */
 static int gather_bidir_edges(const AlixCSRCtx *c, uint32_t d, uint32_t imask, CSREdge *out, int max_out) {
-    int n = 0;
+    int half = max_out / 2;
     uint32_t f0 = c->fwd_off[d], f1 = c->fwd_off[d + 1];
-    for (uint32_t e = f0; e < f1 && n < max_out; e++) {
-        uint8_t at = c->fwd_e[e].atom;
-        if (at < 32 && ((imask >> at) & 1u)) out[n++] = c->fwd_e[e];
-    }
     uint32_t r0 = c->rev_off[d], r1 = c->rev_off[d + 1];
-    for (uint32_t e = r0; e < r1 && n < max_out; e++) {
-        uint8_t at = c->rev_e[e].atom;
-        if (at < 32 && ((imask >> at) & 1u)) out[n++] = c->rev_e[e];
+
+    /* 1. Prendre jusqu'à `half` arêtes sortantes */
+    int nf = 0;
+    uint32_t fe = f0;
+    for (; fe < f1 && nf < half; fe++) {
+        uint8_t at = c->fwd_e[fe].atom;
+        if (at < 32 && ((imask >> at) & 1u)) out[nf++] = c->fwd_e[fe];
+    }
+    /* 2. Prendre jusqu'à `max_out - nf` arêtes entrantes (garantit au moins `half` slots à rev_e) */
+    int n = nf;
+    for (uint32_t re = r0; re < r1 && n < max_out; re++) {
+        uint8_t at = c->rev_e[re].atom;
+        if (at < 32 && ((imask >> at) & 1u)) out[n++] = c->rev_e[re];
+    }
+    /* 3. Si rev_e n'a pas consommé tout son budget, compléter avec le reste de fwd_e */
+    for (; fe < f1 && n < max_out; fe++) {
+        uint8_t at = c->fwd_e[fe].atom;
+        if (at < 32 && ((imask >> at) & 1u)) out[n++] = c->fwd_e[fe];
     }
     return n;
 }
@@ -273,10 +314,11 @@ ALIX_API int alix_engine_think(
     uint8_t intent_id = 0;
     uint32_t imask = detect_intent_and_mask(question, out_report->scale, out_report->intent, &intent_id);
 
-    /* Extraction des ancres lexicales + résolution dense */
+    /* Extraction des ancres lexicales + résolution dense double (forme exacte + lemme singulier) */
     char     raw_anc[ALIX_THINK_MAX_ANCHORS][48];
     uint64_t anc_gid[ALIX_THINK_MAX_ANCHORS];
     uint32_t anc_dense[ALIX_THINK_MAX_ANCHORS];
+    uint32_t anc_dense_alt[ALIX_THINK_MAX_ANCHORS];
     int      anc_ok[ALIX_THINK_MAX_ANCHORS];
     int      n_anc = 0;
 
@@ -302,12 +344,12 @@ ALIX_API int alix_engine_think(
         }
         while (*p && (isalnum(*p) || *p == '-' || *p >= 128)) p++;
         w[len] = '\0';
-        /* Détacher les enclitiques interrogatifs français (ex: reduit-elle -> reduit, cause-t-il -> cause) */
-        if (len > 5) {
+        /* Détacher les enclitiques interrogatifs français (ex: reduit-elle -> reduit, a-t-elle -> a) */
+        if (len > 4) {
             const char *suf[] = { "-t-elle", "-t-elles", "-t-il", "-t-ils", "-t-on", "-elles", "-elle", "-ils", "-il", "-on", NULL };
             for (int si = 0; suf[si] != NULL; si++) {
                 size_t sl = strlen(suf[si]);
-                if (len > sl + 2 && strcmp(w + len - sl, suf[si]) == 0) {
+                if (len >= sl + 1 && strcmp(w + len - sl, suf[si]) == 0) {
                     len -= sl;
                     w[len] = '\0';
                     break;
@@ -323,13 +365,53 @@ ALIX_API int alix_engine_think(
         strcpy(out_report->anchors[n_anc], w);
         anc_gid[n_anc] = 0ULL;
         anc_dense[n_anc] = 0xFFFFFFFFu;
+        anc_dense_alt[n_anc] = 0xFFFFFFFFu;
         anc_ok[n_anc] = 0;
-        if (!g->find_node(g, w, 0, &anc_gid[n_anc]) && len > 4 && w[len - 1] == 's') {
-            char sing[48]; memcpy(sing, w, len - 1); sing[len - 1] = '\0';
-            g->find_node(g, sing, 0, &anc_gid[n_anc]);
+
+        uint64_t g_exact = 0ULL, g_stem = 0ULL;
+        g->find_node(g, w, 0, &g_exact);
+        /* Résolution morphologique systématique du lemme singulier EN/FR (même si le pluriel existe !) */
+        {
+            char cand[48];
+            if (len > 4 && w[len - 1] == 's') {
+                memcpy(cand, w, len - 1); cand[len - 1] = '\0';
+                g->find_node(g, cand, 0, &g_stem);
+            }
+            if (!g_stem && len > 5 && strcmp(w + len - 3, "ies") == 0) {
+                memcpy(cand, w, len - 3); cand[len - 3] = 'y'; cand[len - 2] = '\0';
+                g->find_node(g, cand, 0, &g_stem);
+            }
+            if (!g_stem && len > 5 && strcmp(w + len - 2, "es") == 0) {
+                memcpy(cand, w, len - 2); cand[len - 2] = '\0';
+                g->find_node(g, cand, 0, &g_stem);
+            }
+            if (!g_stem && len > 5 && strcmp(w + len - 3, "aux") == 0) {
+                memcpy(cand, w, len - 3); strcpy(cand + len - 3, "al");
+                if (!g->find_node(g, cand, 0, &g_stem)) {
+                    memcpy(cand, w, len - 3); strcpy(cand + len - 3, "ail");
+                    if (!g->find_node(g, cand, 0, &g_stem)) {
+                        memcpy(cand, w, len - 3); strcpy(cand + len - 3, "au");
+                        g->find_node(g, cand, 0, &g_stem);
+                    }
+                }
+            }
+            if (!g_stem && len > 4 && w[len - 1] == 'x') {
+                memcpy(cand, w, len - 1); cand[len - 1] = '\0';
+                g->find_node(g, cand, 0, &g_stem);
+            }
         }
-        if (anc_gid[n_anc] && csr && csr_gid_to_dense(csr, anc_gid[n_anc], &anc_dense[n_anc])) {
-            anc_ok[n_anc] = 1;
+        uint32_t d_exact = 0xFFFFFFFFu, d_stem = 0xFFFFFFFFu;
+        int ok_exact = (g_exact && csr && csr_gid_to_dense(csr, g_exact, &d_exact));
+        int ok_stem  = (g_stem  && csr && csr_gid_to_dense(csr, g_stem,  &d_stem));
+        if (ok_exact) {
+            anc_gid[n_anc]   = g_exact;
+            anc_dense[n_anc] = d_exact;
+            anc_ok[n_anc]    = 1;
+            if (ok_stem && d_stem != d_exact) anc_dense_alt[n_anc] = d_stem;
+        } else if (ok_stem) {
+            anc_gid[n_anc]   = g_stem;
+            anc_dense[n_anc] = d_stem;
+            anc_ok[n_anc]    = 1;
         } else if (has_zlog) {
             alix_zlog_append(&zlog, 0xFFFFFFFFu, 0xFFFFFFFFu, ALIX_ABST_NEANT, ALIX_ZSTAGE_ANCHOR,
                              255, 255, 0, intent_id, dom_id, q_hash);
@@ -368,27 +450,36 @@ ALIX_API int alix_engine_think(
     int n_proposed = 0, n_submitted = 0;
 
     if (csr && n_anc >= 2) {
-        /* Pré-collecte les arêtes pensantes (avant+arrière) de chaque ancre */
-        CSREdge *anc_e = (CSREdge *)calloc((size_t)n_anc * 128, sizeof(CSREdge));
+        /* Pré-collecte équilibrée (max 256 arêtes/ancre = forme exacte + lemme singulier éventuel) */
+        const int EDGE_CAP = 256;
+        CSREdge *anc_e = (CSREdge *)calloc((size_t)n_anc * (size_t)EDGE_CAP, sizeof(CSREdge));
         int anc_ne[ALIX_THINK_MAX_ANCHORS];
         for (int i = 0; i < n_anc; i++) {
-            anc_ne[i] = anc_ok[i] ? gather_bidir_edges(csr, anc_dense[i], imask, anc_e + i * 128, 128) : 0;
+            if (!anc_ok[i]) { anc_ne[i] = 0; continue; }
+            if (anc_dense_alt[i] != 0xFFFFFFFFu) {
+                int n1 = gather_bidir_edges(csr, anc_dense[i],     imask, anc_e + i * EDGE_CAP,      128);
+                int n2 = gather_bidir_edges(csr, anc_dense_alt[i], imask, anc_e + i * EDGE_CAP + n1, EDGE_CAP - n1);
+                anc_ne[i] = n1 + n2;
+            } else {
+                anc_ne[i] = gather_bidir_edges(csr, anc_dense[i], imask, anc_e + i * EDGE_CAP, EDGE_CAP);
+            }
         }
 
         /* A. Chemins 1-saut et 2-sauts meet-in-the-middle entre chaque paire d'ancres (i, j) */
         for (int i = 0; i < n_anc; i++) {
             if (!anc_ok[i]) continue;
-            const CSREdge *ei = anc_e + i * 128;
+            const CSREdge *ei = anc_e + i * EDGE_CAP;
             int ni = anc_ne[i];
 
             for (int j = i + 1; j < n_anc; j++) {
                 if (!anc_ok[j]) continue;
-                const CSREdge *ej = anc_e + j * 128;
+                const CSREdge *ej = anc_e + j * EDGE_CAP;
                 int nj = anc_ne[j];
 
-                /* 1 saut direct : i --[r1]--> j */
+                /* 1 saut direct : i --[r1]--> j (inclut les variantes singulier/pluriel anc_dense_alt) */
                 for (int a = 0; a < ni; a++) {
-                    if (ei[a].nbr == anc_dense[j]) {
+                    if (ei[a].nbr == anc_dense[j] ||
+                        (anc_dense_alt[j] != 0xFFFFFFFFu && ei[a].nbr == anc_dense_alt[j])) {
                         n_proposed++; n_submitted++;
                         float cf = ei[a].conf * ALIX_GAMMA[ei[a].atom];
                         if (n_vpaths < 128) {
@@ -404,7 +495,8 @@ ALIX_API int alix_engine_think(
                 /* 2 sauts meet-in-the-middle : i --[r1]--> M <--[r2_from_j]-- j */
                 for (int a = 0; a < ni; a++) {
                     uint32_t m = ei[a].nbr;
-                    if (m == anc_dense[i] || m == anc_dense[j]) continue;
+                    if (m == anc_dense[i] || m == anc_dense[j] ||
+                        m == anc_dense_alt[i] || m == anc_dense_alt[j]) continue;
 
                     /* Garde G6 HUB sur le relais intermédiaire M ! */
                     if (!alix_guard_g6_hub(csr->in_deg[m], csr->out_deg[m], csr->hub_p999, 0)) {
@@ -563,14 +655,76 @@ ALIX_API int alix_engine_think(
         }
     }
 
-    if (unknown_named_entity) {
+    /* Garde G9 Anti-Absurde sans chiffre (Orphelinat du Sujet & Tautologie Bigramme Isolée) :
+     * Sur une question riche (>= 4 ancres après filtrage stopwords), un unique chemin isolé
+     * (n_disjoint == 1) reliant uniquement 2 ancres (< 50 % du sujet) est REJETÉ si :
+     *   (a) le sujet principal (ancre 0) est totalement orphelin (ex: "chaussettes quantiques
+     *       ... Neptune" ou "flying spaghetti teapots ... Jupiter's diamond ocean"), OU
+     *   (b) les 2 ancres reliées sont un simple bigramme adjacent (span == 1, ex: "purple->unicorn"
+     *       ou "cohesion->sociale") qui ne traverse pas la question ! */
+    uint32_t cov_mask = 0u;
+    int max_span = 0;
+    for (int i = 0; i < n_vpaths; i++) {
+        if (vpaths[i].a_idx >= 0 && vpaths[i].a_idx < 32) cov_mask |= (1u << (unsigned)vpaths[i].a_idx);
+        if (vpaths[i].b_idx >= 0 && vpaths[i].b_idx < 32) cov_mask |= (1u << (unsigned)vpaths[i].b_idx);
+        int sp = vpaths[i].b_idx - vpaths[i].a_idx;
+        if (sp < 0) sp = -sp;
+        if (sp > max_span) max_span = sp;
+    }
+    int n_cov_anc = 0;
+    for (int i = 0; i < n_anc && i < 32; i++) {
+        if ((cov_mask >> (unsigned)i) & 1u) n_cov_anc++;
+    }
+    /* Garde G9c (Îlots Déconnectés) : si les chemins valides ne forment que des îlots séparés
+     * de taille 2 sans pont entre eux (ex: {ghosts,vampire} déconnecté de {pay,taxes}), deux
+     * paires isolées ne se corroborent PAS en VERDICT ! */
+    int uf[ALIX_THINK_MAX_ANCHORS];
+    for (int i = 0; i < n_anc; i++) uf[i] = i;
+    for (int i = 0; i < n_vpaths; i++) {
+        int ra = vpaths[i].a_idx, rb = vpaths[i].b_idx;
+        if (ra < 0 || rb < 0 || ra >= n_anc || rb >= n_anc) continue;
+        while (uf[ra] != ra) ra = uf[ra];
+        while (uf[rb] != rb) rb = uf[rb];
+        if (ra != rb) uf[rb] = ra;
+    }
+    int cc_sz[ALIX_THINK_MAX_ANCHORS] = {0};
+    for (int i = 0; i < n_anc; i++) {
+        if ((cov_mask >> (unsigned)i) & 1u) {
+            int r = i;
+            while (uf[r] != r) r = uf[r];
+            cc_sz[r]++;
+        }
+    }
+    int n_cc = 0, max_cc = 0;
+    for (int i = 0; i < n_anc; i++) {
+        if (cc_sz[i] > 0) {
+            n_cc++;
+            if (cc_sz[i] > max_cc) max_cc = cc_sz[i];
+        }
+    }
+    int disconnected_islands = (n_anc >= 5 && n_cc >= 2 && max_cc <= 2);
+
+    int head0_cov = (cov_mask & 1u) != 0u;
+    int lone_taxonomic_on_cause = 0;
+    if (intent_id == 1 && n_disjoint == 1 && n_vpaths > 0) {
+        uint8_t ca = vpaths[0].comp_atom;
+        if (ca == AT_EST_UN || ca == AT_SOUS_TYPE || ca == AT_PART_OF || ca == AT_A_POUR_PART) {
+            lone_taxonomic_on_cause = 1;
+        }
+    }
+    int g9_incoherent_leak = disconnected_islands ||
+                             (n_anc >= 4 && n_disjoint == 1 && n_cov_anc <= 2 &&
+                              (!head0_cov || max_span <= 1 || (n_anc >= 5 && lone_taxonomic_on_cause)));
+
+    if (unknown_named_entity || g9_incoherent_leak) {
         out_report->verdict_code   = 0;
         out_report->confidence     = 0.0f;
         out_report->disjoint_paths = 0;
         out_report->chain_count    = 0;
-        out_report->zero_kind      = ALIX_ABST_NEANT;
+        out_report->zero_kind      = unknown_named_entity ? ALIX_ABST_NEANT :
+                                     (n_anc_found < n_anc ? ALIX_ABST_NEANT : ALIX_ABST_COUVERTURE);
         if (has_zlog) {
-            alix_zlog_append(&zlog, 0xFFFFFFFFu, 0xFFFFFFFFu, ALIX_ABST_NEANT,
+            alix_zlog_append(&zlog, 0xFFFFFFFFu, 0xFFFFFFFFu, (uint8_t)out_report->zero_kind,
                              ALIX_ZSTAGE_VERDICT, 255, 255, 0, intent_id, dom_id, q_hash);
         }
     } else if (final_conf >= 0.60f && n_disjoint >= 2 && has_non_s02) {

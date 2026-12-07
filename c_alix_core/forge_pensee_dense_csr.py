@@ -14,12 +14,14 @@ Architecture invariante d'échelle (v2 — Unification inter-shards par hash can
 """
 from __future__ import annotations
 
+import json
 import pathlib
 import struct
 import time
 import numpy as np
 
 BRAIN_DIR = pathlib.Path(r"C:\Alix\Cerveau_Alix_V4")
+MANIFEST_PATH = BRAIN_DIR / "manifeste_cerveau_v4.json"
 OUT_BIN   = pathlib.Path(r"C:\Alix\C_Alix_Core\alix_think_csr.bin")
 
 ALIX_COMP_FNV32 = 0x7B52C7B3
@@ -50,6 +52,15 @@ HT_DT = np.dtype([("gid", "<u8"), ("dense_id", "<u4"), ("pad", "<u4")])
 def main():
     t0 = time.perf_counter()
 
+    # 0. Lire les shard_ids actifs depuis manifeste_cerveau_v4.json (quarantaine LSM propre sous Windows)
+    active_sids = None
+    if MANIFEST_PATH.exists():
+        try:
+            mf = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+            active_sids = {int(s["shard_id"]) for s in mf.get("shards", []) if int(s["shard_id"]) != 99}
+        except Exception:
+            active_sids = None
+
     # 1. Passe nœuds : construire table global_gid -> nh canonique pour unifier les shards !
     shard_nh: dict[int, np.ndarray] = {}
     src_gids_list = []
@@ -62,6 +73,8 @@ def main():
         data = p.read_bytes()
         magic, sid, sflags, ncap, ecap, ncnt, ecnt, htcap = struct.unpack_from("<8sHHIIIII", data, 0)
         if magic != b"KSILSHD4" or sid == 99:
+            continue
+        if active_sids is not None and sid not in active_sids:
             continue
         nodes = np.frombuffer(data, dtype=NOD_DT, count=ncnt, offset=64)
         shard_nh[sid] = nodes["nh"].copy()
@@ -178,22 +191,56 @@ def main():
     rev_e["attrib_id"] = 0
     rev_e["conf"]      = confs[ord_r]
 
-    # 5. Table de hachage ouverte : TOUS les uniq_gids (aliases multi-shards) -> dense_id unifié !
-    n_gids = len(uniq_gids)
+    # 5. Table de hachage ouverte : TOUS les GIDs de TOUS les shards actifs dont le `nh` est dans `uniq_keys` !
+    #    Élimine définitivement l'ombrage cross-shard (ex: `fer`/`eau` dans s2 sans arête pensante qui
+    #    masquait leurs vraies arêtes dans s8/s9/s13, ou `table` dans s1 qui masquait s2/s9/s13 !).
+    alias_gids_parts = [uniq_gids]
+    alias_dids_parts = [gid_to_dense]
+    for sid, nh_arr in shard_nh.items():
+        if len(nh_arr) == 0:
+            continue
+        nz = nh_arr != 0
+        if not np.any(nz):
+            continue
+        locs = np.nonzero(nz)[0]
+        nhs = nh_arr[locs]
+        pos = np.searchsorted(uniq_keys, nhs)
+        in_rng = pos < n_dense
+        if not np.any(in_rng):
+            continue
+        locs = locs[in_rng]
+        nhs = nhs[in_rng]
+        pos = pos[in_rng]
+        hit = uniq_keys[pos] == nhs
+        if not np.any(hit):
+            continue
+        s_gids = (np.uint64(sid) << np.uint64(32)) | locs[hit].astype(np.uint64)
+        s_dids = pos[hit].astype(np.uint32)
+        alias_gids_parts.append(s_gids)
+        alias_dids_parts.append(s_dids)
+
+    all_gids_raw = np.concatenate(alias_gids_parts)
+    all_dids_raw = np.concatenate(alias_dids_parts)
+    all_gids, keep_idx = np.unique(all_gids_raw, return_index=True)
+    all_dids = all_dids_raw[keep_idx]
+    unshadowed = len(all_gids) - len(uniq_gids)
+    print(f"  Desombrage inter-shards : +{unshadowed:,d} GIDs s0..s13 rattaches a leur dense_id unifie (total ht={len(all_gids):,d})")
+
+    n_gids = len(all_gids)
     ht_cap = 1
     while ht_cap < n_gids * 2:
         ht_cap <<= 1
     ht = np.zeros(ht_cap, dtype=HT_DT)
     mask = np.uint64(ht_cap - 1)
-    hashes = (uniq_gids * np.uint64(0x9E3779B97F4A7C15)) >> np.uint64(32)
+    hashes = (all_gids * np.uint64(0x9E3779B97F4A7C15)) >> np.uint64(32)
     slots = (hashes & mask).astype(np.uint64)
 
     ht_gid = ht["gid"]
     ht_did = ht["dense_id"]
     m_int = ht_cap - 1
     for idx in range(n_gids):
-        g = int(uniq_gids[idx])
-        did = int(gid_to_dense[idx])
+        g = int(all_gids[idx])
+        did = int(all_dids[idx])
         s = int(slots[idx])
         while ht_gid[s] != 0:
             s = (s + 1) & m_int

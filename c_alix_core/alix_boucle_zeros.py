@@ -90,10 +90,54 @@ RE_IMPL_CUE = re.compile(
 )
 
 FR_HINTS = re.compile(
-    r"\b(pourquoi|comment|democratie|citoyen|pouvoir|politique|consommation|hausse|prix|reduit|inflation|"
-    r"capitalisme|inegalite|inegalites|sociale|sociales|societe|travailleur|liberte|justice|etat)\b",
+    r"(\b(pourquoi|comment|quel|quelle|quels|quelles|democratie|citoyen|pouvoir|politique|"
+    r"consommation|hausse|prix|reduit|inflation|capitalisme|inegalite|inegalites|sociale|"
+    r"sociales|societe|travailleur|liberte|justice|etat|une|des|les|dans|avec|pour|entre)\b|"
+    r"[éèêëàâîïôùûç])",
     re.I,
 )
+
+# Liste unifiée de mots-outils / verbes légers (miroir de THINK_STOP C99) à ne JAMAIS graver comme concepts !
+STOP_LEARN = {
+    "the", "and", "for", "that", "with", "from", "this", "are", "was", "were", "have", "has", "had",
+    "having", "what", "which", "who", "whom", "whose", "when", "where", "why", "how", "does", "did",
+    "done", "doing", "can", "could", "would", "should", "will", "shall", "may", "might", "must",
+    "into", "onto", "about", "between", "during", "after", "before", "above", "below", "under", "over",
+    "across", "around", "through", "throughout", "within", "without", "against", "toward", "towards",
+    "along", "among", "amongst", "behind", "beside", "beyond", "inside", "outside", "upon", "near",
+    "than", "then", "there", "their", "they", "them", "these", "those", "its", "our", "your", "out", "off",
+    "some", "many", "most", "more", "less", "very", "much", "only", "just", "also", "both", "each",
+    "other", "others", "another", "every", "several", "certain", "various", "different", "similar",
+    "same", "such", "own", "all", "any", "few", "too", "quite", "enough", "still", "often", "sometimes",
+    "always", "never", "almost", "already", "ever", "even", "here", "whether", "while", "since", "until",
+    "unless", "although", "though", "because", "therefore", "however", "thus", "hence", "instead",
+    "rather", "either", "neither", "better", "worse", "best", "worst", "well", "average", "generally",
+    "usually", "actually", "really", "simply", "mainly", "mostly", "largely", "directly", "indirectly",
+    "now", "yet", "far", "being", "been", "make", "makes", "made", "doesnt", "dont", "modern", "like",
+    "explain", "rely", "ensure", "ensures", "fail", "fails", "failed", "suffer", "suffers", "help",
+    "helps", "keep", "keeps", "give", "gives", "take", "takes", "use", "uses", "used", "using", "allow",
+    "allows", "enable", "enables", "become", "becomes", "remain", "remains", "seem", "seems", "appear",
+    "appears", "show", "shows", "get", "gets", "got", "run", "runs", "put", "puts", "need", "needs",
+    "want", "wants", "try", "tries", "work", "works", "create", "creates", "produce", "produces",
+    "affect", "affects", "influence", "influences", "influencent",
+    "les", "des", "une", "dans", "avec", "pour", "sur", "sous", "entre", "par", "qui", "que", "quoi",
+    "aux", "dont", "est", "sont", "etait", "etaient", "ete", "ont", "mais", "donc", "car", "comme",
+    "plus", "moins", "tres", "tout", "tous", "toute", "toutes", "cette", "ces", "cet", "son", "ses",
+    "leur", "leurs", "notre", "votre", "nos", "vos", "elle", "ils", "elles", "celui", "celle", "ceux",
+    "celles", "pas", "non", "oui", "pourquoi", "comment", "quel", "quelle", "quels", "quelles", "selon",
+    "peut", "peuvent", "doit", "doivent", "fait", "font", "faut", "etre", "avoir", "faire", "parfois",
+    "souvent", "toujours", "jamais", "encore", "aussi", "ainsi", "alors", "puis", "ensuite", "enfin",
+    "cependant", "pourtant", "toutefois", "neanmoins", "malgre", "pendant", "durant", "depuis", "avant",
+    "apres", "autour", "travers", "vers", "chez", "contre", "sans", "hors", "pres", "loin", "mieux",
+    "pire", "bien", "mal", "peu", "beaucoup", "assez", "trop", "autant", "tellement", "plutot",
+    "environ", "presque", "seulement", "meme", "memes", "autre", "autres", "chaque", "quelque",
+    "quelques", "plusieurs", "certains", "certaine", "certaines", "divers", "diverses", "differents",
+    "differentes", "permet", "permettent", "rend", "rendent", "devient", "deviennent", "reste",
+    "restent", "passe", "passent", "donne", "donnent", "prend", "prennent", "met", "mettent", "tient",
+    "tiennent", "vient", "viennent", "rapport", "maniere", "facon", "relie", "reduit", "hausse",
+    "baisse", "manque", "a-t", "y-a-t", "va-t", "est-ce", "relationship", "relationships",
+    "augmente", "augmenter", "diminue", "diminuer", "monter", "forme", "formes",
+}
 
 
 def norm_ascii(s: str) -> str:
@@ -113,6 +157,22 @@ def infer_rel_from_sentence(sent_norm: str) -> int:
     return REL_IMPLIQUE
 
 
+def _norm_singular(al: str) -> str:
+    if len(al) > 5 and al.endswith("aux"):
+        return al  # garder intact pour matcher coraux/corail, animaux/animal via regex morphologique
+    if len(al) > 5 and al.endswith("ies"):
+        return al[:-3] + "y"
+    if len(al) > 5 and al.endswith("s") and not al.endswith(("is", "us", "ss")):
+        return al[:-1]
+    return al
+
+
+def _term_morph_re(a: str) -> str:
+    if len(a) > 5 and a.endswith("aux"):
+        return rf"\b{re.escape(a[:-3])}(?:aux|al|ail|au)\b"
+    return rf"\b{re.escape(a)}(?:es|s|e|x)?\b"
+
+
 def extract_edges_from_texts(
     texts: List[str],
     anchors: List[str],
@@ -123,17 +183,13 @@ def extract_edges_from_texts(
     anc_clean = []
     for a in anchors:
         al = norm_ascii(a)
-        if len(al) >= 3 and al not in ("modern", "like", "explain", "rely", "relie", "reduit", "hausse", "influencent", "influence"):
-            # Normaliser pluriel simple pour augmenter le rappel sur Wikipédia FR ("inegalites" -> "inegalite", "sociales" -> "sociale")
-            if len(al) > 5 and al.endswith("s") and not al.endswith(("is", "us", "ss")):
-                al_sing = al[:-1]
-            else:
-                al_sing = al
-            anc_clean.append(al_sing)
+        if len(al) >= 3 and al not in STOP_LEARN:
+            anc_clean.append(_norm_singular(al))
     anc_clean = list(dict.fromkeys(anc_clean))
     if len(anc_clean) < 2:
         return 0
 
+    anc_res = [(a, re.compile(_term_morph_re(a))) for a in anc_clean]
     added = 0
     for txt in texts:
         if not txt:
@@ -143,13 +199,13 @@ def extract_edges_from_texts(
             if len(sent) < 20 or len(sent) > 550:
                 continue
             present = []
-            for a in anc_clean:
-                if re.search(rf"\b{re.escape(a)}[es]?\b", sent):
+            for a, rx in anc_res:
+                if rx.search(sent):
                     present.append(a)
             if len(present) < 2:
                 continue
             rel = infer_rel_from_sentence(sent)
-            ordered = sorted(present, key=lambda x: sent.find(x))
+            ordered = sorted(present, key=lambda x: sent.find(x[:4]))
             for i in range(len(ordered)):
                 for j in range(i + 1, min(len(ordered), i + 3)):
                     s_tok, d_tok = ordered[i], ordered[j]
@@ -242,11 +298,14 @@ def rectify_question_live(question: str, anchors: List[str], reforge_csr: bool =
 
 
 def _accent_tolerant_re2(term: str) -> str:
-    """Rend une racine ASCII tolérante aux accents français dans le filtre C++ RE2."""
+    """Rend une racine ASCII tolérante aux accents français et pluriels -aux/-al/-ail dans RE2 C++."""
     tr = {
         "a": "[aàâ]", "e": "[eéèêë]", "i": "[iîï]",
         "o": "[oô]", "u": "[uùû]", "c": "[cç]",
     }
+    if len(term) > 5 and term.endswith("aux"):
+        stem = "".join(tr.get(ch, re.escape(ch)) for ch in term[:-3])
+        return stem + "(?:aux|al|ail|au)"
     root = term[:-1] if (len(term) > 5 and term.endswith("s") and not term.endswith(("is", "us", "ss"))) else term
     return "".join(tr.get(ch, re.escape(ch)) for ch in root)
 
@@ -257,19 +316,28 @@ def query_parquet_for_anchors(
     triples: Counter,
     provenance: Dict[str, str],
 ) -> int:
-    # Sélectionner les ancres les plus spécifiques pour le pré-filtre C++ RE2
+    # Sélectionner les ancres utiles (>= 3 chars hors stopwords unifiés -> garde fer, eau, gaz, adn, tcp, sun!)
     useful = [
         norm_ascii(a) for a in anchors
-        if len(a) >= 4 and norm_ascii(a) not in ("modern", "explain", "like", "rely", "relie", "reduit", "should", "influencent", "influence")
+        if len(norm_ascii(a)) >= 3 and norm_ascii(a) not in STOP_LEARN
     ]
     useful = list(dict.fromkeys(useful))
     if len(useful) < 2:
         return 0
-    disc = sorted(useful, key=len, reverse=True)[:5]
-    pats_cpp = [
-        "(?i)" + (_accent_tolerant_re2(x) if is_fr else re.escape(x))
-        for x in disc
-    ]
+
+    # Toujours inclure l'ancre sujet #0 dans le filtre + les 4 autres plus discriminantes !
+    lead_subj = useful[0]
+    rest = sorted(useful[1:], key=len, reverse=True)[:4]
+    disc = [lead_subj] + rest
+
+    def _make_pat(x: str) -> str:
+        core = _accent_tolerant_re2(x) if is_fr else re.escape(x)
+        # Frontières de mots pour mots courts (3-4 lettres) afin d'éviter fer/eau/air en sous-chaînes
+        if len(x) <= 4:
+            return r"(?i)\b" + core + r"\b"
+        return "(?i)" + core
+
+    pats_cpp = [_make_pat(x) for x in disc]
     matched_texts: List[str] = []
 
     def _filter_multi_anchor(tbl, col_name: str):
@@ -312,8 +380,7 @@ def query_parquet_for_anchors(
                 if len(matched_texts) >= 450:
                     break
 
-    # Garde-fou anti-absurde (CONFIRMED_NEANT) : si une ancre discriminante contient un chiffre/tiret
-    # (ex: "zorblax-999") et n'apparaît dans AUCUN document récupéré, ne jamais apprendre d'arêtes latérales !
+    # Garde G8 (CONFIRMED_NEANT) : référent alphanumérique inconnu absent du corpus -> STOP !
     rare_tokens = [norm_ascii(a) for a in anchors if re.search(r"[\d\-]", a) and len(a) >= 4]
     if rare_tokens:
         found_rare = False
@@ -323,9 +390,55 @@ def query_parquet_for_anchors(
                 found_rare = True
                 break
         if not found_rare:
-            return -1  # CONFIRMED_NEANT : référent introuvable dans toute la Cathédrale -> STOP !
+            return -1  # CONFIRMED_NEANT
 
-    return extract_edges_from_texts(matched_texts, useful, triples, provenance)
+    # Extraction locale pour CETTE question avant validation de cohérence (Garde G9-Learn)
+    local_triples: Counter = Counter()
+    local_prov: Dict[str, str] = {}
+    n_occ = extract_edges_from_texts(matched_texts, useful, local_triples, local_prov)
+
+    # Garde G9-Learn Anti-Contagion sur Absurdes Sans Chiffre :
+    # Sur une question riche (>= 4 ancres utiles), on interdit de graver des arêtes latérales
+    # si le sujet principal (useful[0]) est absent de TOUTE arête attestée (freq>=2) ET qu'aucun
+    # document ne converge sur >= 3 ancres, OU si toutes les arêtes attestées se réduisent à un
+    # unique bigramme adjacent (ex: "purple->unicorn") sans convergence >= 3 ancres.
+    if len(useful) >= 4:
+        useful_sings = [_norm_singular(u) for u in useful]
+        lead_sing = useful_sings[0]
+        idx_map = {tok: i for i, tok in enumerate(useful_sings)}
+
+        # Compter les documents qui réunissent >= 3 ancres distinctes
+        docs_3plus = 0
+        rx_list = [re.compile(_term_morph_re(u)) for u in useful_sings]
+        for txt in matched_texts[:250]:
+            nt = norm_ascii(txt[:4500])
+            hits = sum(1 for rx in rx_list if rx.search(nt))
+            if hits >= 3:
+                docs_3plus += 1
+                if docs_3plus >= 2:
+                    break
+
+        kept_local = [(s, r, d, c) for (s, r, d), c in local_triples.items() if c >= 2]
+        covered = set()
+        max_span = 0
+        for s, r, d, c in kept_local:
+            covered.add(s)
+            covered.add(d)
+            if s in idx_map and d in idx_map:
+                sp = abs(idx_map[s] - idx_map[d])
+                if sp > max_span:
+                    max_span = sp
+
+        lead_connected = lead_sing in covered
+        # Rejet strict anti-empoisonnement : si le sujet principal est totalement orphelin avec <=2 ancres
+        # couvertes (ex: "ghosts ... pay -> taxes" via underwater mortgages !), OU aucune convergence >=3 ancres
+        # et simple bigramme isolé -> NE RIEN GRAVER !
+        if (not lead_connected and len(covered) <= 2) or (docs_3plus == 0 and len(covered) <= 2 and max_span <= 1):
+            return -1  # CONFIRMED_NEANT_COHERENCE : juxtaposition incohérente -> ne rien graver !
+
+    triples.update(local_triples)
+    provenance.update(local_prov)
+    return n_occ
 
 
 def write_shard10_appris(triples: Counter) -> dict:
