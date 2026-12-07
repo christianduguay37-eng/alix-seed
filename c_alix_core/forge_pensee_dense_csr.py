@@ -74,10 +74,13 @@ def main():
         magic, sid, sflags, ncap, ecap, ncnt, ecnt, htcap = struct.unpack_from("<8sHHIIIII", data, 0)
         if magic != b"KSILSHD4" or sid == 99:
             continue
-        if active_sids is not None and sid not in active_sids:
-            continue
+        # Toujours charger `shard_nh[sid]` même pour les shards compactés/quarantinés encore verrouillés
+        # sur disque sous Windows : zéro arête prise, mais leurs GIDs sont désombrés vers le dense_id actif !
         nodes = np.frombuffer(data, dtype=NOD_DT, count=ncnt, offset=64)
         shard_nh[sid] = nodes["nh"].copy()
+
+        if active_sids is not None and sid not in active_sids:
+            continue
 
         if ecnt == 0:
             continue

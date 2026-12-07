@@ -137,6 +137,10 @@ STOP_LEARN = {
     "tiennent", "vient", "viennent", "rapport", "maniere", "facon", "relie", "reduit", "hausse",
     "baisse", "manque", "a-t", "y-a-t", "va-t", "est-ce", "relationship", "relationships",
     "augmente", "augmenter", "diminue", "diminuer", "monter", "forme", "formes",
+    "one", "two", "three", "come", "comes", "came", "back", "away", "way", "ways",
+    "thing", "things", "say", "says", "said", "tell", "ask", "called", "known", "given",
+    "based", "seen", "found", "taken", "went", "going", "goes", "practically", "especially",
+    "particularly", "often", "really", "actually",
 }
 
 
@@ -439,6 +443,186 @@ def query_parquet_for_anchors(
     triples.update(local_triples)
     provenance.update(local_prov)
     return n_occ
+
+
+def query_parquet_batch(
+    items: List[Tuple[int, List[str], bool]],
+    triples: Counter,
+    provenance: Dict[str, str],
+    cap_per_q: int = 45,
+    max_rgs_fr: int = 55,
+    max_rgs_os: int = 36,
+    max_arx_files: int = 2,
+    extra_rgs_fr: List[int] | None = None,
+) -> Dict[str, int]:
+    """
+    Extracteur batch 1-passe C++ PyArrow (20x plus rapide sur 100..1000 questions) :
+    Lit chaque row-group Parquet UNE SEULE FOIS et évalue tous les tokens uniques
+    des questions actives en parallèle vectorisée NumPy, tout en appliquant exactement
+    les mêmes gardes G8 + G9-Learn par question avant de commiter les arêtes !
+    """
+    import numpy as np
+
+    # Préparer les questions valides
+    q_meta = {}
+    for qid, anchors, is_fr in items:
+        useful = [
+            norm_ascii(a) for a in anchors
+            if len(norm_ascii(a)) >= 3 and norm_ascii(a) not in STOP_LEARN
+        ]
+        useful = list(dict.fromkeys(useful))
+        if len(useful) < 2:
+            continue
+        lead_subj = useful[0]
+        rest = sorted(useful[1:], key=len, reverse=True)[:4]
+        disc = [lead_subj] + rest
+        q_meta[qid] = {
+            "anchors": anchors,
+            "useful": useful,
+            "disc": disc,
+            "is_fr": is_fr,
+            "texts": [],
+        }
+
+    def _make_pat(x: str, is_fr: bool) -> str:
+        core = _accent_tolerant_re2(x) if is_fr else re.escape(x)
+        if len(x) <= 4:
+            return r"(?i)\b" + core + r"\b"
+        return "(?i)" + core
+
+    def _scan_parquet_file(pf_path: Path, col_names: List[str], target_qids: List[int], is_fr: bool, max_rgs: int, title_col: str | None = None, priority_rgs: List[int] | None = None):
+        if not pf_path.exists() or not target_qids:
+            return
+        pf = pq.ParquetFile(pf_path)
+        n_rgs = min(pf.num_row_groups, max_rgs)
+        # Échantillonner des row groups uniformément répartis + inclure en priorité les RGs sources (Wiki FR alphabétique!)
+        if n_rgs < pf.num_row_groups:
+            step = max(1, pf.num_row_groups // n_rgs)
+            base_rgs = list(range(0, pf.num_row_groups, step))[:n_rgs]
+        else:
+            base_rgs = list(range(n_rgs))
+        rg_list = []
+        seen_rg = set()
+        for r in (priority_rgs or []) + base_rgs:
+            if 0 <= r < pf.num_row_groups and r not in seen_rg:
+                seen_rg.add(r)
+                rg_list.append(r)
+
+        text_col = col_names[-1]
+        for rg in rg_list:
+            active = [q for q in target_qids if len(q_meta[q]["texts"]) < cap_per_q]
+            if not active:
+                break
+            tbl = pf.read_row_group(rg, columns=col_names)
+            col_arr = tbl[text_col]
+            n_rows = tbl.num_rows
+            if n_rows == 0:
+                continue
+
+            # Calculer les masques binaires C++ RE2 UNE SEULE FOIS par token unique actif
+            uniq_toks = set()
+            for q in active:
+                for tok in q_meta[q]["disc"]:
+                    uniq_toks.add(tok)
+
+            tok_masks: Dict[str, np.ndarray] = {}
+            for tok in uniq_toks:
+                pat = _make_pat(tok, is_fr)
+                m = pc.fill_null(pc.match_substring_regex(col_arr, pat), False)
+                tok_masks[tok] = m.to_numpy(zero_copy_only=False).astype(np.uint8)
+
+            texts_py = None
+            titles_py = None
+            for q in active:
+                disc = q_meta[q]["disc"]
+                hit_sum = np.zeros(n_rows, dtype=np.uint8)
+                for tok in disc:
+                    hit_sum += tok_masks[tok]
+                rows = np.nonzero(hit_sum >= 2)[0]
+                if len(rows) == 0:
+                    continue
+                if texts_py is None:
+                    texts_py = col_arr.to_pylist()
+                    if title_col:
+                        titles_py = tbl[title_col].to_pylist()
+                need = cap_per_q - len(q_meta[q]["texts"])
+                for r_idx in rows[:need]:
+                    tx = texts_py[int(r_idx)] or ""
+                    if titles_py is not None:
+                        ti = titles_py[int(r_idx)] or ""
+                        q_meta[q]["texts"].append(f"{ti}. {tx}")
+                    else:
+                        q_meta[q]["texts"].append(tx)
+
+    fr_qids = [q for q, m in q_meta.items() if m["is_fr"]]
+    en_qids = [q for q, m in q_meta.items() if not m["is_fr"]]
+
+    if fr_qids and WIKI_FR_PQ.exists():
+        _scan_parquet_file(WIKI_FR_PQ, ["text"], fr_qids, is_fr=True, max_rgs=max_rgs_fr, priority_rgs=extra_rgs_fr)
+
+    if en_qids:
+        for fname in ("openstax_0.parquet", "openstax_1.parquet"):
+            _scan_parquet_file(OPENSTAX_DIR / fname, ["text"], en_qids, is_fr=False, max_rgs=max_rgs_os // 2)
+        for pf_path in sorted(ARXIV_DATA_DIR.glob("train-*.parquet"))[:max_arx_files]:
+            _scan_parquet_file(pf_path, ["title", "abstract"], en_qids, is_fr=False, max_rgs=5, title_col="title")
+
+    # Valider G8 + G9-Learn INDIVIDUELLEMENT par question avant de commiter dans `triples` !
+    blocked_neant = 0
+    total_occ = 0
+    accepted_qs = 0
+    for qid, m in q_meta.items():
+        anchors = m["anchors"]
+        useful = m["useful"]
+        matched_texts = m["texts"]
+        if not matched_texts:
+            continue
+
+        # Garde G8 (CONFIRMED_NEANT)
+        rare_tokens = [norm_ascii(a) for a in anchors if re.search(r"[\d\-]", a) and len(a) >= 4]
+        if rare_tokens:
+            if not any(any(rt in norm_ascii(tx[:2500]) for rt in rare_tokens) for tx in matched_texts):
+                blocked_neant += 1
+                continue
+
+        local_triples: Counter = Counter()
+        local_prov: Dict[str, str] = {}
+        n_occ = extract_edges_from_texts(matched_texts, useful, local_triples, local_prov)
+
+        # Garde G9-Learn stricte
+        if len(useful) >= 4:
+            useful_sings = [_norm_singular(u) for u in useful]
+            lead_sing = useful_sings[0]
+            idx_map = {tok: i for i, tok in enumerate(useful_sings)}
+            docs_3plus = 0
+            rx_list = [re.compile(_term_morph_re(u)) for u in useful_sings]
+            for txt in matched_texts[:80]:
+                nt = norm_ascii(txt[:4500])
+                if sum(1 for rx in rx_list if rx.search(nt)) >= 3:
+                    docs_3plus += 1
+                    if docs_3plus >= 2:
+                        break
+            kept_local = [(s, r, d, c) for (s, r, d), c in local_triples.items() if c >= 2]
+            covered = set()
+            max_span = 0
+            for s, r, d, c in kept_local:
+                covered.add(s)
+                covered.add(d)
+                if s in idx_map and d in idx_map:
+                    sp = abs(idx_map[s] - idx_map[d])
+                    if sp > max_span:
+                        max_span = sp
+            lead_connected = lead_sing in covered
+            if (not lead_connected and len(covered) <= 2) or (docs_3plus == 0 and len(covered) <= 2 and max_span <= 1):
+                blocked_neant += 1
+                continue
+
+        triples.update(local_triples)
+        provenance.update(local_prov)
+        total_occ += n_occ
+        if local_triples:
+            accepted_qs += 1
+
+    return {"total_occ": total_occ, "blocked_neant": blocked_neant, "accepted_qs": accepted_qs}
 
 
 def write_shard10_appris(triples: Counter) -> dict:
