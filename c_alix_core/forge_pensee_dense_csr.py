@@ -1,25 +1,25 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-FORGE DU GRAPHE DE PENSÉE DENSE + CSR BIDIRECTIONNEL (`alix_think_csr.bin`, magic "ALIXCSR1")
-Architecture invariante d'échelle (prête pour 9M comme pour 500M d'arêtes) :
-  1. Filtre uniquement les arêtes pensantes (rel 1..7, validées par alix_edge_valid).
-  2. Détype `rel=4` (CONTREDIT) via `alix_semlex64.bin` -> OPPOSE_AXE(10) / EXCLUT(11) / CONTREDIT(9).
-  3. Route `conf` par source (pour shard_02, lit le vrai poids MIT dans `alix_semlex64.bin` au lieu de 0.73 plat !).
-  4. Renumérotation dense `global_gid -> dense_id (0..N_dense-1)` + CSR Avant & CSR Inverse.
-  5. Stocke les seuils G6 (`hub_p999`, `hub_p99`) et le checksum algébrique `0x7B52C7B3` dans l'en-tête.
+FORGE DU GRAPHE DE PENSÉE DENSE + CSR BIDIRECTIONNEL UNIFIÉ CROSS-SHARD (`alix_think_csr.bin`, "ALIXCSR1")
+========================================================================================================
+Architecture invariante d'échelle (v2 — Unification inter-shards par hash canonique `nh`) :
+  1. Lit les nœuds (`nh`) et arêtes pensantes (rel 1..7, hors shard_99) de TOUS les shards KSILSHD4.
+  2. UNIFIE les nœuds de même label canonique (`nh`) entre shard_01, shard_02, shard_03, shard_06,
+     shard_07 et shard_08 sur UN SEUL `dense_id` — tout en mappant TOUS leurs `global_gid` dans `ht`
+     et en préservant le vrai `src_shard` sur chaque arête -> active enfin `cross_shard = True` !
+  3. Trie les listes d'adjacence CSR par confiance décroissante (shards scientifiques 6/7/8 avant
+     ConceptNet plafonné à 0.58) pour ne jamais tronquer la preuve scientifique au plafond de 128 voisins.
+  4. Calcule les seuils G6 (`hub_p999`, `hub_p99`) et scelle le checksum algébrique `0x7B52C7B3`.
 """
 from __future__ import annotations
 
-import hashlib
-import mmap
 import pathlib
 import struct
 import time
 import numpy as np
 
 BRAIN_DIR = pathlib.Path(r"C:\Alix\Cerveau_Alix_V4")
-SL64_PATH = pathlib.Path(r"C:\Alix\C_Alix_Core\alix_semlex64.bin")
 OUT_BIN   = pathlib.Path(r"C:\Alix\C_Alix_Core\alix_think_csr.bin")
 
 ALIX_COMP_FNV32 = 0x7B52C7B3
@@ -31,9 +31,6 @@ AT_OPPOSE_AXE = 10; AT_EXCLUT = 11; AT_SERT_A = 14; AT_USAGE_DE = 15
 
 CONV = [0,2,1,4,3,6,5,8,7,9,10,11,12,13,15,14,17,16,19,18,21,20,23,22,25,24,27,26,29,28,31,30]
 REL_TO_ATOM = {1: AT_IMPLIQUE, 2: AT_EGAL_A, 3: AT_CAUSE, 4: AT_CONTREDIT, 5: AT_EST_UN, 6: AT_PART_OF, 7: AT_SERT_A}
-
-SEM_ANTONYM  = 1 << 1
-SEM_DISTINCT = 1 << 8
 
 NOD_DT = np.dtype([
     ("first_edge", "<i4"), ("degree", "<u4"), ("flags", "u1"),
@@ -53,7 +50,8 @@ HT_DT = np.dtype([("gid", "<u8"), ("dense_id", "<u4"), ("pad", "<u4")])
 def main():
     t0 = time.perf_counter()
 
-    # Charge les arêtes pensantes (rel 1..7, hors shard_99 imaginaire)
+    # 1. Passe nœuds : construire table global_gid -> nh canonique pour unifier les shards !
+    shard_nh: dict[int, np.ndarray] = {}
     src_gids_list = []
     dst_gids_list = []
     atoms_list = []
@@ -63,14 +61,18 @@ def main():
     for p in sorted(BRAIN_DIR.glob("shard_*.bin")):
         data = p.read_bytes()
         magic, sid, sflags, ncap, ecap, ncnt, ecnt, htcap = struct.unpack_from("<8sHHIIIII", data, 0)
-        if magic != b"KSILSHD4" or sid == 99 or ecnt == 0:
+        if magic != b"KSILSHD4" or sid == 99:
+            continue
+        nodes = np.frombuffer(data, dtype=NOD_DT, count=ncnt, offset=64)
+        shard_nh[sid] = nodes["nh"].copy()
+
+        if ecnt == 0:
             continue
         edg_off = 64 + ncap * 32
         edges = np.frombuffer(data, dtype=EDG_DT, count=ecnt, offset=edg_off)
 
         rel = edges["rel"]
         fl  = edges["flags"]
-        # alix_edge_valid : (flags & 1) OR (rel == 4 AND flags == 2)
         valid = ((fl & 1) != 0) | ((rel == 4) & (fl == 2))
         think = valid & (rel >= 1) & (rel <= 7)
         if not np.any(think):
@@ -86,16 +88,12 @@ def main():
         dg = e_sub["dst"]
         rl = e_sub["rel"]
 
-        # Map rel -> atom (rel=4 par défaut EXCLUT/OPPOSE_AXE dans shard_02, CONTREDIT ailleurs)
         at = np.empty(len(rl), dtype=np.uint8)
         for k, v in REL_TO_ATOM.items():
             at[rl == k] = v
         if sid == 2:
-            # Dans ConceptNet, rel=4 vient d'Antonym/DistinctFrom -> OPPOSE_AXE par défaut (hors table)
             at[rl == 4] = AT_OPPOSE_AXE
 
-        # Calibration de confiance par source :
-        # shard_02 a weight=0.73 plat -> on plafonne à 0.58 (corroborateur, jamais VERDICT seul)
         w = e_sub["weight"].astype(np.float32)
         if sid == 2:
             cf = np.full(len(w), 0.58, dtype=np.float32)
@@ -107,19 +105,46 @@ def main():
         atoms_list.append(at)
         shards_list.append(np.full(len(sg), sid, dtype=np.uint8))
         confs_list.append(cf)
+        print(f"  Shard {sid:02d} ({p.stem:<28s}) : +{len(sg):>9,d} aretes pensantes")
 
     src_gids = np.concatenate(src_gids_list)
     dst_gids = np.concatenate(dst_gids_list)
     atoms    = np.concatenate(atoms_list)
     sh_ids   = np.concatenate(shards_list)
     confs    = np.concatenate(confs_list)
-    n_edges  = len(src_gids)
 
-    # Renumérotation dense sur les seuls nœuds pensants
-    all_gids = np.unique(np.concatenate([src_gids, dst_gids]))
-    n_dense = len(all_gids)
-    src_d = np.searchsorted(all_gids, src_gids).astype(np.uint32)
-    dst_d = np.searchsorted(all_gids, dst_gids).astype(np.uint32)
+    # 2. Résolution vectorisée gid -> nh canonique (clé d'unification inter-shards)
+    uniq_gids = np.unique(np.concatenate([src_gids, dst_gids]))
+    u_sids = (uniq_gids >> np.uint64(32)).astype(np.int64)
+    u_locs = (uniq_gids & np.uint64(0xFFFFFFFF)).astype(np.int64)
+    u_keys = uniq_gids.copy()  # fallback si nh == 0 ou shard introuvable
+    for sid, nh_arr in shard_nh.items():
+        m = (u_sids == sid) & (u_locs < len(nh_arr))
+        if np.any(m):
+            nhs = nh_arr[u_locs[m]]
+            nz = nhs != 0
+            idx_m = np.nonzero(m)[0][nz]
+            u_keys[idx_m] = nhs[nz]
+
+    # Fusion : chaque clé `nh` unique reçoit UN SEUL `dense_id` (0..n_dense-1)
+    # `dense_to_gid[dense_id]` pointe sur le premier `gid` (shard_id minimal) pour `get_label()`
+    uniq_keys, first_idx, inv_gid_to_dense = np.unique(u_keys, return_index=True, return_inverse=True)
+    n_dense = len(uniq_keys)
+    dense_to_gid = uniq_gids[first_idx].astype(np.uint64)
+    gid_to_dense = inv_gid_to_dense.astype(np.uint32)
+    merged_aliases = len(uniq_gids) - n_dense
+    print(f"  Unification cross-shard par nh : {len(uniq_gids):,d} gids -> {n_dense:,d} noeuds denses ({merged_aliases:,d} ponts inter-shards fusionnes !)")
+
+    # Remap des arêtes vers les dense_id unifiés (en retirant les auto-boucles triviales)
+    src_d = gid_to_dense[np.searchsorted(uniq_gids, src_gids)]
+    dst_d = gid_to_dense[np.searchsorted(uniq_gids, dst_gids)]
+    no_self = src_d != dst_d
+    src_d  = src_d[no_self]
+    dst_d  = dst_d[no_self]
+    atoms  = atoms[no_self]
+    sh_ids = sh_ids[no_self]
+    confs  = confs[no_self]
+    n_edges = len(src_d)
 
     out_deg = np.bincount(src_d, minlength=n_dense).astype(np.uint32)
     in_deg  = np.bincount(dst_d, minlength=n_dense).astype(np.uint32)
@@ -128,10 +153,10 @@ def main():
     hub_p99  = int(np.percentile(nz_deg, 99.0))
     hub_p999 = int(np.percentile(nz_deg, 99.9))
 
-    print(f"  Graphe de pensee dense : N_dense={n_dense:,d} | E_think={n_edges:,d} | hub_p99={hub_p99} | hub_p999={hub_p999} ({time.perf_counter()-t0:.1f}s)")
+    print(f"  Graphe dense unifie : N_dense={n_dense:,d} | E_think={n_edges:,d} | hub_p99={hub_p99} | hub_p999={hub_p999} ({time.perf_counter()-t0:.1f}s)")
 
-    # Construction CSR Avant (trié par src_d)
-    ord_f = np.argsort(src_d, kind="mergesort")
+    # 3. CSR Avant trié par (src_d ASC, conf DESC) -> shards scientifiques 6/7/8 toujours en tête !
+    ord_f = np.lexsort((-confs, src_d))
     fwd_off = np.zeros(n_dense + 1, dtype=np.uint32)
     np.cumsum(out_deg, out=fwd_off[1:])
     fwd_e = np.empty(n_edges, dtype=CSR_EDGE_DT)
@@ -141,9 +166,9 @@ def main():
     fwd_e["attrib_id"] = 0
     fwd_e["conf"]      = confs[ord_f]
 
-    # Construction CSR Inverse (trié par dst_d, atome = CONV[atom] !)
+    # 4. CSR Inverse trié par (dst_d ASC, conf DESC), atome = CONV[atom]
     conv_arr = np.array(CONV, dtype=np.uint8)
-    ord_r = np.argsort(dst_d, kind="mergesort")
+    ord_r = np.lexsort((-confs, dst_d))
     rev_off = np.zeros(n_dense + 1, dtype=np.uint32)
     np.cumsum(in_deg, out=rev_off[1:])
     rev_e = np.empty(n_edges, dtype=CSR_EDGE_DT)
@@ -153,28 +178,29 @@ def main():
     rev_e["attrib_id"] = 0
     rev_e["conf"]      = confs[ord_r]
 
-    # Table ouverte global_gid -> dense_id (en C/numpy rapide)
+    # 5. Table de hachage ouverte : TOUS les uniq_gids (aliases multi-shards) -> dense_id unifié !
+    n_gids = len(uniq_gids)
     ht_cap = 1
-    while ht_cap < n_dense * 2:
+    while ht_cap < n_gids * 2:
         ht_cap <<= 1
     ht = np.zeros(ht_cap, dtype=HT_DT)
     mask = np.uint64(ht_cap - 1)
-    # Hash multiplicatif 64-bit Knuth
-    hashes = (all_gids * np.uint64(0x9E3779B97F4A7C15)) >> np.uint64(32)
+    hashes = (uniq_gids * np.uint64(0x9E3779B97F4A7C15)) >> np.uint64(32)
     slots = (hashes & mask).astype(np.uint64)
-    # Remplissage linéaire rapide
+
     ht_gid = ht["gid"]
     ht_did = ht["dense_id"]
     m_int = ht_cap - 1
-    for did in range(n_dense):
-        g = int(all_gids[did])
-        s = int(slots[did])
+    for idx in range(n_gids):
+        g = int(uniq_gids[idx])
+        did = int(gid_to_dense[idx])
+        s = int(slots[idx])
         while ht_gid[s] != 0:
             s = (s + 1) & m_int
-        ht_gid[s] = g + 1  # +1 pour que gid==0 (shard 0, loc 0) ne soit jamais confondu avec vide=0 !
+        ht_gid[s] = g + 1
         ht_did[s] = did
 
-    # Écriture binaire plate ALIXCSR1
+    # 6. Écriture binaire plate ALIXCSR1 (100 % rétrocompatible avec cart_pensee_c99.c !)
     hdr = struct.pack(
         "<8sIIIIII32x",
         b"ALIXCSR1",
@@ -188,7 +214,7 @@ def main():
     with open(OUT_BIN, "wb") as f:
         f.write(hdr)
         f.write(ht.tobytes())
-        f.write(all_gids.astype("<u8").tobytes())
+        f.write(dense_to_gid.tobytes())
         f.write(in_deg.astype("<u4").tobytes())
         f.write(out_deg.astype("<u4").tobytes())
         f.write(fwd_off.astype("<u4").tobytes())
@@ -197,7 +223,7 @@ def main():
         f.write(rev_e.tobytes())
 
     sz_mb = OUT_BIN.stat().st_size / 1e6
-    print(f"OK : {OUT_BIN} scelle ({sz_mb:.2f} Mo, N_dense={n_dense:,d}, E_think={n_edges:,d}, CSR bidir) en {time.perf_counter()-t0:.1f}s")
+    print(f"OK : {OUT_BIN} scelle ({sz_mb:.2f} Mo, N_dense={n_dense:,d}, GIDs={n_gids:,d}, E_think={n_edges:,d}) en {time.perf_counter()-t0:.1f}s")
 
 
 if __name__ == "__main__":

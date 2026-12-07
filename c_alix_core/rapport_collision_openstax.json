@@ -1,0 +1,392 @@
+{
+  "elapsed_s": 3.99,
+  "corpus": {
+    "sociology_chapters": 426,
+    "bio_control_chapters": 30,
+    "econ_control_chapters": 30,
+    "total_sentences_parsed": 14827
+  },
+  "c99_stats": {
+    "node_count": 19,
+    "edge_count": 124,
+    "rejected_edges": 116,
+    "err_monadic_trap": 8,
+    "err_bourdieu_sac": 6,
+    "err_luhmann_closure": 0,
+    "err_inter_domain": 102,
+    "err_incidence": 0,
+    "frame_count": 11,
+    "seats_active": 6,
+    "seats_probation": 0,
+    "seats_opinion": 3,
+    "seats_revoked": 2,
+    "seats_meta_probation": 0
+  },
+  "bio_monadic_ok": 46,
+  "zeros_log": {
+    "path": "C:\\Alix\\C_Alix_Core\\alix_zeros_openstax.bin",
+    "records": 136,
+    "histogram": {
+      "ABST_TYPAGE": 116,
+      "ABST_TEMOIN": 20
+    }
+  },
+  "corpus_quartiles": {
+    "q1_res_ratio": 0.469,
+    "q1_ext_bridge_ratio": 0.547,
+    "q3_abst_temoin_ratio": 0.444
+  },
+  "meta_4095_state": "SEAT_ACTIVE",
+  "frames": [
+    {
+      "attrib_id": 1,
+      "is_meta": false,
+      "name": "Conflict_Marx",
+      "seat": "SEAT_REVOKED",
+      "claims": 356,
+      "cm_total": 66,
+      "cm_resolved": 33,
+      "ad_hoc": 0,
+      "ext_bridges": 199,
+      "emp_bridges": 58,
+      "abst_temoin": 133,
+      "res_ratio": 0.5,
+      "ext_bridge_ratio": 0.559,
+      "abst_temoin_ratio": 0.374
+    },
+    {
+      "attrib_id": 2,
+      "is_meta": false,
+      "name": "Weberian",
+      "seat": "SEAT_ACTIVE",
+      "claims": 75,
+      "cm_total": 14,
+      "cm_resolved": 9,
+      "ad_hoc": 0,
+      "ext_bridges": 41,
+      "emp_bridges": 18,
+      "abst_temoin": 27,
+      "res_ratio": 0.643,
+      "ext_bridge_ratio": 0.547,
+      "abst_temoin_ratio": 0.36
+    },
+    {
+      "attrib_id": 3,
+      "is_meta": false,
+      "name": "Functionalism_Durkheim",
+      "seat": "SEAT_REVOKED",
+      "claims": 460,
+      "cm_total": 106,
+      "cm_resolved": 45,
+      "ad_hoc": 0,
+      "ext_bridges": 215,
+      "emp_bridges": 55,
+      "abst_temoin": 213,
+      "res_ratio": 0.425,
+      "ext_bridge_ratio": 0.467,
+      "abst_temoin_ratio": 0.463
+    },
+    {
+      "attrib_id": 4,
+      "is_meta": false,
+      "name": "Symbolic_Interactionism",
+      "seat": "SEAT_ACTIVE",
+      "claims": 264,
+      "cm_total": 32,
+      "cm_resolved": 15,
+      "ad_hoc": 0,
+      "ext_bridges": 167,
+      "emp_bridges": 46,
+      "abst_temoin": 83,
+      "res_ratio": 0.469,
+      "ext_bridge_ratio": 0.633,
+      "abst_temoin_ratio": 0.314
+    },
+    {
+      "attrib_id": 5,
+      "is_meta": false,
+      "name": "Feminist_Theory",
+      "seat": "SEAT_ACTIVE",
+      "claims": 235,
+      "cm_total": 20,
+      "cm_resolved": 17,
+      "ad_hoc": 0,
+      "ext_bridges": 163,
+      "emp_bridges": 53,
+      "abst_temoin": 59,
+      "res_ratio": 0.85,
+      "ext_bridge_ratio": 0.694,
+      "abst_temoin_ratio": 0.251
+    },
+    {
+      "attrib_id": 6,
+      "is_meta": false,
+      "name": "Bourdieu_Field",
+      "seat": "SEAT_ACTIVE",
+      "claims": 70,
+      "cm_total": 5,
+      "cm_resolved": 2,
+      "ad_hoc": 0,
+      "ext_bridges": 50,
+      "emp_bridges": 15,
+      "abst_temoin": 15,
+      "res_ratio": 0.4,
+      "ext_bridge_ratio": 0.714,
+      "abst_temoin_ratio": 0.214
+    },
+    {
+      "attrib_id": 7,
+      "is_meta": false,
+      "name": "Critical_Race_DuBois",
+      "seat": "SEAT_ACTIVE",
+      "claims": 78,
+      "cm_total": 11,
+      "cm_resolved": 8,
+      "ad_hoc": 0,
+      "ext_bridges": 47,
+      "emp_bridges": 24,
+      "abst_temoin": 19,
+      "res_ratio": 0.727,
+      "ext_bridge_ratio": 0.603,
+      "abst_temoin_ratio": 0.244
+    },
+    {
+      "attrib_id": 8,
+      "is_meta": false,
+      "name": "Foucault_Power",
+      "seat": "SEAT_OPINION",
+      "claims": 9,
+      "cm_total": 1,
+      "cm_resolved": 1,
+      "ad_hoc": 0,
+      "ext_bridges": 3,
+      "emp_bridges": 4,
+      "abst_temoin": 4,
+      "res_ratio": 1.0,
+      "ext_bridge_ratio": 0.333,
+      "abst_temoin_ratio": 0.444
+    },
+    {
+      "attrib_id": 9,
+      "is_meta": false,
+      "name": "Social_Darwinism_Spencer",
+      "seat": "SEAT_OPINION",
+      "claims": 1,
+      "cm_total": 1,
+      "cm_resolved": 0,
+      "ad_hoc": 0,
+      "ext_bridges": 1,
+      "emp_bridges": 0,
+      "abst_temoin": 0,
+      "res_ratio": 0.0,
+      "ext_bridge_ratio": 1.0,
+      "abst_temoin_ratio": 0.0
+    },
+    {
+      "attrib_id": 10,
+      "is_meta": false,
+      "name": "Comte_Positivism",
+      "seat": "SEAT_OPINION",
+      "claims": 4,
+      "cm_total": 0,
+      "cm_resolved": 0,
+      "ad_hoc": 0,
+      "ext_bridges": 3,
+      "emp_bridges": 2,
+      "abst_temoin": 0,
+      "res_ratio": 0.0,
+      "ext_bridge_ratio": 0.75,
+      "abst_temoin_ratio": 0.0
+    },
+    {
+      "attrib_id": 4095,
+      "is_meta": true,
+      "name": "ALIX_EPISTEMIC",
+      "seat": "SEAT_ACTIVE",
+      "claims": 6,
+      "cm_total": 6,
+      "cm_resolved": 4,
+      "ad_hoc": 0,
+      "ext_bridges": 6,
+      "emp_bridges": 6,
+      "abst_temoin": 0,
+      "res_ratio": 0.667,
+      "ext_bridge_ratio": 1.0,
+      "abst_temoin_ratio": 0.0
+    }
+  ],
+  "frame_transitions": {
+    "3": [
+      "SEAT_OPINION",
+      "SEAT_ACTIVE",
+      "SEAT_REVOKED",
+      "SEAT_PROBATION",
+      "SEAT_REVOKED",
+      "SEAT_ACTIVE",
+      "SEAT_PROBATION",
+      "SEAT_REVOKED"
+    ],
+    "7": [
+      "SEAT_OPINION",
+      "SEAT_ACTIVE"
+    ],
+    "5": [
+      "SEAT_OPINION",
+      "SEAT_ACTIVE",
+      "SEAT_PROBATION",
+      "SEAT_ACTIVE"
+    ],
+    "1": [
+      "SEAT_OPINION",
+      "SEAT_ACTIVE",
+      "SEAT_PROBATION",
+      "SEAT_REVOKED",
+      "SEAT_ACTIVE",
+      "SEAT_PROBATION",
+      "SEAT_ACTIVE",
+      "SEAT_PROBATION",
+      "SEAT_ACTIVE",
+      "SEAT_PROBATION",
+      "SEAT_REVOKED"
+    ],
+    "8": [
+      "SEAT_OPINION"
+    ],
+    "6": [
+      "SEAT_OPINION",
+      "SEAT_ACTIVE"
+    ],
+    "2": [
+      "SEAT_OPINION",
+      "SEAT_ACTIVE"
+    ],
+    "4": [
+      "SEAT_OPINION",
+      "SEAT_ACTIVE",
+      "SEAT_PROBATION",
+      "SEAT_REVOKED",
+      "SEAT_ACTIVE",
+      "SEAT_REVOKED",
+      "SEAT_PROBATION",
+      "SEAT_REVOKED",
+      "SEAT_ACTIVE",
+      "SEAT_REVOKED",
+      "SEAT_PROBATION",
+      "SEAT_REVOKED",
+      "SEAT_ACTIVE"
+    ],
+    "10": [
+      "SEAT_OPINION"
+    ],
+    "9": [
+      "SEAT_OPINION"
+    ]
+  },
+  "plural_verdict_test": {
+    "is_pluralist": true,
+    "conflict_detected": false,
+    "active_count": 1,
+    "outside_count": 3,
+    "entries": [
+      {
+        "attrib_id": 3,
+        "frame": "Functionalism_Durkheim",
+        "seat": "SEAT_REVOKED",
+        "stance": 1,
+        "confidence": 0.85
+      },
+      {
+        "attrib_id": 1,
+        "frame": "Conflict_Marx",
+        "seat": "SEAT_REVOKED",
+        "stance": -1,
+        "confidence": 0.85
+      },
+      {
+        "attrib_id": 2,
+        "frame": "Weberian",
+        "seat": "SEAT_ACTIVE",
+        "stance": -1,
+        "confidence": 0.78
+      },
+      {
+        "attrib_id": 9,
+        "frame": "Social_Darwinism_Spencer",
+        "seat": "SEAT_OPINION",
+        "stance": 1,
+        "confidence": 0.9
+      }
+    ]
+  },
+  "query_2hop_workers": {
+    "noisy_or": 0.9432,
+    "indep_relnodes": 6,
+    "sample_hits": [
+      {
+        "peer_id": 2,
+        "peer": "Individuals_Actors",
+        "rel_id": 9,
+        "rel": "Field_Education",
+        "src_aspect": 64,
+        "peer_aspect": 66,
+        "score": 0.458
+      },
+      {
+        "peer_id": 2,
+        "peer": "Individuals_Actors",
+        "rel_id": 9,
+        "rel": "Field_Education",
+        "src_aspect": 64,
+        "peer_aspect": 64,
+        "score": 0.458
+      },
+      {
+        "peer_id": 3,
+        "peer": "Marginalized_Groups",
+        "rel_id": 9,
+        "rel": "Field_Education",
+        "src_aspect": 64,
+        "peer_aspect": 64,
+        "score": 0.458
+      },
+      {
+        "peer_id": 4,
+        "peer": "Institutions_Orgs",
+        "rel_id": 9,
+        "rel": "Field_Education",
+        "src_aspect": 64,
+        "peer_aspect": 64,
+        "score": 0.458
+      },
+      {
+        "peer_id": 4,
+        "peer": "Institutions_Orgs",
+        "rel_id": 9,
+        "rel": "Field_Education",
+        "src_aspect": 64,
+        "peer_aspect": 66,
+        "score": 0.412
+      }
+    ]
+  },
+  "rejection_samples": {
+    "-5": [
+      "[Luhmann Individuals_Actors(16) -> System_Economy(17)] *Private Ownership of the Means of Production* At the heart of capitalism lies the idea of private property rights, which refer to the legal entitleme",
+      "[Luhmann Workers_Proletariat(16) -> System_Economy(17)] *Wage Labor* Under capitalism, workers sell their labor power to employers in return for wages or salaries.",
+      "[Luhmann Individuals_Actors(16) -> System_Economy(17)] Poverty ensues when some people cannot afford basic necessities despite being integrated into the economy.",
+      "[Luhmann Individuals_Actors(16) -> System_Economy(17)] Environmental degradation occurs when market actors prioritize short-term gains over long-term sustainability."
+    ],
+    "-2": [
+      "[Individuals_Actors -> Field_Education asp=68] Teachers act as critical actors within the educational system who facilitate learning experiences and model desired conduct (Lortie, 2002).",
+      "[Marginalized_Groups -> Field_Politics asp=68] Although victorious in achieving voting rights for women, the movement did little to challenge racial discrimination embedded within the political sys",
+      "[Individuals_Actors -> Field_Media asp=68] Within the context of media and technology, this translates into the capacity of influential actors to dictate what constitutes newsworthy topics, set",
+      "[Individuals_Actors -> Field_Class_Stratification asp=68] The concept of status consistency considers how coherent or consistent an individual’s various statuses are in relation to one another—that is, whethe"
+    ],
+    "-4": [
+      "[Cultural_Capital / POUVOIR] Despite facing discrimination and marginalization, Creoles managed to maintain a distinct identity and even achieved some degree of political power in",
+      "[Institutions_Orgs / INEGALITE] Critics argue that these trends have exacerbated income inequality, weakened labor protections, and eroded public trust in institutions (Harvey, 2005;",
+      "[Marginalized_Groups / INEGALITE] Applying his ideas to gender, conflict theorists contend that capitalism has perpetuated gender inequality by relegating women to low-paying jobs and ",
+      "[Individuals_Actors / CAPITAL] Individuals in estate systems generally possess more consistent status sets than those living under class systems due to less fluidity across generati"
+    ]
+  }
+}

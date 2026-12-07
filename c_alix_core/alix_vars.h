@@ -157,10 +157,16 @@ static inline int alix_var_validate_edge(
         return AVAR_ERR_MONADIC_SOCIAL_TRAP;
     }
 
-    /* Barrière inter-domaines (G1/G8 conservée) */
+    /* Barrière inter-domaines (G1/G8 conservée + couplage structurel intra-pluraliste) :
+     *   - Moniste <-> Pluraliste : TOUJOURS interdit (ex: Bio <-> Social = darwinisme social)
+     *   - ASP_OPERATION_OF (Luhmann I3) : clôture stricte au même sous-domaine exact
+     *   - Intra-pluraliste (SOCIAL <-> ECON <-> LEGAL <-> POLITICAL) hors OPERATION_OF : couplage autorisé */
     if (src_m->domain_class != AVAR_DOM_UNKNOWN && dst_m->domain_class != AVAR_DOM_UNKNOWN &&
         src_m->domain_class != dst_m->domain_class) {
-        return AVAR_ERR_INTER_DOMAIN_CONTAM;
+        int both_plural = alix_dom_is_pluralist(src_m->domain_class) && alix_dom_is_pluralist(dst_m->domain_class);
+        if (!both_plural || e->aspect_id == ASP_OPERATION_OF) {
+            return AVAR_ERR_INTER_DOMAIN_CONTAM;
+        }
     }
 
     /* Invariant I1 : arity=3 => ENTITY -> RELATION_NODE */

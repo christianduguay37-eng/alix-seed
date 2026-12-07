@@ -57,6 +57,66 @@ P64_BIN_PATH = Path(r"C:\Alix\C_Alix_Core\alix_paths64.bin")
 SL64_BIN_PATH = Path(r"C:\Alix\C_Alix_Core\alix_semlex64.bin")
 CSR_BIN_PATH = Path(r"C:\Alix\C_Alix_Core\alix_think_csr.bin")
 ZEROS_LOG_PATH = Path(r"C:\Alix\C_Alix_Core\alix_zeros.bin")
+VL_BIN_PATH = Path(r"C:\Alix\C_Alix_Core\alix_vars_laudan.bin")
+
+# Constantes Cartouche #9 (`alix_vars.h` + `alix_laudan.h`)
+AVAR_ARITY_MONADIC = 1
+AVAR_ARITY_DYADIC = 2
+AVAR_ARITY_INCIDENCE = 3
+
+AVAR_DOM_UNKNOWN = 0
+AVAR_DOM_PHYS = 1
+AVAR_DOM_BIO = 2
+AVAR_DOM_CHEM = 3
+AVAR_DOM_LOGIC = 4
+AVAR_DOM_SOCIAL = 16
+AVAR_DOM_ECON = 17
+AVAR_DOM_LEGAL = 18
+AVAR_DOM_PHILO = 19
+AVAR_DOM_POLITICAL = 20
+
+AVAR_NK_ENTITY = 0
+AVAR_NK_RELATION_NODE = 1
+AVAR_NK_ATTRIB = 2
+
+AVAR_RT_NONE = 0
+AVAR_RT_FIELD = 1
+AVAR_RT_SYSTEM = 2
+AVAR_RT_COLLECTIVE = 3
+
+ASP_QUANTITE = 1
+ASP_CONCENTRATION = 2
+ASP_TAUX = 3
+ASP_INTENSITE = 5
+ASP_TEMPERATURE = 6
+ASP_CROISSANCE = 11
+ASP_SOCIAL_POUVOIR = 40
+ASP_SOCIAL_LEGITIMITE = 41
+ASP_SOCIAL_DOMINATION = 42
+ASP_SOCIAL_INEGALITE = 43
+ASP_SOCIAL_CAPITAL = 44
+ASP_SOCIAL_RECONNAIS = 45
+ASP_SOCIAL_COHESION = 46
+ASP_SOCIAL_ALIENATION = 47
+ASP_POSITION_IN = 64
+ASP_CAPITAL_IN = 65
+ASP_LUTTE_IN = 66
+ASP_OPERATION_OF = 67
+ASP_CONTIENT = 68
+
+AVAR_FL_ORDERED = 1 << 0
+AVAR_FL_MONO = 1 << 1
+AVAR_FL_SIGN_NEG = 1 << 2
+AVAR_FL_INCIDENCE = 1 << 3
+
+ALIX_ATTRIB_EPISTEMIC = 4095
+SEAT_NAMES = {
+    0: "SEAT_ACTIVE",
+    1: "SEAT_PROBATION",
+    2: "SEAT_OPINION",
+    3: "SEAT_REVOKED",
+    4: "SEAT_META_PROBATION",
+}
 
 
 class AlixInvScoreC(ctypes.Structure):
@@ -168,6 +228,84 @@ class AlixGram64ScoreC(ctypes.Structure):
         ("matched_links", ctypes.c_int),
         ("mmap_hits", ctypes.c_int),
         ("semlex_hits", ctypes.c_int),
+    ]
+
+
+class AlixVLStatsC(ctypes.Structure):
+    _fields_ = [
+        ("node_count", ctypes.c_uint32),
+        ("edge_count", ctypes.c_uint32),
+        ("rejected_edges", ctypes.c_uint32),
+        ("err_monadic_trap", ctypes.c_uint32),
+        ("err_bourdieu_sac", ctypes.c_uint32),
+        ("err_luhmann_closure", ctypes.c_uint32),
+        ("err_inter_domain", ctypes.c_uint32),
+        ("err_incidence", ctypes.c_uint32),
+        ("frame_count", ctypes.c_uint32),
+        ("seats_active", ctypes.c_uint32),
+        ("seats_probation", ctypes.c_uint32),
+        ("seats_opinion", ctypes.c_uint32),
+        ("seats_revoked", ctypes.c_uint32),
+        ("seats_meta_probation", ctypes.c_uint32),
+    ]
+
+
+class AlixVLFrameInfoC(ctypes.Structure):
+    _fields_ = [
+        ("attrib_id", ctypes.c_uint16),
+        ("is_meta", ctypes.c_uint16),
+        ("seat_state", ctypes.c_int32),
+        ("name", ctypes.c_char * 48),
+        ("seat_name", ctypes.c_char * 24),
+        ("claims_total", ctypes.c_uint32),
+        ("counter_models_total", ctypes.c_uint32),
+        ("counter_models_resolved", ctypes.c_uint32),
+        ("ad_hoc_patches", ctypes.c_uint32),
+        ("ext_bridges_attested", ctypes.c_uint32),
+        ("emp_bridges", ctypes.c_uint32),
+        ("abst_temoin_count", ctypes.c_uint32),
+        ("consec_neg_windows", ctypes.c_uint32),
+        ("ever_active", ctypes.c_uint32),
+        ("res_ratio", ctypes.c_float),
+        ("ext_bridge_ratio", ctypes.c_float),
+        ("abst_temoin_ratio", ctypes.c_float),
+    ]
+
+
+class AlixVL2HopHitC(ctypes.Structure):
+    _fields_ = [
+        ("peer_node_id", ctypes.c_uint32),
+        ("rel_node_id", ctypes.c_uint32),
+        ("src_aspect", ctypes.c_uint8),
+        ("peer_aspect", ctypes.c_uint8),
+        ("rel_type", ctypes.c_uint8),
+        ("domain_class", ctypes.c_uint8),
+        ("score", ctypes.c_float),
+        ("peer_label", ctypes.c_char * 64),
+        ("rel_label", ctypes.c_char * 64),
+    ]
+
+
+class AlixVLPluralEntryC(ctypes.Structure):
+    _fields_ = [
+        ("attrib_id", ctypes.c_uint16),
+        ("stance", ctypes.c_int8),
+        ("pad", ctypes.c_uint8),
+        ("seat_state", ctypes.c_int32),
+        ("confidence", ctypes.c_float),
+        ("frame_name", ctypes.c_char * 48),
+        ("seat_name", ctypes.c_char * 24),
+    ]
+
+
+class AlixVLPluralReportC(ctypes.Structure):
+    _fields_ = [
+        ("is_pluralist", ctypes.c_int32),
+        ("conflict_detected", ctypes.c_int32),
+        ("active_count", ctypes.c_int32),
+        ("outside_count", ctypes.c_int32),
+        ("entry_count", ctypes.c_int32),
+        ("entries", AlixVLPluralEntryC * 16),
     ]
 
 
@@ -405,6 +543,8 @@ class AlixCCoreBridge:
         self._handle = self._lib.alix_engine_open(brain_dir.encode("utf-8"))
         if not self._handle:
             raise RuntimeError(f"Échec montage alix_core.dll sur {brain_dir}")
+
+        self.vl = AlixVarsLaudanBridge(dll_path=dll_path, lib=self._lib, load_path=VL_BIN_PATH if VL_BIN_PATH.exists() else None)
 
     def stats(self) -> AlixCartStats:
         st = AlixCartStats()
@@ -707,6 +847,9 @@ class AlixCCoreBridge:
         }
 
     def close(self):
+        if getattr(self, "vl", None):
+            self.vl.close()
+            self.vl = None
         if getattr(self, "_csr_handle", None):
             self._lib.alix_csr_close(self._csr_handle)
             self._csr_handle = None
@@ -725,6 +868,223 @@ class AlixCCoreBridge:
         if getattr(self, "_handle", None):
             self._lib.alix_engine_close(self._handle)
             self._handle = None
+
+
+class AlixVarsLaudanBridge:
+    """Pont Python léger vers Cartouche #9 (`alix_vars.h` + `alix_laudan.h` dans `alix_core.dll`)."""
+
+    def __init__(
+        self,
+        tau_R: float = 0.40,
+        tau_B: float = 0.15,
+        tau_Z: float = 0.30,
+        window_W: int = 10,
+        dll_path: Path = DLL_PATH,
+        lib: ctypes.CDLL | None = None,
+        load_path: Path | str | None = None,
+    ):
+        self._lib = lib if lib is not None else ctypes.CDLL(str(dll_path))
+        self._bind_api()
+        self._h = None
+        if load_path and Path(load_path).exists():
+            self._h = self._lib.alix_vl_load(str(load_path).encode("utf-8"))
+        if not self._h:
+            self._h = self._lib.alix_vl_create(
+                ctypes.c_float(tau_R),
+                ctypes.c_float(tau_B),
+                ctypes.c_float(tau_Z),
+                ctypes.c_uint32(window_W),
+            )
+        if not self._h:
+            raise RuntimeError("Échec initialisation Cartouche #9 (alix_vl_create)")
+
+    def _bind_api(self):
+        L = self._lib
+        L.alix_vl_create.argtypes = [ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_uint32]
+        L.alix_vl_create.restype = ctypes.c_void_p
+        L.alix_vl_close.argtypes = [ctypes.c_void_p]
+        L.alix_vl_close.restype = None
+        L.alix_vl_set_calibration.argtypes = [ctypes.c_void_p, ctypes.c_float, ctypes.c_float, ctypes.c_float, ctypes.c_uint32]
+        L.alix_vl_set_calibration.restype = None
+        L.alix_vl_register_frame.argtypes = [ctypes.c_void_p, ctypes.c_uint16, ctypes.c_char_p, ctypes.c_int]
+        L.alix_vl_register_frame.restype = ctypes.c_int
+        L.alix_vl_add_node.argtypes = [
+            ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint8, ctypes.c_uint8,
+            ctypes.c_uint8, ctypes.c_uint8, ctypes.c_uint16, ctypes.POINTER(ctypes.c_uint32),
+        ]
+        L.alix_vl_add_node.restype = ctypes.c_int
+        L.alix_vl_add_edge.argtypes = [
+            ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint8,
+            ctypes.c_uint8, ctypes.c_uint8, ctypes.c_uint16, ctypes.c_float, ctypes.c_char_p,
+        ]
+        L.alix_vl_add_edge.restype = ctypes.c_int
+        L.alix_vl_record_frame_event.argtypes = [
+            ctypes.c_void_p, ctypes.c_uint16, ctypes.c_uint32, ctypes.c_uint32,
+            ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32,
+            ctypes.c_uint32, ctypes.c_char_p,
+        ]
+        L.alix_vl_record_frame_event.restype = ctypes.c_int
+        L.alix_vl_get_stats.argtypes = [ctypes.c_void_p, ctypes.POINTER(AlixVLStatsC)]
+        L.alix_vl_get_stats.restype = ctypes.c_int
+        L.alix_vl_list_frames.argtypes = [ctypes.c_void_p, ctypes.POINTER(AlixVLFrameInfoC), ctypes.c_int]
+        L.alix_vl_list_frames.restype = ctypes.c_int
+        L.alix_vl_query_2hop.argtypes = [
+            ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(AlixVL2HopHitC),
+            ctypes.c_int, ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_int),
+        ]
+        L.alix_vl_query_2hop.restype = ctypes.c_int
+        L.alix_vl_eval_plural.argtypes = [
+            ctypes.c_void_p, ctypes.c_uint8, ctypes.POINTER(ctypes.c_uint16),
+            ctypes.POINTER(ctypes.c_int8), ctypes.POINTER(ctypes.c_float),
+            ctypes.c_int, ctypes.POINTER(AlixVLPluralReportC),
+        ]
+        L.alix_vl_eval_plural.restype = ctypes.c_int
+        L.alix_vl_save.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        L.alix_vl_save.restype = ctypes.c_int
+        L.alix_vl_load.argtypes = [ctypes.c_char_p]
+        L.alix_vl_load.restype = ctypes.c_void_p
+
+    def set_calibration(self, tau_R: float, tau_B: float, tau_Z: float, window_W: int):
+        self._lib.alix_vl_set_calibration(self._h, tau_R, tau_B, tau_Z, window_W)
+
+    def register_frame(self, attrib_id: int, name: str, is_meta: bool = False) -> int:
+        return int(self._lib.alix_vl_register_frame(self._h, attrib_id, name.encode("utf-8", "ignore"), 1 if is_meta else 0))
+
+    def add_node(
+        self,
+        label: str,
+        node_kind: int = AVAR_NK_ENTITY,
+        rel_type: int = AVAR_RT_NONE,
+        domain_class: int = AVAR_DOM_SOCIAL,
+        code_id: int = 0,
+        attrib_id: int = 0,
+    ) -> int:
+        out_id = ctypes.c_uint32(0)
+        rc = self._lib.alix_vl_add_node(
+            self._h, label.encode("utf-8", "ignore"), node_kind, rel_type,
+            domain_class, code_id, attrib_id, ctypes.byref(out_id),
+        )
+        if rc != 0:
+            raise RuntimeError(f"alix_vl_add_node failed: rc={rc}")
+        return int(out_id.value)
+
+    def add_edge(
+        self,
+        src_id: int,
+        dst_id: int,
+        aspect_id: int,
+        arity: int,
+        domain_class: int,
+        flags: int = 0,
+        weight: float = 0.8,
+        zeros_log: Path | str | None = None,
+    ) -> int:
+        zp = str(zeros_log).encode("utf-8") if zeros_log else None
+        return int(self._lib.alix_vl_add_edge(
+            self._h, src_id, dst_id, aspect_id, arity, domain_class, flags, weight, zp
+        ))
+
+    def record_frame_event(
+        self,
+        attrib_id: int,
+        add_claims: int = 0,
+        add_cm_created: int = 0,
+        add_cm_resolved: int = 0,
+        add_ad_hoc: int = 0,
+        add_ext_bridges: int = 0,
+        add_emp_bridges: int = 0,
+        add_abst_temoin: int = 0,
+        zeros_log: Path | str | None = None,
+    ) -> str:
+        zp = str(zeros_log).encode("utf-8") if zeros_log else None
+        st = int(self._lib.alix_vl_record_frame_event(
+            self._h, attrib_id, add_claims, add_cm_created, add_cm_resolved,
+            add_ad_hoc, add_ext_bridges, add_emp_bridges, add_abst_temoin, zp,
+        ))
+        return SEAT_NAMES.get(st, f"ERR({st})")
+
+    def stats(self) -> dict:
+        s = AlixVLStatsC()
+        self._lib.alix_vl_get_stats(self._h, ctypes.byref(s))
+        return {k: int(getattr(s, k)) for k, _ in AlixVLStatsC._fields_}
+
+    def list_frames(self) -> List[dict]:
+        arr = (AlixVLFrameInfoC * 64)()
+        n = int(self._lib.alix_vl_list_frames(self._h, arr, 64))
+        out = []
+        for i in range(n):
+            f = arr[i]
+            out.append({
+                "attrib_id": int(f.attrib_id),
+                "is_meta": bool(f.is_meta),
+                "name": f.name.decode("utf-8", "ignore"),
+                "seat": f.seat_name.decode("utf-8", "ignore"),
+                "claims": int(f.claims_total),
+                "cm_total": int(f.counter_models_total),
+                "cm_resolved": int(f.counter_models_resolved),
+                "ad_hoc": int(f.ad_hoc_patches),
+                "ext_bridges": int(f.ext_bridges_attested),
+                "emp_bridges": int(f.emp_bridges),
+                "abst_temoin": int(f.abst_temoin_count),
+                "res_ratio": round(float(f.res_ratio), 3),
+                "ext_bridge_ratio": round(float(f.ext_bridge_ratio), 3),
+                "abst_temoin_ratio": round(float(f.abst_temoin_ratio), 3),
+            })
+        return out
+
+    def query_2hop(self, src_id: int, max_hits: int = 32) -> dict:
+        arr = (AlixVL2HopHitC * max_hits)()
+        noisy = ctypes.c_float(0.0)
+        indep = ctypes.c_int(0)
+        n = int(self._lib.alix_vl_query_2hop(self._h, src_id, arr, max_hits, ctypes.byref(noisy), ctypes.byref(indep)))
+        return {
+            "noisy_or": round(float(noisy.value), 4),
+            "indep_relnodes": int(indep.value),
+            "hits": [
+                {
+                    "peer_id": int(arr[i].peer_node_id),
+                    "peer": arr[i].peer_label.decode("utf-8", "ignore"),
+                    "rel_id": int(arr[i].rel_node_id),
+                    "rel": arr[i].rel_label.decode("utf-8", "ignore"),
+                    "src_aspect": int(arr[i].src_aspect),
+                    "peer_aspect": int(arr[i].peer_aspect),
+                    "score": round(float(arr[i].score), 3),
+                }
+                for i in range(n)
+            ],
+        }
+
+    def eval_plural(self, domain_class: int, claims: List[Tuple[int, int, float]]) -> dict:
+        n = min(len(claims), 16)
+        aids = (ctypes.c_uint16 * n)(*[c[0] for c in claims[:n]])
+        sts = (ctypes.c_int8 * n)(*[c[1] for c in claims[:n]])
+        cfs = (ctypes.c_float * n)(*[c[2] for c in claims[:n]])
+        rep = AlixVLPluralReportC()
+        self._lib.alix_vl_eval_plural(self._h, domain_class, aids, sts, cfs, n, ctypes.byref(rep))
+        return {
+            "is_pluralist": bool(rep.is_pluralist),
+            "conflict_detected": bool(rep.conflict_detected),
+            "active_count": int(rep.active_count),
+            "outside_count": int(rep.outside_count),
+            "entries": [
+                {
+                    "attrib_id": int(rep.entries[i].attrib_id),
+                    "frame": rep.entries[i].frame_name.decode("utf-8", "ignore"),
+                    "seat": rep.entries[i].seat_name.decode("utf-8", "ignore"),
+                    "stance": int(rep.entries[i].stance),
+                    "confidence": round(float(rep.entries[i].confidence), 3),
+                }
+                for i in range(rep.entry_count)
+            ],
+        }
+
+    def save(self, bin_path: Path | str = VL_BIN_PATH) -> int:
+        return int(self._lib.alix_vl_save(self._h, str(bin_path).encode("utf-8")))
+
+    def close(self):
+        if getattr(self, "_h", None):
+            self._lib.alix_vl_close(self._h)
+            self._h = None
 
 
 if __name__ == "__main__":

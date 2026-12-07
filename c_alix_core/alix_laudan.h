@@ -118,8 +118,16 @@ static inline AlixSeatState alix_laudan_record_event(
     }
 
     if (cal->window_W > 0u && f->win_events >= cal->window_W) {
-        int32_t net = f->win_delta_resolved - f->win_delta_created;
-        if (net < 0) {
+        /* Dégénérescence réelle sur fenêtre W : quand des contre-modèles/ad-hoc arrivent,
+         * le taux de résolution de la fenêtre passe sous tau_R (au lieu d'exiger 100 % !). */
+        int is_degenerating = 0;
+        if (f->win_delta_created > 0) {
+            float win_rate = (float)f->win_delta_resolved / (float)f->win_delta_created;
+            if (win_rate < cal->tau_R) {
+                is_degenerating = 1;
+            }
+        }
+        if (is_degenerating) {
             f->consec_neg_windows++;
             f->consec_pos_windows = 0u;
             if (f->is_meta) {

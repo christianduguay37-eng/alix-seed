@@ -411,4 +411,140 @@ ALIX_API int alix_engine_think(
     AlixThoughtReportC *out_report
 );
 
+/*
+ * Cartouche #9 — Variables d'État 8o, Réification Bipartie & Sièges Révocables Laudan
+ * Câble `alix_vars.h` (Bourdieu FIELD, Luhmann SYSTEM, Latour graphe pur, verdict pluraliste)
+ * et `alix_laudan.h` (F1/B1/P1/Z1, fenêtre W double-déclenchement, réflexivité 4095)
+ * dans `alix_core.dll` avec persistance binaire `alix_vars_laudan.bin` et journal `alix_zeros.bin`.
+ */
+#define ALIX_VL_MAX_LABEL  64
+#define ALIX_VL_MAX_FRAMES 64
+
+typedef struct {
+    uint32_t node_count;
+    uint32_t edge_count;
+    uint32_t rejected_edges;
+    uint32_t err_monadic_trap;
+    uint32_t err_bourdieu_sac;
+    uint32_t err_luhmann_closure;
+    uint32_t err_inter_domain;
+    uint32_t err_incidence;
+    uint32_t frame_count;
+    uint32_t seats_active;
+    uint32_t seats_probation;
+    uint32_t seats_opinion;
+    uint32_t seats_revoked;
+    uint32_t seats_meta_probation;
+} AlixVLStatsC;
+
+typedef struct {
+    uint16_t attrib_id;
+    uint16_t is_meta;
+    int32_t  seat_state;
+    char     name[48];
+    char     seat_name[24];
+    uint32_t claims_total;
+    uint32_t counter_models_total;
+    uint32_t counter_models_resolved;
+    uint32_t ad_hoc_patches;
+    uint32_t ext_bridges_attested;
+    uint32_t emp_bridges;
+    uint32_t abst_temoin_count;
+    uint32_t consec_neg_windows;
+    uint32_t ever_active;
+    float    res_ratio;
+    float    ext_bridge_ratio;
+    float    abst_temoin_ratio;
+} AlixVLFrameInfoC;
+
+typedef struct {
+    uint32_t peer_node_id;
+    uint32_t rel_node_id;
+    uint8_t  src_aspect;
+    uint8_t  peer_aspect;
+    uint8_t  rel_type;
+    uint8_t  domain_class;
+    float    score;
+    char     peer_label[ALIX_VL_MAX_LABEL];
+    char     rel_label[ALIX_VL_MAX_LABEL];
+} AlixVL2HopHitC;
+
+typedef struct {
+    uint16_t attrib_id;
+    int8_t   stance;
+    uint8_t  pad;
+    int32_t  seat_state;
+    float    confidence;
+    char     frame_name[48];
+    char     seat_name[24];
+} AlixVLPluralEntryC;
+
+typedef struct {
+    int32_t            is_pluralist;
+    int32_t            conflict_detected;
+    int32_t            active_count;
+    int32_t            outside_count;
+    int32_t            entry_count;
+    AlixVLPluralEntryC entries[16];
+} AlixVLPluralReportC;
+
+ALIX_API void *alix_vl_create(float tau_R, float tau_B, float tau_Z, uint32_t window_W);
+ALIX_API void  alix_vl_close(void *vl_handle);
+ALIX_API void  alix_vl_set_calibration(void *vl_handle, float tau_R, float tau_B, float tau_Z, uint32_t window_W);
+ALIX_API int   alix_vl_register_frame(void *vl_handle, uint16_t attrib_id, const char *name, int is_meta);
+ALIX_API int   alix_vl_add_node(
+    void       *vl_handle,
+    const char *label,
+    uint8_t     node_kind,
+    uint8_t     rel_type,
+    uint8_t     domain_class,
+    uint8_t     code_id,
+    uint16_t    attrib_id,
+    uint32_t   *out_node_id
+);
+ALIX_API int   alix_vl_add_edge(
+    void       *vl_handle,
+    uint32_t    src_id,
+    uint32_t    dst_id,
+    uint8_t     aspect_id,
+    uint8_t     arity,
+    uint8_t     domain_class,
+    uint16_t    flags,
+    float       weight,
+    const char *zeros_log_path
+);
+ALIX_API int   alix_vl_record_frame_event(
+    void       *vl_handle,
+    uint16_t    attrib_id,
+    uint32_t    add_claims,
+    uint32_t    add_cm_created,
+    uint32_t    add_cm_resolved,
+    uint32_t    add_ad_hoc,
+    uint32_t    add_ext_bridges,
+    uint32_t    add_emp_bridges,
+    uint32_t    add_abst_temoin,
+    const char *zeros_log_path
+);
+ALIX_API int   alix_vl_get_stats(void *vl_handle, AlixVLStatsC *out_stats);
+ALIX_API int   alix_vl_list_frames(void *vl_handle, AlixVLFrameInfoC *out_frames, int max_frames);
+ALIX_API int   alix_vl_query_2hop(
+    void           *vl_handle,
+    uint32_t        src_id,
+    AlixVL2HopHitC *out_hits,
+    int             max_hits,
+    float          *out_noisy_or,
+    int            *out_indep_relnodes
+);
+ALIX_API int   alix_vl_eval_plural(
+    void                *vl_handle,
+    uint8_t              domain_class,
+    const uint16_t      *attrib_ids,
+    const int8_t        *stances,
+    const float         *confs,
+    int                  n_claims,
+    AlixVLPluralReportC *out_report
+);
+ALIX_API int   alix_vl_save(void *vl_handle, const char *bin_path);
+ALIX_API void *alix_vl_load(const char *bin_path);
+
 #endif /* ALIX_KERNEL_H */

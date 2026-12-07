@@ -302,6 +302,18 @@ ALIX_API int alix_engine_think(
         }
         while (*p && (isalnum(*p) || *p == '-' || *p >= 128)) p++;
         w[len] = '\0';
+        /* Détacher les enclitiques interrogatifs français (ex: reduit-elle -> reduit, cause-t-il -> cause) */
+        if (len > 5) {
+            const char *suf[] = { "-t-elle", "-t-elles", "-t-il", "-t-ils", "-t-on", "-elles", "-elle", "-ils", "-il", "-on", NULL };
+            for (int si = 0; suf[si] != NULL; si++) {
+                size_t sl = strlen(suf[si]);
+                if (len > sl + 2 && strcmp(w + len - sl, suf[si]) == 0) {
+                    len -= sl;
+                    w[len] = '\0';
+                    break;
+                }
+            }
+        }
         if (len < 3 || think_is_stop(w)) continue;
         int dup = 0;
         for (int k = 0; k < n_anc; k++) if (strcmp(raw_anc[k], w) == 0) { dup = 1; break; }
