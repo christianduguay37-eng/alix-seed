@@ -68,6 +68,9 @@ def _verbalize_chain(c: dict, lang: str) -> str:
         return f"« {c['src']} » {v1} « {c['dst']} » ({c['composed']}, {c['score']:.2f})"
     v2 = vmap.get(c["rel2"], c["rel2"].lower())
     via = "via" if lang == "fr" else "through"
+    if c["hops"] == 3:
+        tag3 = "3 sauts" if lang == "fr" else "3-hop"
+        return f"« {c['src']} » {v1} « {c['mid']} » {via} {v2} « {c['dst']} » ({tag3}, {c['composed']}, {c['score']:.2f})"
     return f"« {c['src']} » {v1} « {c['mid']} » {via} {v2} « {c['dst']} » ({c['composed']}, {c['score']:.2f})"
 
 
