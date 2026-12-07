@@ -232,10 +232,116 @@ def fetch_open_web_docs(query: str, is_fr: bool, max_html_fetch: int = 6) -> Lis
 
 
 def classify_sentence_rel_strict(sent_norm: str) -> int:
-    """Priorité absolue aux motifs de négation/réfutation/débunkage -> REL_CONTREDIT !"""
-    if RE_REFUTE_STRONG.search(sent_norm):
+    """Priorité négation/réfutation AVEC protection contre doubles négations & hedges de prudence scientifique."""
+    cleaned = abz.RE_HEDGE_DOUBLE_NEG.sub(" ", sent_norm)
+    fr_ne_pas = len(re.findall(r"\bne\b[^.!?;]{1,32}\b(pas|jamais|plus|guere|rien)\b", cleaned))
+    en_negs = len(re.findall(r"\b(not|never|cannot|impossible|neither|nor|fail to|fails to|failed to)\b", cleaned))
+    if (fr_ne_pas + en_negs) >= 2 and not re.search(r"\b(debunked|myth|myths|mythe|hoax|pseudoscience|conspiracy|complot|infox|refuted|disproved)\b", cleaned):
+        return REL_IMPLIQUE
+    if RE_REFUTE_STRONG.search(cleaned):
         return REL_CONTREDIT
-    return abz.infer_rel_from_sentence(sent_norm)
+    return abz.infer_rel_from_sentence(cleaned)
+
+
+def aggregate_witness_votes(
+    witnesses: List[Tuple[str, int, str, str]],
+    simhash_max_hamming: int = 8,
+) -> dict:
+    """
+    Agrégation déterministe anti-clones SEO et anti-sabotage par minorité :
+      `witnesses` = liste de `(domain, rel, sentence_text, provenance_str)` pour une paire (u, v).
+    1. Déduplication inter-domaines par SimHash 64-bit (Hamming <= 8 bits) :
+       8 domaines copiés-collés sur la même dépêche/ferme SEO -> comptent pour 1 SEULE voix !
+    2. Consensus asymétrique en 3 régimes (VARS/Laudan) :
+       - Régime A (Réfutation)      : n_neg >= 2 ET neg_ratio >= 0.45 -> CONTREDIT (positif élagué)
+       - Régime B (Supermajorité +) : n_pos >= 2 ET (n_neg == 0 OU (pos_ratio >= 0.75 ET n_pos >= 3*n_neg))
+                                      -> POSITIF conservé (résiste au sabotage 2 vs 30 !)
+       - Régime C (Conflit ouvert)  : zone intermédiaire -> ABSTENTION / CONFLIT_DE_CADRES_OUVERT
+    """
+    pos_doms: Set[str] = set()
+    neg_doms: Set[str] = set()
+    pos_hashes: List[int] = []
+    neg_hashes: List[int] = []
+    pos_rel_votes: Counter = Counter()
+    best_pos_prov = ""
+    best_neg_prov = ""
+    clones_collapsed = 0
+
+    for dom, rel, sent, prov in witnesses:
+        sh = abz.simhash64_text(sent)
+        if rel == REL_CONTREDIT:
+            if dom in neg_doms:
+                continue
+            if sh != 0 and any(abz.hamming64(sh, prev) <= simhash_max_hamming for prev in neg_hashes):
+                clones_collapsed += 1
+                continue
+            neg_doms.add(dom)
+            if sh != 0:
+                neg_hashes.append(sh)
+            if not best_neg_prov:
+                best_neg_prov = prov
+        else:
+            if dom in pos_doms:
+                continue
+            if sh != 0 and any(abz.hamming64(sh, prev) <= simhash_max_hamming for prev in pos_hashes):
+                clones_collapsed += 1
+                continue
+            pos_doms.add(dom)
+            if sh != 0:
+                pos_hashes.append(sh)
+            pos_rel_votes[rel] += 1
+            if not best_pos_prov:
+                best_pos_prov = prov
+
+    n_pos = len(pos_doms)
+    n_neg = len(neg_doms)
+    tot = n_pos + n_neg
+    if tot == 0:
+        return {"decision": "EMPTY", "rel": None, "n_pos": 0, "n_neg": 0, "clones_collapsed": clones_collapsed}
+
+    neg_ratio = n_neg / tot
+    pos_ratio = n_pos / tot
+
+    # Régime A : Consensus de réfutation (au moins 2 témoins indépendants non clonés ET >= 45%)
+    if n_neg >= 2 and neg_ratio >= 0.45:
+        return {
+            "decision": "KEEP_CONTREDIT",
+            "rel": REL_CONTREDIT,
+            "n_pos": n_pos, "n_neg": n_neg, "votes": n_neg,
+            "prov": best_neg_prov, "clones_collapsed": clones_collapsed,
+            "reason": "REFUTATION_CONSENSUS",
+        }
+
+    # Régime B : Supermajorité positive robuste (résiste au sabotage minoritaire 2 vs 30 !)
+    if n_pos >= 2 and (n_neg == 0 or (pos_ratio >= 0.75 and n_pos >= 3 * n_neg)):
+        best_rel = pos_rel_votes.most_common(1)[0][0] if pos_rel_votes else REL_IMPLIQUE
+        return {
+            "decision": "KEEP_POSITIVE",
+            "rel": best_rel,
+            "n_pos": n_pos, "n_neg": n_neg, "votes": n_pos,
+            "prov": best_pos_prov, "clones_collapsed": clones_collapsed,
+            "minority_dissent": n_neg,
+            "reason": "SUPERMAJORITY_POSITIVE" if n_neg > 0 else "CONSENSUS_POSITIVE",
+        }
+
+    # Régime C : Conflit de cadres ouvert (ni supermajorité positive >= 75%, ni réfutation >= 45%)
+    if n_pos >= 1 and n_neg >= 1:
+        return {
+            "decision": "CONFLIT_OUVERT",
+            "rel": None,
+            "n_pos": n_pos, "n_neg": n_neg, "votes": 0,
+            "prov": best_neg_prov or best_pos_prov, "clones_collapsed": clones_collapsed,
+            "reason": "OPEN_FRAME_CONFLICT_LAUDAN",
+        }
+
+    # Sinon : témoin unique (ou clones SEO réduits à 1 seul texte indépendant !)
+    return {
+        "decision": "PRUNED_INSUFFICIENT",
+        "rel": None,
+        "n_pos": n_pos, "n_neg": n_neg, "votes": 0,
+        "prov": "", "clones_collapsed": clones_collapsed,
+        "reason": "PRUNED_CLONED_CONTENT" if clones_collapsed > 0 else "PRUNED_SINGLE_DOMAIN_ONLY",
+    }
 
 
 def extract_and_prune_open_web(
@@ -273,10 +379,8 @@ def extract_and_prune_open_web(
     anc_clean = list(dict.fromkeys([abz._norm_singular(u) for u in useful]))
     anc_res = [(a, re.compile(abz._term_morph_re(a))) for a in anc_clean]
 
-    # Comptage par DOMAINE INDÉPENDANT (1 domaine = 1 voix max par (u, rel, v)!)
-    pair_pos_doms: Dict[Tuple[str, str], Dict[int, Set[str]]] = defaultdict(lambda: defaultdict(set))
-    pair_neg_doms: Dict[Tuple[str, str], Set[str]] = defaultdict(set)
-    pair_prov: Dict[Tuple[str, int, str], str] = {}
+    # Collecter les témoins complets `(domain, rel, sent, prov)` par paire non orientée
+    pair_witnesses: Dict[Tuple[str, str], List[Tuple[str, int, str, str]]] = defaultdict(list)
     sent_refute_hits = 0
     sent_pos_hits = 0
 
@@ -291,6 +395,10 @@ def extract_and_prune_open_web(
             if len(present) < 2:
                 continue
             rel = classify_sentence_rel_strict(sent)
+            if rel == REL_CONTREDIT:
+                sent_refute_hits += 1
+            else:
+                sent_pos_hits += 1
             ordered = sorted(present, key=lambda x: sent.find(x[:4]))
             for i in range(len(ordered)):
                 for j in range(i + 1, min(len(ordered), i + 3)):
@@ -298,54 +406,32 @@ def extract_and_prune_open_web(
                     if u == v:
                         continue
                     key_undir = (u, v) if u < v else (v, u)
-                    if rel == REL_CONTREDIT:
-                        pair_neg_doms[key_undir].add(dom)
-                        sent_refute_hits += 1
-                        pair_prov.setdefault((u, REL_CONTREDIT, v), f"[OPENWEB:{dom} {url}] {sent[:130]}")
-                    else:
-                        pair_pos_doms[key_undir][rel].add(dom)
-                        sent_pos_hits += 1
-                        pair_prov.setdefault((u, rel, v), f"[OPENWEB:{dom} {url}] {sent[:130]}")
+                    pv = f"[OPENWEB:{dom} {url}] {sent[:130]}"
+                    pair_witnesses[key_undir].append((dom, rel, sent, pv))
 
-    # --- ÉLAGAGE DÉTERMINISTE MULTI-DOMAINES & DOMINANCE DE RÉFUTATION ---
+    # --- ÉLAGAGE DÉTERMINISTE V10.7 (SIMHASH ANTI-CLONES + RATIO ASYMÉTRIQUE 3 RÉGIMES) ---
     kept_edges = []      # (s, rel, d, n_doms, prov)
-    pruned_positive = [] # paires positives tuées par réfutation ou manque de consensus (<2 domaines)
-    all_pairs = set(pair_pos_doms.keys()) | set(pair_neg_doms.keys())
+    pruned_positive = []
+    total_clones_collapsed = 0
 
-    for pair in sorted(all_pairs):
+    for pair in sorted(pair_witnesses.keys()):
         u, v = pair
-        neg_d = pair_neg_doms.get(pair, set())
-        pos_by_rel = pair_pos_doms.get(pair, {})
-        all_pos_d: Set[str] = set()
-        best_pos_rel = REL_IMPLIQUE
-        best_pos_cnt = 0
-        for r_id, dset in pos_by_rel.items():
-            all_pos_d |= dset
-            if len(dset) > best_pos_cnt:
-                best_pos_cnt = len(dset)
-                best_pos_rel = r_id
-
-        n_neg = len(neg_d)
-        n_pos = len(all_pos_d)
-
-        # Règle W2/W3 : si >= 2 domaines réfutent OU conflit (n_neg >= n_pos et n_neg >= 1) -> TUER le positif !
-        if n_neg >= 2 or (n_neg >= 1 and n_neg >= n_pos):
-            if n_pos > 0:
+        agg = aggregate_witness_votes(pair_witnesses[pair])
+        total_clones_collapsed += agg.get("clones_collapsed", 0)
+        dec = agg["decision"]
+        if dec == "KEEP_CONTREDIT":
+            kept_edges.append((u, REL_CONTREDIT, v, agg["votes"], agg["prov"]))
+            if agg["n_pos"] > 0:
                 pruned_positive.append({
-                    "pair": f"{u}<->{v}", "pos_doms": n_pos, "neg_doms": n_neg,
-                    "reason": "PRUNED_BY_REFUTATION_CONFLICT",
+                    "pair": f"{u}<->{v}", "pos_doms": agg["n_pos"], "neg_doms": agg["n_neg"],
+                    "reason": agg["reason"], "clones_collapsed": agg["clones_collapsed"],
                 })
-            if n_neg >= 2:
-                pv = pair_prov.get((u, REL_CONTREDIT, v)) or pair_prov.get((v, REL_CONTREDIT, u), "")
-                kept_edges.append((u, REL_CONTREDIT, v, n_neg, pv))
-        elif n_pos >= 2:
-            # Consensus multi-domaines positif sans contradiction majoritaire
-            pv = pair_prov.get((u, best_pos_rel, v)) or pair_prov.get((v, best_pos_rel, u), "")
-            kept_edges.append((u, best_pos_rel, v, n_pos, pv))
-        elif n_pos == 1:
+        elif dec == "KEEP_POSITIVE":
+            kept_edges.append((u, agg["rel"], v, agg["votes"], agg["prov"]))
+        else:
             pruned_positive.append({
-                "pair": f"{u}<->{v}", "pos_doms": 1, "neg_doms": 0,
-                "reason": "PRUNED_SINGLE_DOMAIN_ONLY",
+                "pair": f"{u}<->{v}", "pos_doms": agg["n_pos"], "neg_doms": agg["n_neg"],
+                "reason": agg["reason"], "clones_collapsed": agg["clones_collapsed"],
             })
 
     # Garde G9-Learn sur les arêtes retenues

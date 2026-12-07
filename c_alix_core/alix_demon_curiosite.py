@@ -72,6 +72,7 @@ STOP_FLAG = CORE_DIR / "STOP_CURIOSITE.flag"
 PID_FILE = CORE_DIR / "curiosite.pid"
 MANIFEST_PATH = CERVEAU_DIR / "manifeste_cerveau_v4.json"
 LEDGER_PATH = CORE_DIR / "appris_zeros_ledger.json"
+TOMBSTONES_PATH = CORE_DIR / "alix_tombstones.json"
 
 # =============================================================================
 #  BANC CANARI HORUS IMMUABLE (JAMAIS APPRIS, TOUJOURS VÉRIFIÉ APRÈS CHAQUE CYCLE)
@@ -523,6 +524,79 @@ def write_dashboard_md(st: dict, journal: list) -> None:
 # =============================================================================
 #  4. UN CYCLE COMPLET DE CURIOSITÉ AUTO-APPRENANTE
 # =============================================================================
+def audit_candidate_edges_off_canary(new_triples: Counter) -> Tuple[Counter, List[dict]]:
+    """
+    Audit épistémique différentiel HORS-CANARI exécuté AVANT gravure de chaque nouveau shard :
+      1. Bloque toute arête correspondant à un tombstone historique (`alix_tombstones.json`).
+      2. Résout les auto-contradictions intra-lot par ratio asymétrique V10.7 (positif tué sauf supermajorité 3x).
+      3. Confronte les nouvelles arêtes causales positives à la Cartouche #10 (`eval_quantitative_law`) :
+         si la dérivée partielle prouve `REFUTE_SIGN`, l'arête est rejetée même hors-Canari !
+    """
+    if not new_triples:
+        return new_triples, []
+
+    from cerveau_v4_engine import REL_CAUSE, REL_CONTREDIT, REL_IMPLIQUE
+
+    tomb_pairs = set()
+    if TOMBSTONES_PATH.exists():
+        try:
+            td = json.loads(TOMBSTONES_PATH.read_text(encoding="utf-8"))
+            for it in td.get("tombstones", []):
+                s0, d0 = abz.norm_ascii(it["src"]), abz.norm_ascii(it["dst"])
+                tomb_pairs.add((s0, d0))
+                if it.get("bidirectional"):
+                    tomb_pairs.add((d0, s0))
+        except Exception:
+            pass
+
+    # Repérer les contradictions intra-lot (même paire non orientée avec positif ET CONTREDIT)
+    pos_counts: Counter = Counter()
+    neg_counts: Counter = Counter()
+    for (s, rel, d), cnt in new_triples.items():
+        pair = (s, d) if s < d else (d, s)
+        if rel == REL_CONTREDIT:
+            neg_counts[pair] += cnt
+        else:
+            pos_counts[pair] += cnt
+
+    clean: Counter = Counter()
+    rejected: List[dict] = []
+
+    b = AlixCCoreBridge()
+    try:
+        for (s, rel, d), cnt in new_triples.items():
+            # 1. Garde Tombstone
+            if rel != REL_CONTREDIT and (abz.norm_ascii(s), abz.norm_ascii(d)) in tomb_pairs:
+                rejected.append({"edge": f"{s}--{abz.REL_NAMES.get(rel, rel)}-->{d}", "reason": "TOMBSTONE_BLOCKED"})
+                continue
+
+            # 2. Garde contradiction intra-lot (ratio asymétrique)
+            pair = (s, d) if s < d else (d, s)
+            if rel != REL_CONTREDIT and neg_counts[pair] > 0:
+                if pos_counts[pair] < 3 * neg_counts[pair]:
+                    rejected.append({
+                        "edge": f"{s}--{abz.REL_NAMES.get(rel, rel)}-->{d}",
+                        "reason": f"BATCH_CONFLICT_PRUNED (pos={pos_counts[pair]}, neg={neg_counts[pair]})",
+                    })
+                    continue
+
+            # 3. Garde Cartouche #10 (dérivée partielle quantitative) sur arêtes CAUSE positives
+            if rel == REL_CAUSE:
+                ql = b.eval_quantitative_law(f"Why does increasing {s} increase {d}?")
+                if ql and ql.get("matched") and ql.get("consistency") == "REFUTE_SIGN":
+                    rejected.append({
+                        "edge": f"{s}--CAUSE-->{d}",
+                        "reason": f"QUANT_LAW_REFUTE_SIGN ({ql.get('law_id')})",
+                    })
+                    continue
+
+            clean[(s, rel, d)] = cnt
+    finally:
+        b.close()
+
+    return clean, rejected
+
+
 def run_one_cycle(batch_size: int = 30, verbose: bool = True, web_mode: str = "off") -> dict:
     """
     web_mode:
@@ -641,9 +715,13 @@ def run_one_cycle(batch_size: int = 30, verbose: bool = True, web_mode: str = "o
         if ekey not in existing:
             new_triples[(s_tok, rel, d_tok)] = cnt
 
+    # --- AUDIT DIFFÉRENTIEL HORS-CANARI AVANT GRAVURE ---
+    new_triples, off_canary_rejected = audit_candidate_edges_off_canary(new_triples)
+
     if verbose:
         extra_w = f" | docs_web={web_docs_fetched}" if web_docs_fetched else ""
-        print(f"  3. Extraction ({time.perf_counter() - t_ext:.1f}s) : +{len(new_triples)} nouvelles aretes (freq>=2) | G9-Learn bloques={blocked_neant}{extra_w}")
+        extra_r = f" | hors_canari_rejetees={len(off_canary_rejected)}" if off_canary_rejected else ""
+        print(f"  3. Extraction ({time.perf_counter() - t_ext:.1f}s) : +{len(new_triples)} nouvelles aretes (freq>=2) | G9-Learn bloques={blocked_neant}{extra_w}{extra_r}")
 
     shard_id = None
     rolled_back = False
@@ -747,6 +825,7 @@ def run_one_cycle(batch_size: int = 30, verbose: bool = True, web_mode: str = "o
         "abst_after": a_after,
         "new_edges": 0 if rolled_back else len(new_triples),
         "blocked_neant": blocked_neant,
+        "off_canary_rejected": off_canary_rejected,
         "shard_id": None if rolled_back else shard_id,
         "rolled_back": rolled_back,
         "canary": canary,

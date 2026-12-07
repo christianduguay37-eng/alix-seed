@@ -20,9 +20,11 @@ r"""
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
+import struct
 import subprocess
 import sys
 import time
@@ -78,11 +80,32 @@ RE_CAUSAL_CUE = re.compile(
     r"augmente|baisse|hausse|perte|exerce|confere|donne)\b",
     re.I,
 )
+RE_HEDGE_DOUBLE_NEG = re.compile(
+    r"\b("
+    r"cannot rule out|can not rule out|cannot exclude|cannot ignore|cannot deny|"
+    r"impossible to ignore|impossible to deny|impossible to rule out|impossible to exclude|"
+    r"not without effect|not without impact|not without consequence|does not exclude|"
+    r"do not exclude|do not rule out|does not rule out|fail to exclude|not unlikely|"
+    r"hardly unlikely|no doubt that|undeniable|"
+    r"ne peut pas exclure|ne pouvons pas exclure|ne saurait exclure|on ne peut exclure|"
+    r"impossible d ignorer|impossible de nier|impossible d exclure|pas sans effet|"
+    r"pas sans impact|pas sans consequence|ne remet pas en cause|sans aucun doute|incontestable"
+    r")\b",
+    re.I,
+)
+
+RE_NEG_COUNT = re.compile(
+    r"\b(not|never|cannot|impossible|no|neither|nor|without|fail|fails|failed|"
+    r"ne|pas|jamais|aucun|aucune|sans|ni|nullement)\b",
+    re.I,
+)
+
 RE_CONTRAST_CUE = re.compile(
     r"\b("
     r"do not cause|does not cause|did not cause|cannot cause|never cause|not cause|"
     r"no causal link|no link|not linked|no connection|no evidence|no scientific evidence|"
     r"no proof|no effect|not effective|ineffective|does not cure|cannot cure|does not treat|"
+    r"cannot treat|fail to treat|fails to treat|failed to treat|ineffective against|"
     r"debunked|disproved|disproven|refuted|unfounded|pseudoscience|conspiracy theory|hoax|"
     r"misinformation|disinformation|false claim|myth|myths|impossible|violates the|cannot exist|"
     r"alternative to|rather than|instead of|versus|\bvs\.?\b|contrary to|contradicts?|challenges?|"
@@ -161,12 +184,49 @@ def norm_ascii(s: str) -> str:
     return re.sub(r"\s+", " ", out).strip()
 
 
+def simhash64_text(text: str) -> int:
+    """Empreinte SimHash 64 bits déterministe (shingles de mots) pour détecter le copier-coller SEO inter-domaines."""
+    nt = norm_ascii(text)
+    toks = [w for w in re.findall(r"[a-z0-9]{3,}", nt) if w not in STOP_LEARN]
+    if not toks:
+        return 0
+    shingles = [f"{toks[i]}_{toks[i+1]}" for i in range(len(toks) - 1)] if len(toks) >= 2 else toks
+    acc = [0] * 64
+    for sh in shingles:
+        hv = struct.unpack("<Q", hashlib.blake2b(sh.encode("utf-8"), digest_size=8).digest())[0]
+        for bit in range(64):
+            acc[bit] += 1 if ((hv >> bit) & 1) else -1
+    out = 0
+    for bit in range(64):
+        if acc[bit] >= 0:
+            out |= (1 << bit)
+    return out
+
+
+def hamming64(a: int, b: int) -> int:
+    return (a ^ b).bit_count()
+
+
 def infer_rel_from_sentence(sent_norm: str) -> int:
-    if RE_CONTRAST_CUE.search(sent_norm):
+    # 1. Neutraliser les tournures de prudence / double négation scientifique avant le test de réfutation
+    #    (ex: "impossible d'ignorer que X cause Y", "we cannot rule out that X causes Y")
+    had_hedge = bool(RE_HEDGE_DOUBLE_NEG.search(sent_norm))
+    cleaned = RE_HEDGE_DOUBLE_NEG.sub(" ", sent_norm) if had_hedge else sent_norm
+
+    # 2. Détecter les doubles négations imbriquées (ex: "on ne peut pas exclure que X ne reduise pas Y",
+    #    "it is not impossible that X does not fail") -> prudence neutre (REL_IMPLIQUE), jamais retournement aveugle !
+    #    (Note: en français "ne ... pas" compte comme 1 seule négation, donc compter les clauses "ne ... pas" / "not")
+    fr_ne_pas = len(re.findall(r"\bne\b[^.!?;]{1,32}\b(pas|jamais|plus|guere|rien)\b", cleaned))
+    en_negs = len(re.findall(r"\b(not|never|cannot|impossible|neither|nor|fail to|fails to|failed to)\b", cleaned))
+    total_neg_clauses = fr_ne_pas + en_negs
+    if total_neg_clauses >= 2 and not re.search(r"\b(debunked|myth|myths|mythe|hoax|pseudoscience|conspiracy|complot|infox|refuted|disproved)\b", cleaned):
+        return REL_IMPLIQUE
+
+    if RE_CONTRAST_CUE.search(cleaned):
         return REL_CONTREDIT
-    if RE_CAUSAL_CUE.search(sent_norm):
+    if RE_CAUSAL_CUE.search(cleaned):
         return REL_CAUSE
-    if RE_IMPL_CUE.search(sent_norm):
+    if RE_IMPL_CUE.search(cleaned):
         return REL_IMPLIQUE
     return REL_IMPLIQUE
 

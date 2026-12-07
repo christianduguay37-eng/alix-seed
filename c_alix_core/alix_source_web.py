@@ -654,7 +654,29 @@ def _fetch_one_question_evidence(
                 texts.append(f"{bj.get('title', '')}. {ab}")
                 provs.append(f"WEB:doaj:{u_src}")
 
-    # 3. CrossRef (si peu de textes trouvés) + OpenAlex (uniquement si pas en cooldown !)
+    # 3. Corroboration ArXiv-sur-ArXiv pour les requêtes ArXiv ou techniques EN (sort du plafond 38% !)
+    is_arx_seed = any("WEB:arxiv:" in pv for _, pv in (extra_seeds or []))
+    if not is_fr and (is_arx_seed or len(texts) < 12) and not _host_in_cooldown("export.arxiv.org"):
+        arx_q = " AND ".join(f"all:{w}" for w in useful[:3])
+        arx_raw = _http_get(
+            "https://export.arxiv.org/api/query?"
+            + urllib.parse.urlencode({"search_query": arx_q, "max_results": "5"})
+        )
+        if arx_raw:
+            try:
+                root = ET.fromstring(arx_raw)
+                ns = {"a": "http://www.w3.org/2005/Atom"}
+                for ent in root.findall("a:entry", ns):
+                    ti = _strip_html(ent.findtext("a:title", "", ns))
+                    ab = re.sub(r"\s+", " ", (ent.findtext("a:summary", "", ns) or "")).strip()
+                    aid = (ent.findtext("a:id", "", ns) or "").strip()
+                    if len(ab) >= 80:
+                        texts.append(f"{ti}. {ab}")
+                        provs.append(f"WEB:arxiv:{aid}")
+            except Exception:
+                pass
+
+    # 4. OpenAlex (uniquement si pas en cooldown !) + CrossRef secours
     if len(texts) < 6 and not _host_in_cooldown("api.openalex.org"):
         oa_data = _http_get_json(
             "https://api.openalex.org/works?"

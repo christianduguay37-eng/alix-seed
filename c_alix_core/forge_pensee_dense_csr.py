@@ -14,14 +14,17 @@ Architecture invariante d'échelle (v2 — Unification inter-shards par hash can
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import pathlib
 import struct
 import time
+import unicodedata
 import numpy as np
 
 BRAIN_DIR = pathlib.Path(r"C:\Alix\Cerveau_Alix_V4")
 MANIFEST_PATH = BRAIN_DIR / "manifeste_cerveau_v4.json"
+TOMBSTONES_PATH = pathlib.Path(r"C:\Alix\C_Alix_Core\alix_tombstones.json")
 OUT_BIN   = pathlib.Path(r"C:\Alix\C_Alix_Core\alix_think_csr.bin")
 
 ALIX_COMP_FNV32 = 0x7B52C7B3
@@ -47,6 +50,51 @@ CSR_EDGE_DT = np.dtype([
     ("nbr", "<u4"), ("atom", "u1"), ("src_shard", "u1"), ("attrib_id", "<u2"), ("conf", "<f4"),
 ])
 HT_DT = np.dtype([("gid", "<u8"), ("dense_id", "<u4"), ("pad", "<u4")])
+
+
+ATOM_BY_NAME = {
+    "EGAL_A": AT_EGAL_A, "EST_UN": AT_EST_UN, "SOUS_TYPE": AT_SOUS_TYPE,
+    "PART_OF": AT_PART_OF, "A_POUR_PART": AT_A_POUR_PART, "IMPLIQUE": AT_IMPLIQUE,
+    "REQUIERT": AT_REQUIERT, "CAUSE": AT_CAUSE, "EFFET_DE": AT_EFFET_DE,
+    "CONTREDIT": AT_CONTREDIT, "OPPOSE_AXE": AT_OPPOSE_AXE, "EXCLUT": AT_EXCLUT,
+    "SERT_A": AT_SERT_A, "USAGE_DE": AT_USAGE_DE,
+}
+
+
+def _nh_label(s: str) -> int:
+    nfkd = unicodedata.normalize("NFKD", s.strip().lower())
+    clean = "".join(ch for ch in nfkd if not unicodedata.combining(ch))
+    clean = " ".join(clean.split())
+    return struct.unpack("<Q", hashlib.blake2b(clean.encode("utf-8"), digest_size=8).digest())[0]
+
+
+def _build_tombstone_triples(uniq_keys: np.ndarray) -> set[tuple[int, int, int]]:
+    if not TOMBSTONES_PATH.exists():
+        return set()
+    try:
+        data = json.loads(TOMBSTONES_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return set()
+    n_dense = len(uniq_keys)
+    out: set[tuple[int, int, int]] = set()
+    for item in data.get("tombstones", []):
+        nh_s = _nh_label(item["src"])
+        nh_d = _nh_label(item["dst"])
+        ps = int(np.searchsorted(uniq_keys, nh_s))
+        pd = int(np.searchsorted(uniq_keys, nh_d))
+        if ps >= n_dense or pd >= n_dense or int(uniq_keys[ps]) != nh_s or int(uniq_keys[pd]) != nh_d:
+            continue
+        bidir = bool(item.get("bidirectional", False))
+        for aname in item.get("atoms", []):
+            at = ATOM_BY_NAME.get(aname)
+            if at is None:
+                continue
+            out.add((ps, at, pd))
+            if bidir:
+                out.add((pd, at, ps))
+                out.add((pd, CONV[at], ps))
+                out.add((ps, CONV[at], pd))
+    return out
 
 
 def main():
@@ -151,15 +199,29 @@ def main():
     merged_aliases = len(uniq_gids) - n_dense
     print(f"  Unification cross-shard par nh : {len(uniq_gids):,d} gids -> {n_dense:,d} noeuds denses ({merged_aliases:,d} ponts inter-shards fusionnes !)")
 
-    # Remap des arêtes vers les dense_id unifiés (en retirant les auto-boucles triviales)
+    # Remap des arêtes vers les dense_id unifiés (en retirant les auto-boucles triviales + tombstones historiques)
     src_d = gid_to_dense[np.searchsorted(uniq_gids, src_gids)]
     dst_d = gid_to_dense[np.searchsorted(uniq_gids, dst_gids)]
-    no_self = src_d != dst_d
-    src_d  = src_d[no_self]
-    dst_d  = dst_d[no_self]
-    atoms  = atoms[no_self]
-    sh_ids = sh_ids[no_self]
-    confs  = confs[no_self]
+    keep = src_d != dst_d
+
+    tomb_triples = _build_tombstone_triples(uniq_keys)
+    n_tomb_purged = 0
+    if tomb_triples:
+        tomb_arr = np.array([(s, a, d) for (s, a, d) in tomb_triples], dtype=np.int64)
+        # Filtre rapide par ensemble des src_d concernés puis comparaison exacte (s, a, d)
+        tomb_srcs = np.unique(tomb_arr[:, 0])
+        cand_idx = np.nonzero(keep & np.isin(src_d, tomb_srcs))[0]
+        for idx in cand_idx:
+            if (int(src_d[idx]), int(atoms[idx]), int(dst_d[idx])) in tomb_triples:
+                keep[idx] = False
+                n_tomb_purged += 1
+        print(f"  Tombstones historiques masques : -{n_tomb_purged} aretes toxiques purgees du CSR")
+
+    src_d  = src_d[keep]
+    dst_d  = dst_d[keep]
+    atoms  = atoms[keep]
+    sh_ids = sh_ids[keep]
+    confs  = confs[keep]
     n_edges = len(src_d)
 
     out_deg = np.bincount(src_d, minlength=n_dense).astype(np.uint32)
