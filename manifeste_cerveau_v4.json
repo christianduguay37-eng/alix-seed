@@ -1,9 +1,9 @@
 {
   "version": "ALIX_CERVEAU_V4.0",
   "built_at": "2026-12-01 16:23:03",
-  "total_nodes": 4805493,
-  "total_edges": 9294676,
-  "total_mb": 1006.34,
+  "total_nodes": 4805498,
+  "total_edges": 9294683,
+  "total_mb": 1006.35,
   "build_s": 84.76,
   "shards": [
     {
@@ -163,6 +163,20 @@
       "build_s": 0.01
     },
     {
+      "shard_id": 11,
+      "name": "appris_zeros",
+      "domain_desc": "aretes apprises par la boucle discret vers continu depuis alix_zeros.bin sur parquet locaux",
+      "shard_flags": 0,
+      "stem": "shard_11_appris_zeros",
+      "nodes": 5,
+      "edges": 7,
+      "node_cap": 64,
+      "edge_cap": 128,
+      "ht_cap": 128,
+      "total_mb": 0.01,
+      "build_s": 0.0
+    },
+    {
       "shard_id": 99,
       "name": "imaginaire",
       "domain_desc": "sanctuaire imaginaire temporia romans mythes litterature fiction etanche",
@@ -177,5 +191,5 @@
       "build_s": 0.01
     }
   ],
-  "updated_at": "2026-12-07 02:16:22"
+  "updated_at": "2026-12-07 02:30:49"
 }

@@ -563,6 +563,7 @@ class AlixCCoreBridge:
         self._lib.alix_quant_eval_question.argtypes = [ctypes.c_char_p, ctypes.POINTER(AlixQuantLawReportC)]
         self._lib.alix_quant_eval_question.restype = ctypes.c_int
 
+        self._brain_dir = brain_dir
         self._handle = self._lib.alix_engine_open(brain_dir.encode("utf-8"))
         if not self._handle:
             raise RuntimeError(f"Échec montage alix_core.dll sur {brain_dir}")
@@ -805,7 +806,24 @@ class AlixCCoreBridge:
         res_list = [out_arr[i] for i in range(len(cb))]
         return [float(r.contrasted_score) for r in res_list], res_list
 
-    def think(self, question: str, log_zeros: bool = True) -> dict:
+    def _release_graph_mmap(self):
+        """Libère temporairement les handles mmap du graphe & CSR pour permettre une reforge à chaud sous Windows."""
+        if getattr(self, "_csr_handle", None):
+            self._lib.alix_csr_close(self._csr_handle)
+            self._csr_handle = None
+        if getattr(self, "_handle", None):
+            self._lib.alix_engine_close(self._handle)
+            self._handle = None
+
+    def _reload_graph_mmap(self):
+        """Remonte le cerveau mmap + alix_think_csr.bin à chaud (~2 ms)."""
+        self._handle = self._lib.alix_engine_open(self._brain_dir.encode("utf-8"))
+        if not self._handle:
+            raise RuntimeError(f"Échec remontage à chaud alix_core.dll sur {self._brain_dir}")
+        if CSR_BIN_PATH.exists():
+            self._csr_handle = self._lib.alix_csr_open(str(CSR_BIN_PATH).encode("utf-8"))
+
+    def _think_once(self, question: str, log_zeros: bool = True) -> dict:
         rep = AlixThoughtReportC()
         zpath = str(ZEROS_LOG_PATH).encode("utf-8") if log_zeros else None
         self._lib.alix_engine_think(
@@ -872,6 +890,48 @@ class AlixCCoreBridge:
         res_dict["plural"] = self.eval_question_plural(question, res_dict)
         res_dict["quant_law"] = self.eval_quantitative_law(question)
         return res_dict
+
+    def think(self, question: str, log_zeros: bool = True, auto_learn: bool = True) -> dict:
+        res = self._think_once(question, log_zeros=log_zeros)
+        res["auto_learned"] = None
+
+        # Boucle Discret -> Continu AUTOMATIQUE :
+        # Si la question n'atteint pas VERDICT (et n'est pas un référent absurde à chiffres type Zorblax-999),
+        # extraire automatiquement depuis la Cathédrale Parquet, graver les nouvelles arêtes et recharger à chaud !
+        if auto_learn and res["verdict"] != "VERDICT":
+            has_rare_missing = (
+                res["zero_kind"] == "ABST_NEANT"
+                and any(re.search(r"\d", a) for a in res.get("anchors", []))
+            )
+            if not has_rare_missing and len(res.get("anchors", [])) >= 2:
+                try:
+                    import alix_boucle_zeros as abz
+                    before_v, before_c = res["verdict"], res["confidence"]
+                    # Libérer le CSR mmap pendant la reforge si des arêtes neuves sont trouvées
+                    self._release_graph_mmap()
+                    try:
+                        info = abz.rectify_question_live(question, res["anchors"], reforge_csr=True)
+                    finally:
+                        self._reload_graph_mmap()
+                    if info.get("new_edges", 0) > 0:
+                        res2 = self._think_once(question, log_zeros=log_zeros)
+                        res2["auto_learned"] = {
+                            "new_edges": info["new_edges"],
+                            "shard_id": info.get("shard_id"),
+                            "samples": info.get("samples", []),
+                            "before_verdict": before_v,
+                            "before_conf": before_c,
+                            "after_verdict": res2["verdict"],
+                            "after_conf": res2["confidence"],
+                            "elapsed_s": info.get("elapsed_s", 0.0),
+                        }
+                        return res2
+                except Exception as exc:
+                    import sys as _sys
+                    print(f"[auto_learn] avertissement: {exc}", file=_sys.stderr)
+                    if not getattr(self, "_handle", None):
+                        self._reload_graph_mmap()
+        return res
 
     def eval_quantitative_law(self, question: str) -> dict:
         rep = AlixQuantLawReportC()

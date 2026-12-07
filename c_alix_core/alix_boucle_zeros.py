@@ -31,6 +31,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Dict, List, Tuple
 
+import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
@@ -60,6 +61,7 @@ OPENSTAX_DIR = CATH_ROOT / "17_Manuels_Sciences_et_Logique" / "data"
 ARXIV_DATA_DIR = Path(r"C:\Alix\SAUVEGARDE_ALIX\Cerveau Alix\Arxiv_Souverain\data")
 MANIFEST_PATH = CERVEAU_DIR / "manifeste_cerveau_v4.json"
 JOURNAL_PATH = CORE_DIR / "journal_boucle_zeros.json"
+LEDGER_PATH = CORE_DIR / "appris_zeros_ledger.json"
 
 REL_NAMES = {
     REL_IMPLIQUE: "IMPLIQUE",
@@ -87,7 +89,11 @@ RE_IMPL_CUE = re.compile(
     re.I,
 )
 
-FR_HINTS = re.compile(r"\b(pourquoi|comment|democratie|citoyen|pouvoir|politique|consommation|hausse|prix|reduit|inflation)\b", re.I)
+FR_HINTS = re.compile(
+    r"\b(pourquoi|comment|democratie|citoyen|pouvoir|politique|consommation|hausse|prix|reduit|inflation|"
+    r"capitalisme|inegalite|inegalites|sociale|sociales|societe|travailleur|liberte|justice|etat)\b",
+    re.I,
+)
 
 
 def norm_ascii(s: str) -> str:
@@ -114,12 +120,16 @@ def extract_edges_from_texts(
     provenance: Dict[str, str],
 ) -> int:
     """Extrait uniquement les relations attestées dans des phrases co-mentionnant >= 2 ancres."""
-    # Construire formes singulier/racine propres pour matcher la prose réelle
     anc_clean = []
     for a in anchors:
         al = norm_ascii(a)
-        if len(al) >= 3 and al not in ("modern", "like", "explain", "rely", "relie", "reduit", "hausse"):
-            anc_clean.append(al)
+        if len(al) >= 3 and al not in ("modern", "like", "explain", "rely", "relie", "reduit", "hausse", "influencent", "influence"):
+            # Normaliser pluriel simple pour augmenter le rappel sur Wikipédia FR ("inegalites" -> "inegalite", "sociales" -> "sociale")
+            if len(al) > 5 and al.endswith("s") and not al.endswith(("is", "us", "ss")):
+                al_sing = al[:-1]
+            else:
+                al_sing = al
+            anc_clean.append(al_sing)
     anc_clean = list(dict.fromkeys(anc_clean))
     if len(anc_clean) < 2:
         return 0
@@ -128,34 +138,117 @@ def extract_edges_from_texts(
     for txt in texts:
         if not txt:
             continue
-        nt = norm_ascii(txt[:3500])
-        # Découper par phrases
+        nt = norm_ascii(txt[:4500])
         for sent in re.split(r"[.!?;]\s+", nt):
-            if len(sent) < 20 or len(sent) > 500:
+            if len(sent) < 20 or len(sent) > 550:
                 continue
             present = []
             for a in anc_clean:
-                # Match mot ou pluriel simple (citoyen / citoyens, transformer / transformers)
-                if re.search(rf"\b{re.escape(a)}s?\b", sent):
+                if re.search(rf"\b{re.escape(a)}[es]?\b", sent):
                     present.append(a)
             if len(present) < 2:
                 continue
             rel = infer_rel_from_sentence(sent)
-            # Relier les paires d'ancres co-présentes dans cette phrase (ordre d'apparition dans la phrase)
             ordered = sorted(present, key=lambda x: sent.find(x))
             for i in range(len(ordered)):
                 for j in range(i + 1, min(len(ordered), i + 3)):
                     s_tok, d_tok = ordered[i], ordered[j]
                     if s_tok != d_tok:
-                        # Normaliser singulier comme le tokenizer C99 de cart_pensee_c99.c
-                        s_k = s_tok[:-1] if (len(s_tok) > 4 and s_tok.endswith("s") and not s_tok.endswith(("is", "us", "ss"))) else s_tok
-                        d_k = d_tok[:-1] if (len(d_tok) > 4 and d_tok.endswith("s") and not d_tok.endswith(("is", "us", "ss"))) else d_tok
-                        triples[(s_k, rel, d_k)] += 1
-                        key_str = f"{s_k}--{REL_NAMES.get(rel, rel)}-->{d_k}"
+                        triples[(s_tok, rel, d_tok)] += 1
+                        key_str = f"{s_tok}--{REL_NAMES.get(rel, rel)}-->{d_tok}"
                         if key_str not in provenance:
                             provenance[key_str] = sent[:150]
                         added += 1
     return added
+
+
+def load_ledger() -> Dict:
+    if LEDGER_PATH.exists():
+        try:
+            return json.loads(LEDGER_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {"edges": {}, "exhausted_queries": []}
+
+
+def save_ledger(ledger: Dict) -> None:
+    tmp = LEDGER_PATH.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(ledger, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(LEDGER_PATH)
+
+
+def rectify_question_live(question: str, anchors: List[str], reforge_csr: bool = True) -> dict:
+    """
+    Appelé automatiquement par AlixCCoreBridge.think(auto_learn=True) quand une question
+    réelle plafonne en HYPOTHESE/ABSTENTION.
+    Retourne un dict de bilan (new_edges, shard_id, confirmed_neant, elapsed_s).
+    """
+    t0 = time.perf_counter()
+    ledger = load_ledger()
+    q_key = norm_ascii(question)
+    if q_key in ledger.get("exhausted_queries", []):
+        return {"triggered": False, "reason": "already_exhausted", "new_edges": 0, "elapsed_s": 0.0}
+
+    is_fr = bool(FR_HINTS.search(q_key))
+    triples: Counter = Counter()
+    provenance: Dict[str, str] = {}
+    n_occ = query_parquet_for_anchors(anchors, is_fr, triples, provenance)
+
+    if n_occ < 0:
+        return {"triggered": True, "confirmed_neant": True, "new_edges": 0, "elapsed_s": round(time.perf_counter() - t0, 2)}
+
+    # Filtrer uniquement les NOUVELLES arêtes attestées >= 2 absentes du registre
+    existing = ledger.get("edges", {})
+    new_triples: Counter = Counter()
+    for (s, rel, d), cnt in triples.items():
+        if cnt < 2:
+            continue
+        ekey = f"{s}|{rel}|{d}"
+        if ekey not in existing:
+            new_triples[(s, rel, d)] = cnt
+
+    if not new_triples:
+        ex_list = ledger.setdefault("exhausted_queries", [])
+        if q_key not in ex_list:
+            ex_list.append(q_key)
+        save_ledger(ledger)
+        return {"triggered": True, "confirmed_neant": False, "new_edges": 0, "elapsed_s": round(time.perf_counter() - t0, 2)}
+
+    # Écrire le nouveau shard delta + reforger le CSR AVANT de valider le registre (atomicité)
+    meta = write_shard10_appris(new_triples)
+    if reforge_csr:
+        subprocess.run(
+            [sys.executable, str(CORE_DIR / "forge_pensee_dense_csr.py")],
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
+
+    for (s, rel, d), cnt in new_triples.items():
+        ekey = f"{s}|{rel}|{d}"
+        p_key = f"{s}--{REL_NAMES.get(rel, rel)}-->{d}"
+        existing[ekey] = {"s": s, "rel": rel, "d": d, "cnt": cnt, "prov": provenance.get(p_key, "")}
+    ledger["edges"] = existing
+    save_ledger(ledger)
+
+    sample_new = [f"{s} --[{REL_NAMES.get(r, r)}]--> {d}" for (s, r, d) in list(new_triples.keys())[:5]]
+    return {
+        "triggered": True,
+        "confirmed_neant": False,
+        "new_edges": len(new_triples),
+        "shard_id": meta["shard_id"],
+        "samples": sample_new,
+        "elapsed_s": round(time.perf_counter() - t0, 2),
+    }
+
+
+def _accent_tolerant_re2(term: str) -> str:
+    """Rend une racine ASCII tolérante aux accents français dans le filtre C++ RE2."""
+    tr = {
+        "a": "[aàâ]", "e": "[eéèêë]", "i": "[iîï]",
+        "o": "[oô]", "u": "[uùû]", "c": "[cç]",
+    }
+    root = term[:-1] if (len(term) > 5 and term.endswith("s") and not term.endswith(("is", "us", "ss"))) else term
+    return "".join(tr.get(ch, re.escape(ch)) for ch in root)
 
 
 def query_parquet_for_anchors(
@@ -164,31 +257,38 @@ def query_parquet_for_anchors(
     triples: Counter,
     provenance: Dict[str, str],
 ) -> int:
-    # Sélectionner les 5 ancres les plus spécifiques (plus longues) pour le pré-filtre C++ RE2
-    useful = [norm_ascii(a) for a in anchors if len(a) >= 4 and norm_ascii(a) not in ("modern", "explain", "like", "rely", "relie", "reduit", "should")]
+    # Sélectionner les ancres les plus spécifiques pour le pré-filtre C++ RE2
+    useful = [
+        norm_ascii(a) for a in anchors
+        if len(a) >= 4 and norm_ascii(a) not in ("modern", "explain", "like", "rely", "relie", "reduit", "should", "influencent", "influence")
+    ]
     useful = list(dict.fromkeys(useful))
     if len(useful) < 2:
         return 0
-    # Pré-filtre RE2 C++ : exige au moins une des 3 ancres les plus discriminantes
-    disc = sorted(useful, key=len, reverse=True)[:3]
-    pat_cpp = "(?i)(" + "|".join(re.escape(x) for x in disc) + ")"
+    disc = sorted(useful, key=len, reverse=True)[:5]
+    pats_cpp = [
+        "(?i)" + (_accent_tolerant_re2(x) if is_fr else re.escape(x))
+        for x in disc
+    ]
     matched_texts: List[str] = []
+
+    def _filter_multi_anchor(tbl, col_name: str):
+        hit_sum = None
+        for pat in pats_cpp:
+            m = pc.cast(pc.fill_null(pc.match_substring_regex(tbl[col_name], pat), False), pa.int8())
+            hit_sum = m if hit_sum is None else pc.add(hit_sum, m)
+        return tbl.filter(pc.greater_equal(hit_sum, 2))
 
     if is_fr and WIKI_FR_PQ.exists():
         pf = pq.ParquetFile(WIKI_FR_PQ)
         for rg in range(pf.num_row_groups):
-            tbl = pf.read_row_group(rg, columns=["title", "text"])
-            mask = pc.or_(
-                pc.match_substring_regex(tbl["title"], pat_cpp),
-                pc.match_substring_regex(tbl["text"], pat_cpp),
-            )
-            sub = tbl.filter(mask)
+            tbl = pf.read_row_group(rg, columns=["text"])
+            sub = _filter_multi_anchor(tbl, "text")
             if sub.num_rows > 0:
                 matched_texts.extend(sub["text"].to_pylist()[:120])
             if len(matched_texts) >= 400:
                 break
     else:
-        # OpenStax + premiers shards ArXiv (rapide < 8s en C++ RE2)
         for fname in ("openstax_0.parquet", "openstax_1.parquet"):
             p = OPENSTAX_DIR / fname
             if not p.exists():
@@ -196,7 +296,7 @@ def query_parquet_for_anchors(
             pf = pq.ParquetFile(p)
             for rg in range(pf.num_row_groups):
                 tbl = pf.read_row_group(rg, columns=["text"])
-                sub = tbl.filter(pc.match_substring_regex(tbl["text"], pat_cpp))
+                sub = _filter_multi_anchor(tbl, "text")
                 if sub.num_rows > 0:
                     matched_texts.extend(sub["text"].to_pylist()[:80])
                 if len(matched_texts) >= 250:
@@ -205,11 +305,11 @@ def query_parquet_for_anchors(
             pf = pq.ParquetFile(pf_path)
             for rg in range(pf.num_row_groups):
                 tbl = pf.read_row_group(rg, columns=["title", "abstract"])
-                sub = tbl.filter(pc.match_substring_regex(tbl["abstract"], pat_cpp))
+                sub = _filter_multi_anchor(tbl, "abstract")
                 if sub.num_rows > 0:
                     for ti, ab in zip(sub["title"].to_pylist()[:80], sub["abstract"].to_pylist()[:80]):
                         matched_texts.append(f"{ti or ''}. {ab or ''}")
-                if len(matched_texts) >= 550:
+                if len(matched_texts) >= 450:
                     break
 
     # Garde-fou anti-absurde (CONFIRMED_NEANT) : si une ancre discriminante contient un chiffre/tiret
@@ -231,19 +331,14 @@ def query_parquet_for_anchors(
 def write_shard10_appris(triples: Counter) -> dict:
     # Filtrer uniquement les arêtes attestées >= 2 fois dans de vrais documents
     kept = [(s, rel, d, cnt) for (s, rel, d), cnt in triples.items() if cnt >= 2]
-    # Choisir automatiquement un shard_id libre si un démon Windows a déjà mappé shard_10
+    # Mode LSM append-only : toujours prendre le premier slot vierge (10..120) pour ne jamais
+    # heurter un fichier déjà mappé en lecture par un démon Windows (`Errno 22` sur "wb").
     chosen_id = 10
-    for sid in range(10, 32):
+    for sid in range(10, 120):
         cand = CERVEAU_DIR / f"shard_{sid:02d}_appris_zeros.bin"
         if not cand.exists():
             chosen_id = sid
             break
-        try:
-            with open(cand, "r+b"):
-                chosen_id = sid
-                break
-        except OSError:
-            continue
 
     builder = ShardBuilderV4(
         shard_id=chosen_id,

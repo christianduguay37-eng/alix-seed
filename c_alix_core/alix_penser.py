@@ -32,6 +32,15 @@ ZKIND_NAMES = {1: "ABST_NEANT", 2: "ABST_COUVERTURE", 3: "ABST_TYPAGE", 4: "ABST
 def print_thought(q: str, r: dict, short: bool = False):
     print("=" * 80)
     print(f"QUESTION  : {q}")
+    al = r.get("auto_learned")
+    if al and al.get("new_edges", 0) > 0:
+        print(
+            f"🔁 AUTO-APPRENTISSAGE LIVE (shard_{al['shard_id']:02d}, {al['elapsed_s']:.1f}s) : "
+            f"+{al['new_edges']} aretes extraites de la Cathedrale | "
+            f"{al['before_verdict']} ({al['before_conf']:.3f}) -> {al['after_verdict']} ({al['after_conf']:.3f})"
+        )
+        if al.get("samples"):
+            print("   Nouvelles aretes : " + " | ".join(al["samples"][:4]))
     print("REPONSE DETERMINISTE (0 LLM, 0 neurone, 10 Cartouches C99) :")
     print(synth_answer(q, r))
     if short:
@@ -102,9 +111,13 @@ def print_zeros_summary():
 def main():
     args = sys.argv[1:]
     short = False
+    auto_learn = True
     if "--court" in args:
         short = True
         args = [a for a in args if a != "--court"]
+    if "--no-learn" in args:
+        auto_learn = False
+        args = [a for a in args if a != "--no-learn"]
 
     # Repart d'un journal propre pour la démo par défaut
     if not args and ZEROS_LOG_PATH.exists():
@@ -125,7 +138,7 @@ def main():
             "Why did Zorblax-999 teleport the quantum flamingo to Mars?",
         ]
     for q in qs:
-        res = b.think(q)
+        res = b.think(q, auto_learn=auto_learn)
         print_thought(q, res, short=short)
     b.close()
     if not short:
