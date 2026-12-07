@@ -193,6 +193,25 @@ static int think_is_stop(const char *w) {
     return 0;
 }
 
+/* V11.0 : Whitelist de symboles scientifiques exacts à 2 caractères (pH, UV, AI, IA, CO, Fe...) */
+static int think_is_sci2(const char *w) {
+    static const char *const SCI2[] = {
+        "ph", "uv", "ai", "ia", "co", "o2", "h2", "n2", "fe", "cu", "zn",
+        "hg", "pb", "na", "cl", "ir", "dc", "ac", "hz", "ev", "db", "nm", "km", "kg", "pi", NULL
+    };
+    for (int i = 0; SCI2[i] != NULL; i++) if (strcmp(w, SCI2[i]) == 0) return 1;
+    return 0;
+}
+
+/* V11.0 : Clôture converse symétrique garantie pour tout masque d'intention (évite d'aveugler rev_e !) */
+static inline uint32_t sym_converse_mask(uint32_t m) {
+    uint32_t out = m | (1u << AT_EGAL_A);
+    for (int a = 0; a < 32; a++) {
+        if ((m >> a) & 1u) out |= (1u << ALIX_CONV[a]);
+    }
+    return out;
+}
+
 static void clean_copy(char *dst, size_t dst_sz, const char *src) {
     if (!dst || dst_sz == 0) return;
     if (!src) { dst[0] = '\0'; return; }
@@ -213,37 +232,52 @@ static uint32_t detect_intent_and_mask(const char *q, const char *scale, char ou
 
     if (strstr(low, "should") || strstr(low, "ought") || strstr(low, "doit") || strstr(low, "faut")) {
         strcpy(out, "NORMATIF"); if (out_iid) *out_iid = 4;
-        return ALIX_IMASK_NORMATIF;
+        return sym_converse_mask(ALIX_IMASK_NORMATIF);
     }
     if (strstr(low, "why") || strstr(low, "pourquoi") || strstr(low, "cause")) {
         strcpy(out, "CAUSE"); if (out_iid) *out_iid = 1;
-        /* Toujours ouvrir les paires de converses (EST_UN<->SOUS_TYPE, PART_OF<->A_POUR_PART) pour la recherche bidirectionnelle ! */
-        return ALIX_IMASK_CAUSAL | (1u << AT_EST_UN) | (1u << AT_SOUS_TYPE) | (1u << AT_PART_OF) | (1u << AT_A_POUR_PART);
+        return sym_converse_mask(ALIX_IMASK_CAUSAL | (1u << AT_EST_UN) | (1u << AT_PART_OF));
     }
     if (strstr(low, "how") || strstr(low, "comment") || strstr(low, "mechanism")) {
         strcpy(out, "MECANISME"); if (out_iid) *out_iid = 2;
-        if (strcmp(scale, "MACRO") == 0 || strcmp(scale, "MESO") == 0) return ALIX_IMASK_SOCIAL | ALIX_IMASK_CAUSAL;
-        return ALIX_IMASK_CAUSAL | ALIX_IMASK_TAXON;
+        if (strcmp(scale, "MACRO") == 0 || strcmp(scale, "MESO") == 0) return sym_converse_mask(ALIX_IMASK_SOCIAL | ALIX_IMASK_CAUSAL);
+        return sym_converse_mask(ALIX_IMASK_CAUSAL | ALIX_IMASK_TAXON);
     }
     if (strstr(low, "what is") || strstr(low, "define") || strstr(low, "relationship") || strstr(low, "qu'est")) {
         strcpy(out, "DEFINITION"); if (out_iid) *out_iid = 3;
-        return ALIX_IMASK_TAXON | (1u << AT_IMPLIQUE) | (1u << AT_CONTREDIT) | (1u << AT_CAUSE);
+        return sym_converse_mask(ALIX_IMASK_TAXON | (1u << AT_IMPLIQUE) | (1u << AT_CONTREDIT) | (1u << AT_CAUSE));
     }
     strcpy(out, "ANALYSE_OUVERTE"); if (out_iid) *out_iid = 0;
-    return ALIX_IMASK_ALL_THINK;
+    return sym_converse_mask(ALIX_IMASK_ALL_THINK);
 }
 
 typedef struct {
     int      a_idx;
     int      b_idx;
-    uint32_t mid_dense; /* 0xFFFFFFFF si 1 saut */
+    uint32_t mid_dense;  /* 0xFFFFFFFF si 1 saut */
+    uint32_t mid2_dense; /* 0xFFFFFFFF si 1 ou 2 sauts ; 2e relais si 3 sauts */
     uint8_t  r1;
     uint8_t  r2;
+    uint8_t  r3;
     uint8_t  comp_atom;
     uint8_t  sh1;
     uint8_t  sh2;
-    float    conf;      /* maillon faible escompté : min(conf_e * gamma) */
+    uint8_t  sh3;
+    float    conf;       /* maillon faible escompté : min_e(conf_e * gamma) */
 } ValidPath;
+
+/* V11.0 : Résolution transparente d'un pont d'identité haute confiance (AT_EGAL_A >= 0.97, ex: FR<->EN) */
+static uint32_t csr_find_canon_equiv(const AlixCSRCtx *c, uint32_t d) {
+    if (!c || d >= c->n_dense) return 0xFFFFFFFFu;
+    uint32_t f0 = c->fwd_off[d], f1 = c->fwd_off[d + 1];
+    for (uint32_t fe = f0; fe < f1 && fe < f0 + 8; fe++) {
+        if (c->fwd_e[fe].conf < 0.97f) break;
+        if (c->fwd_e[fe].atom == AT_EGAL_A && c->fwd_e[fe].nbr != d) {
+            return c->fwd_e[fe].nbr;
+        }
+    }
+    return 0xFFFFFFFFu;
+}
 
 /* Collecte équilibrée jusqu'à max_out voisins (avant + arrière) sans jamais affamer rev_e ! */
 static int gather_bidir_edges(const AlixCSRCtx *c, uint32_t d, uint32_t imask, CSREdge *out, int max_out) {
@@ -315,11 +349,12 @@ ALIX_API int alix_engine_think(
     uint8_t intent_id = 0;
     uint32_t imask = detect_intent_and_mask(question, out_report->scale, out_report->intent, &intent_id);
 
-    /* Extraction des ancres lexicales + résolution dense double (forme exacte + lemme singulier) */
+    /* Extraction des ancres lexicales + résolution dense triple (forme exacte + lemme singulier + équivalent bilingue AT_EGAL_A) */
     char     raw_anc[ALIX_THINK_MAX_ANCHORS][48];
     uint64_t anc_gid[ALIX_THINK_MAX_ANCHORS];
     uint32_t anc_dense[ALIX_THINK_MAX_ANCHORS];
     uint32_t anc_dense_alt[ALIX_THINK_MAX_ANCHORS];
+    uint32_t anc_dense_eq[ALIX_THINK_MAX_ANCHORS];
     int      anc_ok[ALIX_THINK_MAX_ANCHORS];
     int      n_anc = 0;
 
@@ -331,12 +366,12 @@ ALIX_API int alix_engine_think(
         while (*p && (isalnum(*p) || *p == '-' || *p >= 128) && len < 44) {
             if (*p == 0xC3 && p[1] != 0) {
                 unsigned char c2 = p[1]; char repl = 0;
-                if (c2 == 0xA0 || c2 == 0xA2) repl = 'a';
-                else if (c2 == 0xA9 || c2 == 0xA8 || c2 == 0xAA) repl = 'e';
-                else if (c2 == 0xAE || c2 == 0xAF) repl = 'i';
-                else if (c2 == 0xB4) repl = 'o';
-                else if (c2 == 0xB9 || c2 == 0xBB) repl = 'u';
-                else if (c2 == 0xA7) repl = 'c';
+                if (c2 == 0xA0 || c2 == 0xA2 || c2 == 0x80 || c2 == 0x82) repl = 'a';
+                else if (c2 == 0xA9 || c2 == 0xA8 || c2 == 0xAA || c2 == 0xAB || c2 == 0x89 || c2 == 0x88 || c2 == 0x8A || c2 == 0x8B) repl = 'e';
+                else if (c2 == 0xAE || c2 == 0xAF || c2 == 0x8E || c2 == 0x8F) repl = 'i';
+                else if (c2 == 0xB4 || c2 == 0x94) repl = 'o';
+                else if (c2 == 0xB9 || c2 == 0xBB || c2 == 0x99 || c2 == 0x9B) repl = 'u';
+                else if (c2 == 0xA7 || c2 == 0x87) repl = 'c';
                 if (repl) w[len++] = repl;
                 p += 2; continue;
             }
@@ -357,7 +392,7 @@ ALIX_API int alix_engine_think(
                 }
             }
         }
-        if (len < 3 || think_is_stop(w)) continue;
+        if ((len < 3 && !think_is_sci2(w)) || think_is_stop(w)) continue;
         int dup = 0;
         for (int k = 0; k < n_anc; k++) if (strcmp(raw_anc[k], w) == 0) { dup = 1; break; }
         if (dup) continue;
@@ -367,6 +402,7 @@ ALIX_API int alix_engine_think(
         anc_gid[n_anc] = 0ULL;
         anc_dense[n_anc] = 0xFFFFFFFFu;
         anc_dense_alt[n_anc] = 0xFFFFFFFFu;
+        anc_dense_eq[n_anc] = 0xFFFFFFFFu;
         anc_ok[n_anc] = 0;
 
         uint64_t g_exact = 0ULL, g_stem = 0ULL;
@@ -417,6 +453,16 @@ ALIX_API int alix_engine_think(
             alix_zlog_append(&zlog, 0xFFFFFFFFu, 0xFFFFFFFFu, ALIX_ABST_NEANT, ALIX_ZSTAGE_ANCHOR,
                              255, 255, 0, intent_id, dom_id, q_hash);
         }
+        /* V11.0 : Résolution transparente d'équivalent canonique (AT_EGAL_A >= 0.97, pont FR<->EN) */
+        if (anc_ok[n_anc] && csr) {
+            uint32_t eq = csr_find_canon_equiv(csr, anc_dense[n_anc]);
+            if (eq == 0xFFFFFFFFu && anc_dense_alt[n_anc] != 0xFFFFFFFFu) {
+                eq = csr_find_canon_equiv(csr, anc_dense_alt[n_anc]);
+            }
+            if (eq != 0xFFFFFFFFu && eq != anc_dense[n_anc] && eq != anc_dense_alt[n_anc]) {
+                anc_dense_eq[n_anc] = eq;
+            }
+        }
         n_anc++;
     }
     out_report->anchor_count = n_anc;
@@ -451,22 +497,29 @@ ALIX_API int alix_engine_think(
     int n_proposed = 0, n_submitted = 0;
 
     if (csr && n_anc >= 2) {
-        /* Pré-collecte équilibrée (max 256 arêtes/ancre = forme exacte + lemme singulier éventuel) */
-        const int EDGE_CAP = 256;
+        /* Pré-collecte équilibrée (max 320 arêtes/ancre = forme exacte + lemme singulier + équivalent bilingue AT_EGAL_A) */
+        const int EDGE_CAP = 320;
         CSREdge *anc_e = (CSREdge *)calloc((size_t)n_anc * (size_t)EDGE_CAP, sizeof(CSREdge));
         int anc_ne[ALIX_THINK_MAX_ANCHORS];
         for (int i = 0; i < n_anc; i++) {
             if (!anc_ok[i]) { anc_ne[i] = 0; continue; }
-            if (anc_dense_alt[i] != 0xFFFFFFFFu) {
-                int n1 = gather_bidir_edges(csr, anc_dense[i],     imask, anc_e + i * EDGE_CAP,      128);
-                int n2 = gather_bidir_edges(csr, anc_dense_alt[i], imask, anc_e + i * EDGE_CAP + n1, EDGE_CAP - n1);
-                anc_ne[i] = n1 + n2;
-            } else {
-                anc_ne[i] = gather_bidir_edges(csr, anc_dense[i], imask, anc_e + i * EDGE_CAP, EDGE_CAP);
+            int n_tot = 0;
+            int has_alt = (anc_dense_alt[i] != 0xFFFFFFFFu);
+            int has_eq  = (anc_dense_eq[i]  != 0xFFFFFFFFu);
+            int cap_main = (has_alt && has_eq) ? 112 : ((has_alt || has_eq) ? 160 : EDGE_CAP);
+            n_tot += gather_bidir_edges(csr, anc_dense[i], imask, anc_e + i * EDGE_CAP + n_tot, cap_main);
+            if (has_alt && n_tot < EDGE_CAP) {
+                int cap_a = has_eq ? 96 : (EDGE_CAP - n_tot);
+                if (cap_a > EDGE_CAP - n_tot) cap_a = EDGE_CAP - n_tot;
+                n_tot += gather_bidir_edges(csr, anc_dense_alt[i], imask, anc_e + i * EDGE_CAP + n_tot, cap_a);
             }
+            if (has_eq && n_tot < EDGE_CAP) {
+                n_tot += gather_bidir_edges(csr, anc_dense_eq[i], imask, anc_e + i * EDGE_CAP + n_tot, EDGE_CAP - n_tot);
+            }
+            anc_ne[i] = n_tot;
         }
 
-        /* A. Chemins 1-saut et 2-sauts meet-in-the-middle entre chaque paire d'ancres (i, j) */
+        /* A. Chemins 1-saut, 2-sauts et 3-sauts meet-in-the-middle entre chaque paire d'ancres (i, j) */
         for (int i = 0; i < n_anc; i++) {
             if (!anc_ok[i]) continue;
             const CSREdge *ei = anc_e + i * EDGE_CAP;
@@ -476,18 +529,21 @@ ALIX_API int alix_engine_think(
                 if (!anc_ok[j]) continue;
                 const CSREdge *ej = anc_e + j * EDGE_CAP;
                 int nj = anc_ne[j];
+                int pair_hits = 0;
 
-                /* 1 saut direct : i --[r1]--> j (inclut les variantes singulier/pluriel anc_dense_alt) */
+                /* 1 saut direct : i --[r1]--> j (inclut les variantes singulier + équivalent bilingue) */
                 for (int a = 0; a < ni; a++) {
                     if (ei[a].nbr == anc_dense[j] ||
-                        (anc_dense_alt[j] != 0xFFFFFFFFu && ei[a].nbr == anc_dense_alt[j])) {
+                        (anc_dense_alt[j] != 0xFFFFFFFFu && ei[a].nbr == anc_dense_alt[j]) ||
+                        (anc_dense_eq[j]  != 0xFFFFFFFFu && ei[a].nbr == anc_dense_eq[j])) {
                         n_proposed++; n_submitted++;
                         float cf = ei[a].conf * ALIX_GAMMA[ei[a].atom];
                         if (n_vpaths < 128) {
                             vpaths[n_vpaths++] = (ValidPath){
-                                i, j, 0xFFFFFFFFu, ei[a].atom, 255, ei[a].atom,
-                                ei[a].src_shard, ei[a].src_shard, cf
+                                i, j, 0xFFFFFFFFu, 0xFFFFFFFFu, ei[a].atom, 255, 255, ei[a].atom,
+                                ei[a].src_shard, ei[a].src_shard, ei[a].src_shard, cf
                             };
+                            pair_hits++;
                         }
                         break;
                     }
@@ -497,7 +553,8 @@ ALIX_API int alix_engine_think(
                 for (int a = 0; a < ni; a++) {
                     uint32_t m = ei[a].nbr;
                     if (m == anc_dense[i] || m == anc_dense[j] ||
-                        m == anc_dense_alt[i] || m == anc_dense_alt[j]) continue;
+                        m == anc_dense_alt[i] || m == anc_dense_alt[j] ||
+                        m == anc_dense_eq[i]  || m == anc_dense_eq[j]) continue;
 
                     /* Garde G6 HUB sur le relais intermédiaire M ! */
                     if (!alix_guard_g6_hub(csr->in_deg[m], csr->out_deg[m], csr->hub_p999, 0)) {
@@ -544,8 +601,80 @@ ALIX_API int alix_engine_think(
 
                         if (n_vpaths < 128) {
                             vpaths[n_vpaths++] = (ValidPath){
-                                i, j, m, r1, r2, res_atom, ei[a].src_shard, ej[b].src_shard, cf
+                                i, j, m, 0xFFFFFFFFu, r1, r2, 255, res_atom,
+                                ei[a].src_shard, ej[b].src_shard, ej[b].src_shard, cf
                             };
+                            pair_hits++;
+                        }
+                    }
+                }
+
+                /* V11.0 — 3 sauts meet-in-the-middle ultra-contrôlé (i --[r1]--> M1 --[r2]--> M2 <--[r3_from_j]-- j) :
+                 * Déclenché uniquement si la paire (i, j) a < 2 chemins en 1-2 sauts !
+                 * Garde G6 STRICTE (`hub_p99` sur M1 et M2), double composition associative ALIX_COMP[1024],
+                 * garde G4 ALIX_MAX_HOPS32, et rejet des chaînes 3-sauts purement ConceptNet (s02). */
+                if (pair_hits < 2 && n_vpaths < 124) {
+                    uint32_t strict_hub = csr->hub_p99 > 0 ? csr->hub_p99 : 25u;
+                    int lim_i = ni < 24 ? ni : 24;
+                    int lim_j = nj < 24 ? nj : 24;
+                    int added3 = 0;
+                    CSREdge m1_e[24];
+
+                    for (int a = 0; a < lim_i && added3 < 2 && n_vpaths < 128; a++) {
+                        uint32_t m1 = ei[a].nbr;
+                        uint8_t r1 = ei[a].atom;
+                        if (r1 == AT_EGAL_A) continue; /* déjà couvert par anc_dense_eq */
+                        if (m1 == anc_dense[i] || m1 == anc_dense[j] ||
+                            m1 == anc_dense_alt[i] || m1 == anc_dense_alt[j] ||
+                            m1 == anc_dense_eq[i]  || m1 == anc_dense_eq[j]) continue;
+                        if (!alix_guard_g6_hub(csr->in_deg[m1], csr->out_deg[m1], strict_hub, 0)) continue;
+
+                        int nm1 = gather_bidir_edges(csr, m1, imask, m1_e, 24);
+                        for (int k = 0; k < nm1 && added3 < 2 && n_vpaths < 128; k++) {
+                            uint32_t m2 = m1_e[k].nbr;
+                            if (m2 == m1 || m2 == anc_dense[i] || m2 == anc_dense[j] ||
+                                m2 == anc_dense_alt[i] || m2 == anc_dense_alt[j] ||
+                                m2 == anc_dense_eq[i]  || m2 == anc_dense_eq[j]) continue;
+                            if (!alix_guard_g6_hub(csr->in_deg[m2], csr->out_deg[m2], strict_hub, 0)) continue;
+
+                            uint8_t r2 = m1_e[k].atom;
+                            uint32_t mask12 = csr->comp[ALIX_CIDX(r1, r2)];
+                            if (mask12 == 0u) continue;
+
+                            for (int b = 0; b < lim_j; b++) {
+                                if (ej[b].nbr != m2) continue;
+                                uint8_t r3 = ALIX_CONV[ej[b].atom];
+                                if (r3 == AT_EGAL_A) continue;
+
+                                /* Exiger au moins 1 maillon scientifique (hors ConceptNet s02) sur un 3-sauts ! */
+                                if (ei[a].src_shard == 2 && m1_e[k].src_shard == 2 && ej[b].src_shard == 2) continue;
+
+                                uint32_t mask123 = alix_compose_mask(csr->comp, mask12, 1u << r3);
+                                if (mask123 == 0u) {
+                                    blocked_tbl++;
+                                    continue;
+                                }
+                                uint8_t res_atom = (uint8_t)alix_ctz32(mask123);
+                                /* Garde G4 : un 3-sauts n'est légal que si ALIX_MAX_HOPS32[res_atom] >= 3 ! */
+                                if (ALIX_MAX_HOPS32[res_atom] < 3) continue;
+
+                                float c1 = ei[a].conf * ALIX_GAMMA[r1];
+                                float c2 = m1_e[k].conf * ALIX_GAMMA[r2];
+                                float c3 = ej[b].conf * ALIX_GAMMA[r3];
+                                float cf = c1 < c2 ? c1 : c2;
+                                if (c3 < cf) cf = c3;
+                                cf *= 0.88f; /* Escompte de profondeur 3-sauts */
+                                if (cf < 0.45f) continue;
+
+                                n_proposed++; n_submitted++;
+                                vpaths[n_vpaths++] = (ValidPath){
+                                    i, j, m1, m2, r1, r2, r3, res_atom,
+                                    ei[a].src_shard, m1_e[k].src_shard, ej[b].src_shard, cf
+                                };
+                                added3++;
+                                pair_hits++;
+                                break;
+                            }
                         }
                     }
                 }
@@ -584,31 +713,43 @@ ALIX_API int alix_engine_think(
             clean_copy(C->rel1_name, sizeof(C->rel1_name), ALIX_ATOM_NAME[vp->r1]);
             clean_copy(C->composed_atom, sizeof(C->composed_atom), ALIX_ATOM_NAME[vp->comp_atom]);
             C->contradicted = (vp->comp_atom == AT_CONTREDIT || vp->comp_atom == AT_EXCLUT) ? 1 : 0;
-            C->cross_shard  = (vp->sh1 != vp->sh2) ? 1 : 0;
+            C->cross_shard  = (vp->sh1 != vp->sh2 || vp->sh2 != vp->sh3) ? 1 : 0;
             C->score        = vp->conf;
             if (vp->mid_dense == 0xFFFFFFFFu) {
                 C->hops = 1;
-            } else {
+            } else if (vp->mid2_dense == 0xFFFFFFFFu) {
                 C->hops = 2;
                 char mlbl[128] = {0};
                 g->get_label(g, csr->dense_to_gid[vp->mid_dense], mlbl, sizeof(mlbl));
                 clean_copy(C->mid_label, sizeof(C->mid_label), mlbl);
                 clean_copy(C->rel2_name, sizeof(C->rel2_name), ALIX_ATOM_NAME[vp->r2]);
+            } else {
+                C->hops = 3;
+                char m1l[48] = {0}, m2l[48] = {0}, comb[96] = {0};
+                g->get_label(g, csr->dense_to_gid[vp->mid_dense], m1l, sizeof(m1l));
+                g->get_label(g, csr->dense_to_gid[vp->mid2_dense], m2l, sizeof(m2l));
+                snprintf(comb, sizeof(comb), "%.42s -> %.42s", m1l, m2l);
+                clean_copy(C->mid_label, sizeof(C->mid_label), comb);
+                clean_copy(C->rel2_name, sizeof(C->rel2_name), ALIX_ATOM_NAME[vp->r3]);
             }
         }
 
-        /* Vérifie l'indépendance (nœud intermédiaire disjoint !) pour le Noisy-OR */
+        /* Vérifie l'indépendance (nœuds intermédiaires disjoints !) pour le Noisy-OR */
         int disjoint = 1;
         if (vp->mid_dense != 0xFFFFFFFFu) {
             for (int k = 0; k < n_used_mids; k++) {
-                if (used_mids[k] == vp->mid_dense) { disjoint = 0; break; }
+                if (used_mids[k] == vp->mid_dense ||
+                    (vp->mid2_dense != 0xFFFFFFFFu && used_mids[k] == vp->mid2_dense)) {
+                    disjoint = 0; break;
+                }
             }
         }
         if (disjoint && n_disjoint < 8) {
             if (vp->mid_dense != 0xFFFFFFFFu && n_used_mids < 32) used_mids[n_used_mids++] = vp->mid_dense;
+            if (vp->mid2_dense != 0xFFFFFFFFu && n_used_mids < 32) used_mids[n_used_mids++] = vp->mid2_dense;
             noisy_prod *= (1.0f - vp->conf);
             n_disjoint++;
-            if (vp->sh1 != 2 || vp->sh2 != 2) has_non_s02 = 1;
+            if (vp->sh1 != 2 || vp->sh2 != 2 || vp->sh3 != 2) has_non_s02 = 1;
         }
     }
 

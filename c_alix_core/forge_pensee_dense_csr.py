@@ -25,6 +25,7 @@ import numpy as np
 BRAIN_DIR = pathlib.Path(r"C:\Alix\Cerveau_Alix_V4")
 MANIFEST_PATH = BRAIN_DIR / "manifeste_cerveau_v4.json"
 TOMBSTONES_PATH = pathlib.Path(r"C:\Alix\C_Alix_Core\alix_tombstones.json")
+BILINGUAL_PATH = pathlib.Path(r"C:\Alix\C_Alix_Core\alix_bilingue_fr_en.json")
 OUT_BIN   = pathlib.Path(r"C:\Alix\C_Alix_Core\alix_think_csr.bin")
 
 ALIX_COMP_FNV32 = 0x7B52C7B3
@@ -94,6 +95,67 @@ def _build_tombstone_triples(uniq_keys: np.ndarray) -> set[tuple[int, int, int]]
                 out.add((pd, at, ps))
                 out.add((pd, CONV[at], ps))
                 out.add((ps, CONV[at], pd))
+    return out
+
+
+def _load_bilingual_nh_pairs() -> list[tuple[int, int]]:
+    """Charge les paires FR <-> EN vérifiées (`alix_bilingue_fr_en.json`) + cognates scientifiques longs (>=8c) des shards FR."""
+    pairs_str: set[tuple[str, str]] = set()
+    if BILINGUAL_PATH.exists():
+        try:
+            bd = json.loads(BILINGUAL_PATH.read_text(encoding="utf-8"))
+            for fr, en in bd.get("pairs", []):
+                f0, e0 = fr.strip().lower(), en.strip().lower()
+                if f0 and e0 and f0 != e0:
+                    pairs_str.add((f0, e0))
+        except Exception:
+            pass
+
+    # Cognates scientifiques morphologiques stricts (>= 8 chars) présents dans les shards FR (s08/s09)
+    cog_rules = (
+        ("ologie", "ology"),
+        ("graphie", "graphy"),
+        ("metrie", "metry"),
+        ("synthese", "synthesis"),
+        ("dynamique", "dynamics"),
+        ("magnetisme", "magnetism"),
+        ("therapie", "therapy"),
+        ("genetique", "genetics"),
+        ("physique", "physics"),
+        ("chimique", "chemical"),
+        ("electrique", "electric"),
+        ("biologique", "biological"),
+        ("economique", "economic"),
+        ("quantique", "quantum"),
+        ("tisme", "tism"),
+        ("lisme", "lism"),
+        ("nisme", "nism"),
+    )
+    for sp in (BRAIN_DIR / "shard_08_causal_fr.str", BRAIN_DIR / "shard_09_fr_nominal.str"):
+        if not sp.exists():
+            continue
+        try:
+            raw_toks = sp.read_bytes().decode("utf-8", errors="ignore").split("\x00")
+            for w in raw_toks:
+                if len(w) < 8 or " " in w or not w.isascii():
+                    continue
+                wl = w.lower()
+                for suf_fr, suf_en in cog_rules:
+                    if wl.endswith(suf_fr) and len(wl) > len(suf_fr) + 2:
+                        pairs_str.add((wl, wl[:-len(suf_fr)] + suf_en))
+                        break
+        except Exception:
+            pass
+
+    out: list[tuple[int, int]] = []
+    seen_nh: set[tuple[int, int]] = set()
+    for fr, en in pairs_str:
+        nf, ne = _nh_label(fr), _nh_label(en)
+        if nf != ne:
+            key = (nf, ne) if nf < ne else (ne, nf)
+            if key not in seen_nh:
+                seen_nh.add(key)
+                out.append((nf, ne))
     return out
 
 
@@ -222,6 +284,32 @@ def main():
     atoms  = atoms[keep]
     sh_ids = sh_ids[keep]
     confs  = confs[keep]
+
+    # V11.0 : Injection des ponts bilingues canoniques FR <-> EN (`AT_EGAL_A`, conf=0.98, sh=8)
+    biling_nh_pairs = _load_bilingual_nh_pairs()
+    b_src, b_dst = [], []
+    biling_alias_nh: dict[int, int] = {}  # nh_absent -> dense_id_present (pour désombrage ht)
+    for nf, ne in biling_nh_pairs:
+        pf = int(np.searchsorted(uniq_keys, nf))
+        pe = int(np.searchsorted(uniq_keys, ne))
+        ok_f = (pf < n_dense and int(uniq_keys[pf]) == nf)
+        ok_e = (pe < n_dense and int(uniq_keys[pe]) == ne)
+        if ok_f and ok_e and pf != pe:
+            b_src.extend((pf, pe))
+            b_dst.extend((pe, pf))
+        elif ok_e and not ok_f:
+            biling_alias_nh[nf] = pe
+        elif ok_f and not ok_e:
+            biling_alias_nh[ne] = pf
+    if b_src:
+        n_bp = len(b_src)
+        src_d  = np.concatenate([src_d,  np.array(b_src, dtype=np.uint32)])
+        dst_d  = np.concatenate([dst_d,  np.array(b_dst, dtype=np.uint32)])
+        atoms  = np.concatenate([atoms,  np.full(n_bp, AT_EGAL_A, dtype=np.uint8)])
+        sh_ids = np.concatenate([sh_ids, np.full(n_bp, 8, dtype=np.uint8)])
+        confs  = np.concatenate([confs,  np.full(n_bp, 0.98, dtype=np.float32)])
+        print(f"  Ponts bilingues FR<->EN (AT_EGAL_A) : +{n_bp // 2:,d} paires actives (+{len(biling_alias_nh)} alias ht)")
+
     n_edges = len(src_d)
 
     out_deg = np.bincount(src_d, minlength=n_dense).astype(np.uint32)
@@ -283,6 +371,19 @@ def main():
         s_dids = pos[hit].astype(np.uint32)
         alias_gids_parts.append(s_gids)
         alias_dids_parts.append(s_dids)
+        # V11.0 : Rattacher aussi les nœuds FR/EN sans arête directe vers leur équivalent bilingue dans `uniq_keys` !
+        if biling_alias_nh:
+            miss_idx = np.nonzero(~hit)[0]
+            if len(miss_idx) > 0:
+                extra_g, extra_d = [], []
+                for mi in miss_idx:
+                    did_eq = biling_alias_nh.get(int(nhs[mi]))
+                    if did_eq is not None:
+                        extra_g.append((int(sid) << 32) | int(locs[mi]))
+                        extra_d.append(did_eq)
+                if extra_g:
+                    alias_gids_parts.append(np.array(extra_g, dtype=np.uint64))
+                    alias_dids_parts.append(np.array(extra_d, dtype=np.uint32))
 
     all_gids_raw = np.concatenate(alias_gids_parts)
     all_dids_raw = np.concatenate(alias_dids_parts)
