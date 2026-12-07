@@ -79,8 +79,18 @@ RE_CAUSAL_CUE = re.compile(
     re.I,
 )
 RE_CONTRAST_CUE = re.compile(
-    r"\b(alternative to|rather than|instead of|versus|\bvs\.?\b|contrary to|contradicts?|"
-    r"challenges?|oppose|contre|contrairement)\b",
+    r"\b("
+    r"do not cause|does not cause|did not cause|cannot cause|never cause|not cause|"
+    r"no causal link|no link|not linked|no connection|no evidence|no scientific evidence|"
+    r"no proof|no effect|not effective|ineffective|does not cure|cannot cure|does not treat|"
+    r"debunked|disproved|disproven|refuted|unfounded|pseudoscience|conspiracy theory|hoax|"
+    r"misinformation|disinformation|false claim|myth|myths|impossible|violates the|cannot exist|"
+    r"alternative to|rather than|instead of|versus|\bvs\.?\b|contrary to|contradicts?|challenges?|"
+    r"ne cause pas|ne causent pas|ne provoque pas|n entraine pas|ne guerit pas|ne soigne pas|"
+    r"ne peut pas|n existe pas|aucune preuve|aucun lien|sans preuve|sans fondement|inefficace|"
+    r"mythe|mythes|infox|fausse croyance|desinformation|theorie du complot|viole la|refute|"
+    r"dementi|contredit|oppose|contre|contrairement"
+    r")\b",
     re.I,
 )
 RE_IMPL_CUE = re.compile(
@@ -384,8 +394,9 @@ def query_parquet_for_anchors(
                 if len(matched_texts) >= 450:
                     break
 
-    # Garde G8 (CONFIRMED_NEANT) : référent alphanumérique inconnu absent du corpus -> STOP !
-    rare_tokens = [norm_ascii(a) for a in anchors if re.search(r"[\d\-]", a) and len(a) >= 4]
+    # Garde G8 (CONFIRMED_NEANT) : référent alphanumérique à CHIFFRE (ex: Zorblax-999) absent -> STOP !
+    # (N'inclut plus le simple tiret lexical afin de ne jamais bloquer lithium-ion, sous-marins, post-quantum.)
+    rare_tokens = [norm_ascii(a) for a in anchors if re.search(r"\d", a) and len(a) >= 4]
     if rare_tokens:
         found_rare = False
         for txt in matched_texts:
@@ -577,8 +588,8 @@ def query_parquet_batch(
         if not matched_texts:
             continue
 
-        # Garde G8 (CONFIRMED_NEANT)
-        rare_tokens = [norm_ascii(a) for a in anchors if re.search(r"[\d\-]", a) and len(a) >= 4]
+        # Garde G8 (CONFIRMED_NEANT) : uniquement tokens contenant un chiffre (ex: Zorblax-999)
+        rare_tokens = [norm_ascii(a) for a in anchors if re.search(r"\d", a) and len(a) >= 4]
         if rare_tokens:
             if not any(any(rt in norm_ascii(tx[:2500]) for rt in rare_tokens) for tx in matched_texts):
                 blocked_neant += 1

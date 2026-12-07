@@ -613,7 +613,7 @@ def run_one_cycle(batch_size: int = 30, verbose: bool = True, web_mode: str = "o
 
     if web_mode != "web_only" and failing:
         batch_items = [
-            (idx, ancs, (src in ("Wiki_FR", "Web_Wiki_FR", "Web_OpenAlex_FR")) or bool(abz.FR_HINTS.search(abz.norm_ascii(q))))
+            (idx, ancs, src.endswith("_FR") or bool(abz.FR_HINTS.search(abz.norm_ascii(q))))
             for idx, (src, q, ancs) in enumerate(failing)
         ]
         bstats = abz.query_parquet_batch(batch_items, triples, provenance, extra_rgs_fr=fr_source_rgs)
@@ -621,7 +621,7 @@ def run_one_cycle(batch_size: int = 30, verbose: bool = True, web_mode: str = "o
 
     if web_mode in ("hybrid", "web_only") and failing:
         web_items = [
-            (idx, q, ancs, (src in ("Wiki_FR", "Web_Wiki_FR", "Web_OpenAlex_FR")) or bool(abz.FR_HINTS.search(abz.norm_ascii(q))))
+            (idx, q, ancs, src.endswith("_FR") or bool(abz.FR_HINTS.search(abz.norm_ascii(q))))
             for idx, (src, q, ancs) in enumerate(failing)
         ]
         wstats = aweb.query_web_batch(web_items, triples, provenance, seed_docs_map=seed_docs_map)
