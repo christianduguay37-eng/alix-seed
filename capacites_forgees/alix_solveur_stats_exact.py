@@ -829,9 +829,22 @@ def _extract_z_crit(q: str) -> Optional[float]:
     m_z = re.search(r"\bz\*?\s*=\s*(\d+(?:\.\d+)?)", q, re.I)
     if m_z:
         return float(m_z.group(1))
-    m_cl = re.search(r"\b(80|85|90|95|98|99(?:\.5|\.9)?)\s*%\s*confidence\b", q, re.I)
+    m_cl = re.search(r"\b(\d{2}(?:\.\d+)?)\s*(?:%|percent)\s+confidence\b", q, re.I)
     if m_cl:
-        return _Z_CRIT.get(float(m_cl.group(1)))
+        cl = float(m_cl.group(1))
+        if cl in _Z_CRIT:
+            return _Z_CRIT[cl]
+        if 50.0 < cl < 99.99:
+            # Inversion exacte de Phi((1 + cl/100)/2)
+            target = 0.5 * (1.0 + cl / 100.0)
+            lo, hi = 0.0, 5.0
+            for _ in range(50):
+                mid = 0.5 * (lo + hi)
+                if _norm_cdf(mid) < target:
+                    lo = mid
+                else:
+                    hi = mid
+            return 0.5 * (lo + hi)
     return None
 
 
@@ -1021,33 +1034,40 @@ def _solve_normal_middle_interval(q: str, choices: Sequence[str]) -> Optional[Tu
     ql = q.lower()
     if "normal" not in ql:
         return None
-    m_mu = re.search(r"mean\s+(?:of\s+)?([+-]?\d+(?:\.\d+)?)", ql)
-    m_sd = re.search(r"standard\s+deviation\s+(?:of\s+)?(\d+(?:\.\d+)?)", ql)
+    m_mu = re.search(r"mean\s+(?:of\s+)?([+-]?\d[\d,]*(?:\.\d+)?)", ql)
+    m_sd = re.search(r"standard\s+deviation\s+(?:of\s+)?(\d[\d,]*(?:\.\d+)?)", ql)
     if not m_mu or not m_sd:
         return None
-    mu = float(m_mu.group(1))
-    sd = float(m_sd.group(1))
+    mu = float(m_mu.group(1).replace(",", ""))
+    sd = float(m_sd.group(1).replace(",", ""))
     if sd <= 0:
         return None
 
-    # Vérifier si les choix sont des intervalles "A to B"
+    # Vérifier si les choix sont des intervalles "A to B" ou "(A, B)"
     intervals = []
     for i, ch in enumerate(choices):
-        m_int = re.search(r"([+-]?\d+(?:\.\d+)?)\s*(?:to|-)\s*([+-]?\d+(?:\.\d+)?)", ch, re.I)
+        m_int = re.search(
+            r"\(\s*([+-]?\d[\d,]*(?:\.\d+)?)\s*,\s*([+-]?\d[\d,]*(?:\.\d+)?)\s*\)"
+            r"|([+-]?\d[\d,]*(?:\.\d+)?)\s*(?:to|-)\s*([+-]?\d[\d,]*(?:\.\d+)?)",
+            ch,
+            re.I,
+        )
         if m_int:
-            intervals.append((i, float(m_int.group(1)), float(m_int.group(2))))
+            a_s = (m_int.group(1) or m_int.group(3)).replace(",", "")
+            b_s = (m_int.group(2) or m_int.group(4)).replace(",", "")
+            intervals.append((i, float(a_s), float(b_s)))
     if len(intervals) < 3:
         return None
 
-    # Chercher la proportion centrale demandée (ex: "middle 100,000" sur 150,000, ou "middle 68%")
+    # Chercher la proportion centrale demandée (ex: "middle 100,000" sur 150,000, "shortest ... interval ... 100,000", ou "middle 50 percent")
     p_mid = None
-    m_pct = re.search(r"middle\s+(\d+(?:\.\d+)?)\s*%", ql)
+    m_pct = re.search(r"(?:middle|shortest(?:\s+\w+){0,2}\s+interval[^.]{0,35}?)\s+(\d+(?:\.\d+)?)\s*(?:%|percent)", ql)
     if m_pct:
         p_mid = float(m_pct.group(1)) / 100.0
     else:
         m_tot = re.search(r"(\d[\d,]+)\s+(?:riders|people|students|items|values|observations)", ql)
-        m_sub = re.search(r"middle\s+(\d[\d,]+)", ql)
-        if m_tot and m_sub:
+        m_sub = re.search(r"(?:middle|associated\s+with|containing|for)\s+(?:the\s+)?(?:middle\s+)?(\d[\d,]+)", ql)
+        if m_tot and m_sub and ("middle" in ql or "shortest" in ql):
             tot = float(m_tot.group(1).replace(",", ""))
             sub = float(m_sub.group(1).replace(",", ""))
             if 0 < sub < tot:
@@ -1113,6 +1133,14 @@ def resoudre_stats_exact(
     is_neg: Optional[bool] = None,
 ) -> Optional[Tuple[int, float, str]]:
     return AlixSolveurStatsExact().resoudre(question, choices, is_neg=is_neg)
+
+
+try:
+    from capacites_forgees.alix_solveur_stats_v2_ext import SOLVERS_STATS_V2
+except ImportError:
+    from alix_solveur_stats_v2_ext import SOLVERS_STATS_V2
+
+AlixSolveurStatsExact.SOLVERS = AlixSolveurStatsExact.SOLVERS + SOLVERS_STATS_V2
 
 
 if __name__ == "__main__":

@@ -755,10 +755,12 @@ def _solve_max_ndigit_base(q: str, choices: Sequence[str]) -> Optional[Tuple[int
     ql = q.lower()
     if not re.search(r"\b(largest|maximum|max|greatest)\b", ql):
         return None
-    m_dig = re.search(r"\b(\d+)[- ]?(?:digit|character|place|bit)s?\b", ql)
+    wmap = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "ten": 10, "sixteen": 16}
+    m_dig = re.search(r"\b(\d+|one|two|three|four|five|six|seven|eight|ten|sixteen)[- ]?(?:digit|character|place|bit)s?\b", ql)
     if not m_dig:
         return None
-    n = int(m_dig.group(1))
+    tok = m_dig.group(1)
+    n = int(tok) if tok.isdigit() else wmap.get(tok, 0)
     if not (1 <= n <= 32):
         return None
     base = None
@@ -817,6 +819,14 @@ def resoudre_cs_exact(
     is_neg: Optional[bool] = None,
 ) -> Optional[Tuple[int, float, str]]:
     return AlixSolveurCSExact().resoudre(question, choices, is_neg=is_neg)
+
+
+try:
+    from capacites_forgees.alix_solveur_cs_v2_ext import SOLVERS_CS_V2
+except ImportError:
+    from alix_solveur_cs_v2_ext import SOLVERS_CS_V2
+
+AlixSolveurCSExact.SOLVERS = AlixSolveurCSExact.SOLVERS + SOLVERS_CS_V2
 
 
 if __name__ == "__main__":
