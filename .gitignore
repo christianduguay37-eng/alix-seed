@@ -1,8 +1,14 @@
-# Shards binaires mmap (recompilables via build_cerveau_alix_v4.py)
+# Shards binaires mmap et binaires C99 compilés (recompilables via build_hades_c99.py)
 *.bin
 *.ht
 *.str
 *.soff
+*.dll
+*.so
+*.dylib
+*.pdb
+*.lib
+*.exe
 
 # Caches & temporaires
 __pycache__/

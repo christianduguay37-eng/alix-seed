@@ -48,9 +48,12 @@ if str(THIS_DIR) not in sys.path:
     sys.path.insert(0, str(THIS_DIR))
 
 from solveurs_logomate import (
+    HadesC99Solver,
     RevisedSimplex,
     Solver,
     calculer_exact,
+    create_sat_solver,
+    hades_c99_available,
     verifier_logique_propositionnelle,
 )
 
@@ -119,7 +122,8 @@ class AlixLogomate:
         """
         t0 = time.perf_counter()
         use_idl = bool(differences)
-        s = Solver("idl" if use_idl else None)
+        s = create_sat_solver("idl" if use_idl else None)
+        backend = "C99" if isinstance(s, HadesC99Solver) else "Python"
         name_to_var: Dict[str, int] = {}
 
         def _lit(tok: str) -> int:
@@ -286,7 +290,8 @@ class AlixLogomate:
     def resoudre_n_reines(self, n: int) -> ResultatLogomate:
         """Résout le problème des N-Reines (espace 2^(N^2)) par Hadès CDCL(T) + vérification indépendante."""
         t0 = time.perf_counter()
-        s = Solver()
+        s = create_sat_solver()
+        backend = "C99" if isinstance(s, HadesC99Solver) else "Python"
         v = {(r, c): s.new_var() for r in range(n) for c in range(n)}
         n_cl = 0
         for r in range(n):
@@ -350,7 +355,8 @@ class AlixLogomate:
             return ResultatLogomate("Hades_Sudoku", "ERREUR", f"Grille invalide ({len(clean)} cases au lieu de 81).", verifie_independant=False)
 
         t0 = time.perf_counter()
-        s = Solver()
+        s = create_sat_solver()
+        backend = "C99" if isinstance(s, HadesC99Solver) else "Python"
         v = {(r, c, d): s.new_var() for r in range(9) for c in range(9) for d in range(1, 10)}
         n_cl = 0
         for r in range(9):
@@ -454,7 +460,8 @@ class AlixLogomate:
     ) -> ResultatLogomate:
         """Décide et prouve le k-coloriage exact d'un graphe arbitraire par Hadès CDCL(T)."""
         t0 = time.perf_counter()
-        s = Solver()
+        s = create_sat_solver()
+        backend = "C99" if isinstance(s, HadesC99Solver) else "Python"
         v = {(u, c): s.new_var() for u in sommets for c in range(k_couleurs)}
         n_cl = 0
         for u in sommets:

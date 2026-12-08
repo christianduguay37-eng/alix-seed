@@ -29,27 +29,29 @@ python cerveau_cli.py --dir ./Mon_Cerveau --traverse "Concept_A" "Concept_B"
 > Un avion ne bat pas des ailes pour imiter un oiseau. Un Logomate ne singe pas la conversation humaine : il opère là où le cerveau biologique frappe son plafond (explosion combinatoire, preuves d'unicité ou d'impossibilité, optimisation multi-contraintes).
 
 - [`alix_logomate.py`](alix_logomate.py) : moteur unifié. Requête formelle → solveur exact ; langage naturel → Arborescence Systémique V15.2 + Entonnoir de Shannon (bloque et pose des questions de coupe quand la question est trop floue).
-- [`solveurs_logomate/`](solveurs_logomate/) : Hadès CDCL(T) (SAT + Difference Logic + MUS), Poséidon Simplexe Révisé, calcul symbolique et prouveur propositionnel. Python pur (+ SymPy).
+- [`solveurs_logomate/`](solveurs_logomate/) : Hadès CDCL(T) (SAT + Difference Logic + MUS) avec **noyau C99 natif optionnel** (`alix_hades_core.c`, repli automatique Python pur), Poséidon Simplexe Révisé, calcul symbolique et prouveur propositionnel.
 - [`bench_logomate_v16.py`](bench_logomate_v16.py) : banc reproductible, chaque résultat est **revérifié indépendamment** du solveur.
 
 ```bash
-python bench_logomate_v16.py            # 12 tests, solveurs seuls
+python solveurs_logomate/build_hades_c99.py   # optionnel : compile le noyau C99 (23× à 53× plus rapide)
+python bench_logomate_v16.py                  # 12 tests, solveurs seuls
 python alix_logomate.py --reines 20
 python alix_logomate.py --petersen
 python alix_logomate.py "factoriser: n**4 + 1024"
 ```
 
-| Test (mesuré sur Intel Core Ultra 7 258V, 1 cœur) | Résultat | Temps `solve` |
-| :--- | :--- | ---: |
-| Sudoku Arto Inkala 2012 (21 indices, 729 vars, 12 009 clauses) | Résolu + **unicité prouvée** (UNSAT sur la négation) | `9,0 ms` + `2,7 ms` |
-| Sudoku minimal 17 indices | Résolu + unicité prouvée | `< 1 ms`* |
-| 20-Reines (400 vars, 12 560 clauses, espace $2^{400}$) | Solution vérifiée | `16,5 ms` |
-| Graphe de Petersen | **χ = 3 prouvé** (2-coloriage UNSAT, 3-coloriage SAT) | `0,27 ms` |
-| Principe des tiroirs PHP(5,4) | Impossibilité prouvée | `0,70 ms` |
-| PHP(4,3) en MaxSAT | MUS exact extrait, relaxation de coût minimal, contrainte innocente préservée | `0,51 ms` |
-| 6 portes auto-référentielles + 8 inégalités entières | **Exactement 2 mondes** (exhaustivité prouvée), invariants `B=VRAI`, `C=FAUX` | `0,27 ms` |
-| Simplexe 5 variables × 6 contraintes | Optimum `216,464789` en 5 itérations | `0,20 ms` |
-| Sophie Germain, loi de Peirce, réduction à l'absurde 6 variables, intégrale | Validés | `~390 ms` (SymPy) |
+| Test (mesuré sur Intel Core Ultra 7 258V, 1 cœur) | Résultat | Python pur | **C99 natif (`alix_hades_core.c`)** |
+| :--- | :--- | ---: | ---: |
+| Sudoku Arto Inkala 2012 (21 indices, 729 vars, 12 009 clauses) | Résolu + **unicité prouvée** | `9,37 ms` | **`0,28 ms` (`33,8×`)** |
+| Sudoku minimal 17 indices | Résolu + unicité prouvée | `< 1 ms`* | **`< 1 ms`** |
+| 20-Reines (400 vars, 12 560 clauses, espace $2^{400}$) | Solution vérifiée | `16,30 ms` | **`0,43 ms` (`37,5×`)** |
+| 32-Reines ($2^{1024}$) / 50-Reines (`2 500` vars, $2^{2500}$) | Solution vérifiée | — | **`0,67 ms` / `1,66 ms`** |
+| Principe des tiroirs `PHP(7,6)` / `PHP(8,7)` | Impossibilité prouvée | `49,6 ms` / — | **`2,15 ms` (`23,1×`) / `19,1 ms`** |
+| Graphe de Petersen | **χ = 3 prouvé** (2-col UNSAT, 3-col SAT) | `0,27 ms` | **`0,17 ms`** |
+| `PHP(4,3)` en MaxSAT | MUS exact + relaxation minimale | `0,51 ms` | **`0,17 ms`** |
+| 6 portes auto-référentielles + 8 inégalités entières | **Exactement 2 mondes**, invariants `B=VRAI`, `C=FAUX` | `0,27 ms` | `0,39 ms` (IDL) |
+| Simplexe 5 variables × 6 contraintes | Optimum `216,464789` en 5 itérations | `0,20 ms` | `0,20 ms` |
+| Circuit SHA-256 complet 64 rondes (`289 465` clauses) | Débit conflits/s (mur cryptographique) | `5,9 c/s` | **`315 c/s` (`53,5×`)** |
 
 \* La propagation unitaire faite à l'insertion des clauses résout l'essentiel de la grille ; le temps `solve` n'inclut pas l'encodage.
 
