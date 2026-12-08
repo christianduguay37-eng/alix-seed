@@ -89,7 +89,7 @@ from alix_solveur_maths_exact import solve_math_qcm
 from alix_solveur_bio_exact import resoudre_bio_exact
 from alix_solveur_stats_exact import resoudre_stats_exact
 from alix_solveur_cs_exact import resoudre_cs_exact
-from alix_matrice_cddi import AlixMatriceCDDI, detect_selection_negation
+from alix_arborescence_systemique import AlixPenseeArborescente, detect_selection_negation
 from cap_raisonneur_scientifique_qcm_v2 import STOP_EN, tok_sci
 from cap_selecteur_alix_os_total_nli import SelecteurAlixOSTotalNLI
 from cap_selecteur_non_contraste_v2 import extract_best_law_snippet
@@ -116,20 +116,36 @@ class AlixPenseeTotaleExocerveau:
             self.con_props.execute("PRAGMA cache_size=-65536;")
             self.con_props.execute("PRAGMA temp_store=MEMORY;")
         self.con_gut = sqlite3.connect(str(GUT_DB), check_same_thread=False) if GUT_DB.exists() else None
-        self.cddi = AlixMatriceCDDI(
+        self.arborescence = AlixPenseeArborescente(
+            cerveau_v4=self.base.cerveau,
             con_props=self.con_props,
             con_man=self.base.con_man,
             con_wiki=self.base.con_wiki,
+            con_sav=self.con_sav,
             idf_fn=self.base._idf_weight,
         )
 
         self.anubis_seuil = 1.25
 
     def close(self):
+        if getattr(self, "arborescence", None) is not None:
+            self.arborescence.close()
         self.base.close()
         for c in (self.con_cn, self.con_arxiv, self.con_sav, self.con_props, self.con_gut):
             if c is not None:
                 c.close()
+
+    def penser_arborescence(self, enonce: str, hypotheses: Optional[List[str]] = None) -> Dict[str, Any]:
+        """Point d'entrée souverain de Pensée en Arborescence Systémique (Mode Ouvert OU Arbitrage, 0 token)."""
+        with self._lock:
+            mm = self.arborescence.penser(enonce=enonce, hypotheses=hypotheses, construire_arbre_complet=True)
+            return {
+                "mode": mm.mode,
+                "arbre_texte": mm.formater_arbre_lisible(),
+                "modele_mental": mm,
+                "elapsed_ms": mm.elapsed_ms,
+                "tokens_used": 0,
+            }
 
     # ------------------------------------------------------------------
     # SOLVEUR HADÈS DPLL(T) DIFFERENCE LOGIC SUR INÉGALITÉS / ORDRES
@@ -800,16 +816,15 @@ class AlixPenseeTotaleExocerveau:
             if any(abs(v) > 0.01 for v in wiki_hyp):
                 organes.append("Pilier15_Hypothese_Jointe_BM25")
 
-        # 4g. V14.0 — Matrice Réflexive Bidirectionnelle CDDI (Concept <-> Dimensions <-> Déterminants <-> Indicateurs)
-        #     Plancher physique + Contraste dimensionnel 2x2/préfixes + Rôles orientés S->V->O + Exclusion explicite EXCEPT/NOT
-        cddi_bonuses = [0.0] * n
+        # 4g. V15.0 — Pensée en Arborescence Systémique 2D (Vertical CDDI ↕ × Horizontal CSR ↔ × Zoom Écosystémique × Tiers Exclu)
+        arbo_bonuses = [0.0] * n
         if domain != "wiki_fact":
-            cddi_out = self.cddi.evaluate(q, texts, q_idf=q_idf, ev_law=ev_law, is_neg=is_neg)
-            cddi_bonuses = cddi_out["scores"]
-            if cddi_out.get("active_channels"):
-                organes.extend(cddi_out["active_channels"])
+            arbo_out = self.arborescence.evaluer_pour_exocerveau(q, texts, q_idf=q_idf, ev_law=ev_law, is_neg=is_neg)
+            arbo_bonuses = arbo_out["scores"]
+            if arbo_out.get("active_channels"):
+                organes.extend(arbo_out["active_channels"])
 
-        # Synthèse symbolique complète (Preuves IDF/FTS5 + Kernel Causal + QSIM + Shards + CSR V13 1.43M + Cartouche #10 + Déf Choix + Hypothèse Jointe 2.33M + Matrice CDDI V14 + ConceptNet + WordNet)
+        # Synthèse symbolique complète (Preuves IDF/FTS5 + Kernel Causal + QSIM + Shards + CSR V13 1.43M + Cartouche #10 + Déf Choix + Hypothèse Jointe 2.33M + Arborescence Systémique V15 + ConceptNet + WordNet)
         sym_vec = np.array([
             1.10 * float(k_bonuses[i])
             + 0.55 * float(qsim_bonuses[i])
@@ -821,7 +836,7 @@ class AlixPenseeTotaleExocerveau:
             + 0.95 * float(p17_hyp[i])
             + 0.65 * float(gkb_hyp[i])
             + 0.60 * float(wiki_hyp[i])
-            + 1.00 * float(cddi_bonuses[i])
+            + 1.00 * float(arbo_bonuses[i])
             + 0.25 * float(-cn_bonuses[i] if is_neg else cn_bonuses[i])
             + float(wn_bonuses[i])
             for i in range(n)
