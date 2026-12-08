@@ -90,6 +90,7 @@ from alix_solveur_bio_exact import resoudre_bio_exact
 from alix_solveur_stats_exact import resoudre_stats_exact
 from alix_solveur_cs_exact import resoudre_cs_exact
 from alix_arborescence_systemique import AlixPenseeArborescente, detect_langue, detect_selection_negation
+from alix_logomate import AlixLogomate
 from cap_raisonneur_scientifique_qcm_v2 import STOP_EN, tok_sci
 from cap_selecteur_alix_os_total_nli import SelecteurAlixOSTotalNLI
 from cap_selecteur_non_contraste_v2 import extract_best_law_snippet
@@ -126,6 +127,10 @@ class AlixPenseeTotaleExocerveau:
             df_map=self.base.df_map,
         )
 
+        # V16.0 — Logomate : organes formels exacts (Hadès CDCL(T), Poséidon Simplexe, SymPy/Logique)
+        #          en tête de la colonne vertébrale Arborescence V15.2 (n'affecte pas la voie QCM).
+        self.logomate = AlixLogomate(arborescence=self.arborescence)
+
         self.anubis_seuil = 1.25
 
     def close(self):
@@ -148,6 +153,21 @@ class AlixPenseeTotaleExocerveau:
                 "diagnostic_entonnoir": mm.diagnostic_entonnoir,
                 "elapsed_ms": mm.elapsed_ms,
                 "tokens_used": 0,
+            }
+
+    def analyser_logomate(self, requete: str) -> Dict[str, Any]:
+        """Point d'entrée V16.0 : requête formelle -> solveur exact ; sinon -> Arborescence V15.2 + Entonnoir."""
+        with self._lock:
+            res = self.logomate.analyser(requete)
+            return {
+                "organe": res.organe,
+                "statut": res.statut,
+                "resume": res.resume,
+                "texte": res.formater(),
+                "verifie_independant": res.verifie_independant,
+                "elapsed_ms": res.elapsed_ms,
+                "tokens_used": 0,
+                "resultat": res,
             }
 
     def clarifier_arborescence(self, enonce_initial: str, precision_utilisateur: str) -> Dict[str, Any]:
