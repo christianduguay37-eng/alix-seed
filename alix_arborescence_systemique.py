@@ -2,8 +2,11 @@
 # -*- coding: utf-8 -*-
 r"""
 ================================================================================
-  🌳🧭⚡ ALIX ARBORESCENCE SYSTÉMIQUE V15.0 (0 TOKEN, 0 GPU, 100 % CPU SOUVERAIN)
+  🌳🧭⚡ ALIX ARBORESCENCE SYSTÉMIQUE V15.2 (0 TOKEN, 0 GPU, 100 % CPU SOUVERAIN)
   Colonne vertébrale unifiée :
+    - Compilateur Humain -> Machine (Entonnoir d'Élagage : Action Focale vs Sujet de Fond)
+    - Désambiguïsation CSR 2D par Cohérence de Domaine (anti-homonymes / anti-fragments)
+    - Détecteur d'Ambiguïté par Entropie de Shannon + Questions de Coupe (gain d'information)
     - Pensée en Arborescence 2D : Axe Vertical (↑↓ CDDI) × Axe Horizontal (↔ Frères & Chaînes)
     - Poupées Russes & Zoom Écosystémique RÉEL (`moteur_zoom_ecosystemique.py`)
     - Cycle en 6 Paliers & Tiers Exclu DUR (Protocole Universel — Méthode Christian Duguay)
@@ -113,6 +116,23 @@ _TREE_STOP: Set[str] = set(STOP_EN) | set(STOP_GLOSS) | {
     "pendant", "hors", "encore", "peu", "car", "cependant", "sera", "seront", "serait", "était",
     "etait", "action", "comportement", "raison", "chose", "manière", "maniere", "façon", "facon",
     "mois", "jour", "jours", "temps", "fois", "celui", "celle", "ceux", "celles",
+    "mon", "ton", "mes", "tes", "nos", "vos", "lors", "lorsque", "vite", "lentement",
+    "vraiment", "assez", "quelque", "quelques", "plusieurs", "certains", "certaines",
+    "pourrait", "devrait", "veut", "veux", "voudrais", "savoir", "voir", "aller", "venir",
+    "prendre", "mettre", "donner", "dire", "passer", "chaque", "semaine", "année", "annee",
+}
+
+# Termes abstraits / méta (utiles pour mesurer la sous-spécification d'une question humaine,
+# mais ne suffisent PAS à eux seuls à ancrer un domaine concret !)
+_ABSTRACT_META_TERMS: Set[str] = {
+    "system", "système", "systeme", "performance", "performances", "problem", "problème", "probleme",
+    "improve", "améliorer", "ameliorer", "optimize", "optimiser", "increase", "augmenter",
+    "reduce", "réduire", "reduire", "decrease", "diminuer", "solve", "résoudre", "resoudre",
+    "fix", "réparer", "reparer", "better", "mieux", "meilleur", "meilleure", "faster", "rapidement",
+    "slow", "lent", "lente", "solution", "moyen", "issue", "thing", "object", "method", "méthode",
+    "process", "processus", "result", "résultat", "resultat", "efficiency", "efficacité", "efficacite",
+    "quality", "qualité", "qualite", "manage", "gérer", "gerer", "work", "fonctionne", "marche",
+    "operation", "execution", "enhance", "upgrade",
 }
 
 # Hyper-hubs génériques à filtrer lors du balayage horizontal de frères
@@ -134,14 +154,46 @@ _DIR_ONLY_WORDS: Set[str] = {
 }
 
 
-# Filtre anti-homonymie pop-culture / bibliographie / AST code (désactivé uniquement si le contexte est lui-même code/art)
+# Filtre anti-homonymie pop-culture / bibliographie / fragments syntaxiques CSR
 _CSR_NOISE_RE = re.compile(
     r"\b(?:episode|season|film|movie|song|album|band|rapper|singer|actor|actress|novel|roman|"
     r"character|surname|name|variable|sum variable|html|rdbms|minix|allocine|celebrate christmas|"
     r"dryade|troy|nana|mercure|vulcain|bookmaker|chandler|host a footrace|american rapper|"
-    r"english music group|music group|six teams|number of wire)\b",
+    r"english music group|music group|six teams|number of wire|television show|judge joe|"
+    r"shark tank|boardwalk empire|good place|holy roman empire|kingdom italy|pour rite|phrygia|"
+    r"clean carpets|toys simultaneously|optimal tour|back pocket|pristine potion|burritos|"
+    r"mon khmer|buddhist|vietnamese|annamese|khmer|work day|weekday)\b",
     re.I,
 )
+
+# Fragments syntaxiques mal découpés (SVO / Wiki bruts qui ne sont pas des concepts atomiques)
+_CSR_FRAGMENT_RE = re.compile(
+    r"^(?:located in|used by|good example|first event|energy that|object used|twice the|"
+    r"file called|work that|special piece|dog then|agent non|afloat|hyperpolarizing|zinc can)\b"
+    r"|\b(?:named|called|functioning|attributed|simultaneously|then it)\b",
+    re.I,
+)
+
+# Exclusions croisées par domaine (tue les homonymies inter-domaines sur le CSR)
+_CSR_DOMAIN_EXCLUSIONS: Dict[str, re.Pattern] = {
+    "NON_INFORMATIQUE": re.compile(
+        r"\b(?:variable|variables|register|compiler|pointer|isequal|print|computer operation|"
+        r"software|database|sql|vim|scite|editeur|exploitation|numeration|online|retrieval|"
+        r"subgraph|francisco|array|syntax|programming)\b",
+        re.I,
+    ),
+    "NON_DROIT_POLITIQUE": re.compile(
+        r"\b(?:crime|tort|assault|aggravated assault|mugging|felony|lawsuit|litigation|murder|"
+        r"revolutionary group|political unit|nation|country|parody|caricature|"
+        r"mockery|lampoon|comic|spectacular|passport|driver s license|sterilize|neuter|"
+        r"emasculate|castrate|vasectomize|deira|family member)\b",
+        re.I,
+    ),
+    "NON_BIOLOGIE_PHYSIQUE": re.compile(
+        r"\b(?:chloroplasts|marrow|dna|adipocyte|amacrine cell|chipmunk|mosquito|tick|crab|grape|bone)\b",
+        re.I,
+    ),
+}
 
 
 def detect_langue(text: str) -> str:
@@ -151,6 +203,8 @@ def detect_langue(text: str) -> str:
         r"\b(?:une|des|les|du|aux|qui|que|quoi|dont|où|est|sont|ont|fait|font|"
         r"dans|pour|avec|sans|sur|sous|par|afin|plus|moins|trop|tard|vers|chez|entre|quand|"
         r"comment|pourquoi|quel|quelle|quels|quelles|pendant|avant|après|été|hiver|terre|"
+        r"notre|votre|cette|tous|toutes|mais|donc|alors|très|système|améliorer|problème|"
+        r"batterie|serveur|données|capteur|surchauffe|refroidissement|"
         r"nourriture|aliments|chaleur|froid|entrepose|stocker|manger|migrer|protéger|fournir|"
         r"région|entrepôt|entreprise|électricité|réseau|génératrice|courant|réfrigération)\b",
         low,
@@ -242,8 +296,13 @@ class PontBilingueShard97:
 
         scored: Dict[str, float] = {}
         # 2. Lookup direct dans `shard_97_lexique_fr_en` (93 480 arêtes FR <-> EN !)
+        #    Note V15.2 : sur les pluriels en `-s` (ex: `prédateurs`), on inspecte aussi le singulier
+        #    (`prédateur` -> `predator`) afin d'éviter qu'un taxon rare (`addax`) masque le vrai sens !
         if self.s97 is not None and self.cerveau is not None:
-            for cand in _lemmatize_fr_candidates(k):
+            cands = _lemmatize_fr_candidates(k)
+            is_plural_s = k.endswith("s") and len(k) >= 5 and not k.endswith("ss")
+            checked_singular = False
+            for idx_c, cand in enumerate(cands):
                 if cand in _FR_EN_CONCEPTS:
                     for et in _FR_EN_CONCEPTS[cand]:
                         scored[et] = max(scored.get(et, 0.0), 100.0)
@@ -251,6 +310,11 @@ class PontBilingueShard97:
                 slot = self.s97.find_slot(cand)
                 if slot is None:
                     continue
+                is_sing = is_plural_s and (cand == k[:-1] or len(cand) == len(k) - 1)
+                if is_sing:
+                    checked_singular = True
+                # Bonus fort au singulier lemmatisé face à un pluriel bruité (ex: `prédateurs` -> `predator`, pas `addax`)
+                cand_bonus = 3.5 if is_sing else 0.0
                 for _uid, dst, rel, _fl, _hops, wt in self.s97.iter_outgoing(slot, limit=16):
                     if rel != 2:  # REL_EGAL_A = 2
                         continue
@@ -261,26 +325,31 @@ class PontBilingueShard97:
                     ok_en, freq_sc = self._is_clean_english(lbl)
                     if not ok_en:
                         continue
-                    sc = float(wt) * 10.0 + freq_sc - 0.15 * len(lbl.split())
+                    sc = float(wt) * 10.0 + freq_sc + cand_bonus - 0.15 * len(lbl.split())
                     if sc > scored.get(lbl, -1.0):
                         scored[lbl] = sc
-                if scored:
+                if scored and (not is_plural_s or checked_singular):
                     break
 
         ranked = [w for w, _ in sorted(scored.items(), key=lambda kv: kv[1], reverse=True)]
         self._cache[k] = ranked
         return ranked[:max_out]
 
-    def traduire_phrase_pour_recherche(self, phrase_fr: str) -> str:
+    def traduire_phrase_pour_recherche(self, phrase_fr: str, preserve_syntax: bool = True) -> str:
         """
         Projette une phrase française en anglais conceptuel propre (0 LLM, < 1 ms)
         pour interroger nos 2,33M de documents et 1,43M d'arêtes sans barrière de langue.
+        V15.2 (`preserve_syntax=True`) : conserve les charnières syntaxiques (`qui`->`that`,
+        `afin de`->`to`, `sans`->`without`, `lors de`->`during`) pour que le Compilateur
+        Humain->Machine distingue le sujet de fond du prédicat actif !
         """
         low = phrase_fr.lower()
         # Expressions multi-mots fréquentes d'abord
         for expr_fr, expr_en in (
             ("sous terre", "underground"),
             ("plus tard", "later"),
+            ("se vide", "drains"),
+            ("se vider", "drain"),
             ("se préparer à", "prepare for"),
             ("se preparer a", "prepare for"),
             ("pendant l'hiver", "over the winter"),
@@ -288,31 +357,64 @@ class PontBilingueShard97:
             ("à l'avenir", "in the future"),
             ("pour l'avenir", "for the future"),
             ("coupures de courant", "power outage"),
+            ("perte de données", "data loss"),
+            ("perd ses données", "loses data"),
             ("région éloignée", "remote region"),
             ("region eloignee", "remote region"),
             ("vagues de chaleur", "heat wave"),
+            ("afin de", "in order to"),
+            ("lors de", "during"),
         ):
             low = low.replace(expr_fr, f" {expr_en} ")
 
+        _SYNTAX_KEEP = {
+            "qui": "that", "que": "that", "qu": "that", "dont": "whose",
+            "sans": "without", "pendant": "during", "avant": "before",
+            "après": "after", "apres": "after", "quand": "when", "si": "if",
+            "pour": "for",
+        }
+        _EN_PASSTHROUGH = {
+            "underground", "later", "winter", "summer", "future", "prepare", "before", "over",
+            "power", "outage", "remote", "region", "heat", "wave", "drains", "drain",
+            "data", "loss", "loses", "during", "order", "to", "in", "the", "for", "that",
+            "without", "after", "when", "if",
+        }
+
         toks = re.findall(r"[a-zà-ÿ]+(?:-[a-zà-ÿ]+)?", low)
         out: List[str] = []
+        seen_content: Set[str] = set()
         for t in toks:
-            if t in _TREE_STOP and t not in ("winter", "summer", "underground", "later", "future", "before", "over", "for", "prepare"):
+            if preserve_syntax and t in _SYNTAX_KEEP:
+                syn = _SYNTAX_KEEP[t]
+                if not out or out[-1] != syn:
+                    out.append(syn)
                 continue
-            if re.fullmatch(r"[a-z]+", t) and t in ("underground", "later", "winter", "summer", "future", "prepare", "before", "over", "power", "outage", "remote", "region", "heat", "wave"):
-                out.append(t)
+            if t in _TREE_STOP and t not in _EN_PASSTHROUGH:
+                continue
+            if re.fullmatch(r"[a-z]+", t) and t in _EN_PASSTHROUGH:
+                if t in ("that", "to", "for", "in", "over", "the", "during", "without", "when", "if", "order"):
+                    if preserve_syntax and (not out or out[-1] != t):
+                        out.append(t)
+                elif t not in seen_content:
+                    seen_content.add(t)
+                    out.append(t)
                 continue
             trs = self.traduire_mot(t, max_out=2)
             if trs:
-                out.append(trs[0])
-                if len(trs) > 1 and trs[1] != trs[0] and len(out) < 16:
+                if trs[0] not in seen_content:
+                    seen_content.add(trs[0])
+                    out.append(trs[0])
+                if len(trs) > 1 and trs[1] != trs[0] and trs[1] not in seen_content and len(seen_content) < 14:
+                    seen_content.add(trs[1])
                     out.append(trs[1])
             elif re.fullmatch(r"[a-z]{3,}", t):
                 # Ne garder tel quel que si c'est un vrai mot anglais (jamais `manger` FR comme faux-ami EN !)
                 ok_en, _ = self._is_clean_english(t)
-                if ok_en and t not in ("manger", "terre", "pose", "tard", "afin", "trop", "pour", "avec", "sans", "dans"):
-                    out.append(t)
-        return " ".join(dict.fromkeys(out))
+                if ok_en and t not in ("manger", "terre", "pose", "tard", "afin", "trop", "pour", "avec", "sans", "dans", "mon", "vide", "vite"):
+                    if t not in seen_content:
+                        seen_content.add(t)
+                        out.append(t)
+        return " ".join(out)
 @dataclass
 class ContexteSpatialZoom:
     """Palier 1 : Spatialisation, échelle écosystémique et focale d'agentivité."""
@@ -356,6 +458,53 @@ class BrancheHorizontale:
 
 
 @dataclass
+class CompilationMachine:
+    """
+    Palier 0 (V15.2 — Compilateur Humain -> Machine) :
+    Convertit un énoncé humain flou/implicite en représentation structurée sans bruit :
+    - sépare le SUJET DE FOND (poids atténué) de l'ACTION/CONTRAINTE FOCALE (prioritaire),
+    - détecte le domaine actif et les termes polysémiques/abstraits non ancrés,
+    - produit le lexique de cohérence EN qui élague les homonymes sur le graphe CSR 1,43M.
+    """
+    enonce_brut: str
+    langue: str
+    type_requete: str                          # DIAGNOSTIC_SOLUTION | CONCEPT_ACTION | COMPARAISON | ANALYSE_GENERALE
+    domaine_detecte: str                       # BIOLOGIE_ECOLOGIE | PHYSIQUE_ENERGIE | INFORMATIQUE_SYS | CHIMIE_MATIERE | INGENIERIE_INDUSTRIE | ECONOMIE_SOCIAL | GENERAL
+    scores_domaines: Dict[str, float] = field(default_factory=dict)
+    clauses_focales: List[str] = field(default_factory=list)
+    mots_action_focale: List[str] = field(default_factory=list)
+    mots_sujet_fond: List[str] = field(default_factory=list)
+    mots_contraintes: List[str] = field(default_factory=list)
+    termes_abstraits_seuls: List[str] = field(default_factory=list)
+    termes_polysemiques: List[Tuple[str, List[str]]] = field(default_factory=list)
+    requete_machine_compilee: str = ""
+    contexte_domaine_en: Set[str] = field(default_factory=set)
+
+
+@dataclass
+class QuestionDeCoupe:
+    """Question de clarification à gain d'information maximal pour fermer l'entonnoir probabiliste."""
+    axe: str                                   # DOMAINE | ECHELLE_ZOOM | CONTRAINTE_MESURE | BIFURCATION_PISTES
+    question: str
+    options: List[str]
+    gain_information_estime: float             # bits estimés coupés par cette question
+
+
+@dataclass
+class DiagnosticEntonnoir:
+    """Mesure mathématique (Entropie de Shannon + sous-spécification) de l'ouverture de l'entonnoir."""
+    ambiguite_score: float                     # 0.0 (cristallin) -> 1.0 (bruit maximal)
+    niveau_ambiguite: str                      # NET | MODERE | CRITIQUE
+    entropie_branches_bits: float              # H(P) en bits
+    entropie_normalisee: float                 # H(P) / log2(K) in [0, 1]
+    marge_top2: float                          # P_1 - P_2
+    nb_ancres_concretes: int
+    causes_ambiguite: List[str] = field(default_factory=list)
+    questions_de_coupe: List[QuestionDeCoupe] = field(default_factory=list)
+    decision_entonnoir: str = "TRANCHER"       # TRANCHER | PROPOSER_AVEC_CADRAGE | BLOQUER_ET_CLARIFIER
+
+
+@dataclass
 class ModeleMental:
     """Trace complète, transparente et inspectable d'une pensée en arborescence (6 Paliers)."""
     enonce: str
@@ -369,26 +518,62 @@ class ModeleMental:
     branches_rejetees_tiers_exclu: List[Dict[str, str]]
     prediction_ecosystemique: Optional[Dict[str, Any]]
     championne: Optional[BrancheHorizontale]
+    compilation: Optional[CompilationMachine] = None
+    diagnostic_entonnoir: Optional[DiagnosticEntonnoir] = None
     elapsed_ms: float = 0.0
     tokens_used: int = 0
 
     def formater_arbre_lisible(self) -> str:
-        """Restitution structurée lisible en atelier (Paliers 1 à 6 + Arbre 2D + Écosystème)."""
+        """Restitution structurée lisible en atelier (Palier 0 + Paliers 1 à 6 + Entonnoir)."""
         sp = self.spatialisation
         lines = [
             "=" * 86,
-            f"  ARBORESCENCE SYSTÉMIQUE ALIX V15.0 [{self.mode}] ({self.elapsed_ms:.1f} ms | 0 token)",
+            f"  ARBORESCENCE SYSTÉMIQUE ALIX V15.2 [{self.mode}] ({self.elapsed_ms:.1f} ms | 0 token)",
             "=" * 86,
-            f"[PALIER 1 — SPATIALISATION & ZOOM ÉCOSYSTÉMIQUE]",
-            f"  Zoom focal : {sp.zoom_layer} | Horizon : {sp.horizon} | Acteur : {sp.acteur_focal} | Cadre : {sp.cadre_spatial}",
-            f"  Poids couches : " + "  ".join(f"{k}={v:.2f}" for k, v in sp.layer_weights.items()),
         ]
+        if self.compilation is not None:
+            cp = self.compilation
+            lines.append("[PALIER 0 — COMPILATEUR HUMAIN -> MACHINE (ENTONNOIR D'ÉLAGAGE)]")
+            lines.append(
+                f"  Domaine : {cp.domaine_detecte} | Type : {cp.type_requete} | Requête machine : {cp.requete_machine_compilee}"
+            )
+            if cp.mots_action_focale or cp.mots_sujet_fond:
+                lines.append(
+                    f"  Focale active (poids fort) : {', '.join(cp.mots_action_focale[:8]) or '—'} "
+                    f"| Sujet de fond (atténué) : {', '.join(cp.mots_sujet_fond[:5]) or '—'}"
+                )
+            if cp.termes_polysemiques:
+                ps = "; ".join(f"{t} ({' vs '.join(s)})" for t, s in cp.termes_polysemiques[:3])
+                lines.append(f"  Termes polysémiques détectés : {ps}")
+            lines.append("")
+
+        if self.diagnostic_entonnoir is not None and self.diagnostic_entonnoir.niveau_ambiguite != "NET":
+            dg = self.diagnostic_entonnoir
+            lines.append(
+                f"[ENTONNOIR — AMBIGUÏTÉ {dg.niveau_ambiguite} | DÉCISION : {dg.decision_entonnoir} "
+                f"(score={dg.ambiguite_score:.2f}, H_norm={dg.entropie_normalisee:.2f}, Δ12={dg.marge_top2:.3f})]"
+            )
+            for cause in dg.causes_ambiguite:
+                lines.append(f"  ! {cause}")
+            if dg.questions_de_coupe:
+                lines.append("  Questions de coupe (pour fermer l'entonnoir en 1 coup) :")
+                for idx_q, qc in enumerate(dg.questions_de_coupe, 1):
+                    opts_s = "  ".join(f"({chr(65 + j)}) {o}" for j, o in enumerate(qc.options))
+                    lines.append(f"    Q{idx_q} [{qc.axe} | ~{qc.gain_information_estime:.2f} bit] {qc.question}")
+                    lines.append(f"       -> {opts_s}")
+            lines.append("")
+
+        lines.extend([
+            "[PALIER 1 — SPATIALISATION & ZOOM ÉCOSYSTÉMIQUE]",
+            f"  Zoom focal : {sp.zoom_layer} | Horizon : {sp.horizon} | Acteur : {sp.acteur_focal} | Cadre : {sp.cadre_spatial}",
+            "  Poids couches : " + "  ".join(f"{k}={v:.2f}" for k, v in sp.layer_weights.items()),
+        ])
         if sp.contraintes_interdites:
             lines.append(f"  Contraintes/rustines interdites : {', '.join(sp.contraintes_interdites)}")
-        lines.append(f"\n[PALIER 2 — QUESTION DIRECTRICE & DÉCAPAGE]")
+        lines.append("\n[PALIER 2 — QUESTION DIRECTRICE & DÉCAPAGE]")
         lines.append(f"  Question directrice     : {self.question_directrice}")
         lines.append(f"  Contraintes spécifiques : {', '.join(self.contraintes_specifiques[:10])}")
-        lines.append(f"\n[PALIER 3 — ARBRE FRACTAL CDDI (VERTICAL ↕ × AGENTIVITÉ)]")
+        lines.append("\n[PALIER 3 — ARBRE FRACTAL CDDI (VERTICAL ↕ × AGENTIVITÉ)]")
         for niv in ("CONCEPT", "DIMENSION", "DETERMINANT", "INDICATEUR"):
             nds = self.arbre_cddi.get(niv, [])
             if not nds:
@@ -404,7 +589,7 @@ class ModeleMental:
                     extra.append("→ " + ", ".join(nd.liens_causaux[:3]))
                 suf = f" | {' | '.join(extra)}" if extra else ""
                 lines.append(f"    • {nd.label} [{nd.couche_eco} | {nd.agentivite}]{suf}")
-        lines.append(f"\n[PALIERS 4-6 — PENSÉE HORIZONTALE, TIERS EXCLU & ARBITRAGE ÉCOSYSTÉMIQUE]")
+        lines.append("\n[PALIERS 4-6 — PENSÉE HORIZONTALE, TIERS EXCLU & ARBITRAGE ÉCOSYSTÉMIQUE]")
         if self.branches_rejetees_tiers_exclu:
             lines.append("  Rejets Tiers Exclu (veto dur) :")
             for rj in self.branches_rejetees_tiers_exclu:
@@ -416,12 +601,15 @@ class ModeleMental:
                 f"  Régime Écosystémique : {cd.get('regime')} | Tension Cadre↔Acteur={pe.get('meso_tension_cadre_vs_acteur')} "
                 f"| Netteté U={pe.get('zoom', {}).get('u_curve_sharpness')}"
             )
-        lines.append("  Branches survivantes classées (Pareto × Écosystème) :")
-        for rank, br in enumerate([b for b in self.branches if not b.veto_tiers_exclu][:8], 1):
-            lines.append(
-                f"    #{rank} [{br.origine:<19s} | {br.couche_eco:<8s}] {br.label} "
-                f"(Pareto={br.score_pareto:.3f}, P_eco={br.probabilite_ecosystemique:.3f}) — {br.justification}"
-            )
+        if self.diagnostic_entonnoir is not None and self.diagnostic_entonnoir.decision_entonnoir == "BLOQUER_ET_CLARIFIER":
+            lines.append("  [VERDICT ENTONNOIR] Aucune branche déclarée championne : réponds aux questions de coupe ci-dessus pour fermer l'entonnoir.")
+        else:
+            lines.append("  Branches survivantes classées (Pareto × Écosystème) :")
+            for rank, br in enumerate([b for b in self.branches if not b.veto_tiers_exclu][:8], 1):
+                lines.append(
+                    f"    #{rank} [{br.origine:<19s} | {br.couche_eco:<8s}] {br.label} "
+                    f"(Pareto={br.score_pareto:.3f}, P_eco={br.probabilite_ecosystemique:.3f}) — {br.justification}"
+                )
         lines.append("=" * 86)
         return "\n".join(lines)
 
@@ -603,47 +791,104 @@ class NavigateurCSR2D:
                 break
         return out
 
-    def monter_vertical(self, term: str, max_out: int = 8) -> List[Tuple[str, str, float]]:
-        """AXE VERTICAL ↑ : Indicateur/Espèce -> Parent Concept/Ensemble (`EST_UN`, `PART_OF`), filtré anti-homonymie."""
-        did = self.resolve_dense_id(term)
-        if did is None:
-            return []
-        raw = self._edges_filtered(did, {AT_EST_UN, AT_PART_OF}, reverse=False, max_out=max_out * 3)
-        out = [
-            (lbl, ATOM_NAMES.get(at, ""), conf)
-            for _, lbl, at, conf, _ in raw
-            if lbl not in _VAGUE_PARENTS and not _CSR_NOISE_RE.search(lbl) and len(lbl) <= 34
-        ]
-        return out[:max_out]
+    @staticmethod
+    def _is_domain_clean(lbl: str, domain_profile: str = "GENERAL") -> bool:
+        """V15.2 : Filtre structurel + cohérence inter-domaines (tue homonymes & fragments SVO bruités)."""
+        if not lbl or len(lbl) < 3 or len(lbl) > 34 or len(lbl.split()) > 3:
+            return False
+        if lbl in _VAGUE_PARENTS or _CSR_NOISE_RE.search(lbl) or _CSR_FRAGMENT_RE.search(lbl):
+            return False
+        if domain_profile != "INFORMATIQUE_SYS" and _CSR_DOMAIN_EXCLUSIONS["NON_INFORMATIQUE"].search(lbl):
+            return False
+        if domain_profile != "ECONOMIE_SOCIAL" and _CSR_DOMAIN_EXCLUSIONS["NON_DROIT_POLITIQUE"].search(lbl):
+            return False
+        if domain_profile == "PHYSIQUE_ENERGIE" and _CSR_DOMAIN_EXCLUSIONS["NON_BIOLOGIE_PHYSIQUE"].search(lbl):
+            return False
+        return True
 
-    def descendre_vertical(self, term: str, max_out: int = 8) -> List[Tuple[str, str, float]]:
-        """AXE VERTICAL ↓ : Concept/Ensemble -> Sous-types / Parties / Indicateurs."""
-        did = self.resolve_dense_id(term)
-        if did is None:
-            return []
-        raw = self._edges_filtered(did, {AT_SOUS_TYPE, AT_A_POUR_PART}, reverse=True, max_out=max_out * 2)
-        return [
-            (lbl, ATOM_NAMES.get(at, ""), conf)
-            for _, lbl, at, conf, _ in raw
-            if lbl not in _VAGUE_PARENTS and not _CSR_NOISE_RE.search(lbl)
-        ][:max_out]
+    @staticmethod
+    def _score_edge_coherence(
+        lbl: str,
+        conf: float,
+        src_shard: int,
+        context_words: Optional[Set[str]] = None,
+    ) -> float:
+        """Note une arête CSR selon sa confiance, la propreté de son shard et sa cohérence au contexte."""
+        # Shards taxonomiques/scientifiques propres (WordNet=94, ATOMIC=92, GenericsKB=96, Physique=6, ConceptNet=2)
+        sh_w = 1.22 if src_shard in (94, 92, 96, 6, 2, 9) else (1.05 if src_shard in (5, 91, 93, 95) else 0.78)
+        ctx_w = 1.0
+        if context_words:
+            parts = set(re.findall(r"[a-z]{3,}", lbl))
+            ov = len(parts & context_words)
+            if ov > 0:
+                ctx_w = 1.0 + min(0.95, 0.45 * ov)
+        return conf * sh_w * ctx_w
 
-    def explorer_horizontal_causal(self, term: str, max_out: int = 10) -> List[Tuple[str, str, float]]:
-        """AXE HORIZONTAL ↔ : Causes, effets, fonctions, oppositions (`CAUSE`, `IMPLIQUE`, `SERT_A`, `CONTREDIT`)."""
+    def monter_vertical(
+        self,
+        term: str,
+        max_out: int = 8,
+        context_words: Optional[Set[str]] = None,
+        domain_profile: str = "GENERAL",
+    ) -> List[Tuple[str, str, float]]:
+        """AXE VERTICAL ↑ : Indicateur/Espèce -> Parent Concept/Ensemble (`EST_UN`, `PART_OF`), désambiguïsé par domaine."""
         did = self.resolve_dense_id(term)
         if did is None:
             return []
-        fwd = self._edges_filtered(did, {AT_CAUSE, AT_IMPLIQUE, AT_SERT_A, AT_CONTREDIT, AT_OPPOSE_AXE}, reverse=False, max_out=max_out * 2)
-        rev = self._edges_filtered(did, {AT_EFFET_DE, AT_REQUIERT}, reverse=True, max_out=max_out)
-        seen: Set[str] = set()
-        out: List[Tuple[str, str, float]] = []
-        for _, lbl, at, conf, _ in fwd + rev:
-            if lbl not in seen and lbl not in _VAGUE_PARENTS and not _CSR_NOISE_RE.search(lbl):
-                seen.add(lbl)
-                out.append((lbl, ATOM_NAMES.get(at, ""), conf))
-                if len(out) >= max_out:
-                    break
-        return out
+        raw = self._edges_filtered(did, {AT_EST_UN, AT_PART_OF}, reverse=False, max_scan=96, max_out=max_out * 4)
+        scored: List[Tuple[float, str, str, float]] = []
+        for _, lbl, at, conf, sh in raw:
+            if not self._is_domain_clean(lbl, domain_profile):
+                continue
+            sc = self._score_edge_coherence(lbl, conf, sh, context_words)
+            scored.append((sc, lbl, ATOM_NAMES.get(at, ""), conf))
+        scored.sort(key=lambda x: x[0], reverse=True)
+        return [(lbl, aname, conf) for _, lbl, aname, conf in scored[:max_out]]
+
+    def descendre_vertical(
+        self,
+        term: str,
+        max_out: int = 8,
+        context_words: Optional[Set[str]] = None,
+        domain_profile: str = "GENERAL",
+    ) -> List[Tuple[str, str, float]]:
+        """AXE VERTICAL ↓ : Concept/Ensemble -> Sous-types / Parties / Indicateurs, désambiguïsé par domaine."""
+        did = self.resolve_dense_id(term)
+        if did is None:
+            return []
+        raw = self._edges_filtered(did, {AT_SOUS_TYPE, AT_A_POUR_PART}, reverse=True, max_scan=96, max_out=max_out * 3)
+        scored: List[Tuple[float, str, str, float]] = []
+        for _, lbl, at, conf, sh in raw:
+            if not self._is_domain_clean(lbl, domain_profile):
+                continue
+            sc = self._score_edge_coherence(lbl, conf, sh, context_words)
+            scored.append((sc, lbl, ATOM_NAMES.get(at, ""), conf))
+        scored.sort(key=lambda x: x[0], reverse=True)
+        return [(lbl, aname, conf) for _, lbl, aname, conf in scored[:max_out]]
+
+    def explorer_horizontal_causal(
+        self,
+        term: str,
+        max_out: int = 10,
+        context_words: Optional[Set[str]] = None,
+        domain_profile: str = "GENERAL",
+    ) -> List[Tuple[str, str, float]]:
+        """AXE HORIZONTAL ↔ : Causes, effets, fonctions, oppositions (`CAUSE`, `IMPLIQUE`, `SERT_A`, `CONTREDIT`), filtré par domaine."""
+        did = self.resolve_dense_id(term)
+        if did is None:
+            return []
+        fwd = self._edges_filtered(did, {AT_CAUSE, AT_IMPLIQUE, AT_SERT_A, AT_CONTREDIT, AT_OPPOSE_AXE}, reverse=False, max_scan=96, max_out=max_out * 3)
+        rev = self._edges_filtered(did, {AT_EFFET_DE, AT_REQUIERT}, reverse=True, max_scan=64, max_out=max_out * 2)
+        best_by_lbl: Dict[str, Tuple[float, str, float]] = {}
+        for _, lbl, at, conf, sh in fwd + rev:
+            if not self._is_domain_clean(lbl, domain_profile):
+                continue
+            sc = self._score_edge_coherence(lbl, conf, sh, context_words)
+            prev = best_by_lbl.get(lbl)
+            if prev is None or sc > prev[0]:
+                best_by_lbl[lbl] = (sc, ATOM_NAMES.get(at, ""), conf)
+        ranked = sorted(best_by_lbl.items(), key=lambda kv: kv[1][0], reverse=True)
+        return [(lbl, aname, conf) for lbl, (_, aname, conf) in ranked[:max_out]]
 
     def balayer_horizontal_freres(
         self,
@@ -651,43 +896,44 @@ class NavigateurCSR2D:
         max_out: int = 10,
         preferred_shards: Optional[Set[int]] = None,
         context_words: Optional[Set[str]] = None,
+        domain_profile: str = "GENERAL",
     ) -> List[Tuple[str, str, float]]:
         """
         PENSÉE HORIZONTALE DE CHRISTIAN : balaye les FRÈRES FONCTIONNELS à niveau égal.
-        Monte 1 pas sur un parent spécifique (`EST_UN` ou `SERT_A` non-hub, désambiguïsé
-        et priorisant WordNet/Physique/GenericsKB/ConceptNet pour éviter les homonymes pop-culture),
+        Monte 1 pas sur un parent spécifique (`EST_UN`, `SERT_A`, ou `PART_OF` en repli) désambiguïsé
+        par cohérence de domaine (tue `battery -> crime tort`, `underground -> revolutionary group`),
         puis redescend sur les nœuds frères partageant le même parent ou la même fonction (Adamic-Adar).
         """
         did = self.resolve_dense_id(term)
         if did is None:
             return []
         t_low = term.strip().lower()
-        clean_shards = preferred_shards or {2, 6, 8, 9, 92, 93, 94}
-        pivots = self._edges_filtered(did, {AT_EST_UN, AT_SERT_A}, reverse=False, max_scan=96, max_out=12)
-        # Rejeter les pivots homonymes pop-culture/trivia (ex: 'last episode', 'film', 'song', 'album')
-        _noise_piv = re.compile(r"\b(?:episode|season|film|movie|song|album|band|novel|character|city|county|village|river|street|name|surname)\b", re.I)
+        clean_shards = preferred_shards or {2, 6, 8, 9, 92, 93, 94, 96}
+        pivots = self._edges_filtered(did, {AT_EST_UN, AT_SERT_A}, reverse=False, max_scan=96, max_out=16)
+        clean_pivots = [p for p in pivots if p[1] != t_low and self._is_domain_clean(p[1], domain_profile)]
+        if len(clean_pivots) < 2:
+            # Repli sur `PART_OF` (ex: `battery -> cathode / electrochemical cell`) quand les pivots EST_UN étaient hors-domaine
+            part_pivs = self._edges_filtered(did, {AT_PART_OF}, reverse=False, max_scan=64, max_out=8)
+            for p in part_pivs:
+                if p[1] != t_low and self._is_domain_clean(p[1], domain_profile):
+                    clean_pivots.append(p)
 
         scored: Dict[str, Tuple[float, str]] = {}
-        for p_did, p_lbl, p_at, p_conf, p_sh in pivots:
-            if p_lbl in _VAGUE_PARENTS or p_lbl == t_low or _noise_piv.search(p_lbl):
-                continue
-            if len(p_lbl) > 34 or len(p_lbl.split()) > 3:
-                continue
+        for p_did, p_lbl, p_at, p_conf, p_sh in clean_pivots:
             deg = int(self._in_deg[p_did]) + int(self._out_deg[p_did])
             if deg > 350 or deg < 2:
                 continue
-            sh_mult = 1.25 if p_sh in clean_shards else 0.45
-            ctx_mult = 1.6 if (context_words and any(w in context_words for w in p_lbl.split())) else 1.0
+            sh_mult = 1.25 if p_sh in clean_shards else 0.50
+            ctx_mult = 1.65 if (context_words and any(w in context_words for w in p_lbl.split())) else 1.0
             aa_w = (p_conf * sh_mult * ctx_mult) / math.log(deg + 2.5)
-            want_rev = {AT_SOUS_TYPE} if p_at == AT_EST_UN else {AT_USAGE_DE}
-            sibs = self._edges_filtered(p_did, want_rev, reverse=True, max_scan=64, max_out=10)
+            want_rev = {AT_SOUS_TYPE} if p_at == AT_EST_UN else ({AT_USAGE_DE} if p_at == AT_SERT_A else {AT_A_POUR_PART})
+            sibs = self._edges_filtered(p_did, want_rev, reverse=True, max_scan=64, max_out=12)
             for s_did, s_lbl, _, s_conf, s_sh in sibs:
-                if s_did == did or s_lbl == t_low or s_lbl in _VAGUE_PARENTS or _noise_piv.search(s_lbl):
-                    continue
-                if len(s_lbl) > 36 or len(s_lbl.split()) > 3:
+                if s_did == did or s_lbl == t_low or not self._is_domain_clean(s_lbl, domain_profile):
                     continue
                 s_mult = 1.15 if s_sh in clean_shards else 0.50
-                sc = aa_w * s_conf * s_mult
+                s_ctx = 1.45 if (context_words and any(w in context_words for w in s_lbl.split())) else 1.0
+                sc = aa_w * s_conf * s_mult * s_ctx
                 prev = scored.get(s_lbl)
                 if prev is None or sc > prev[0]:
                     scored[s_lbl] = (sc, p_lbl)
@@ -1071,6 +1317,7 @@ _LAYER_KEYWORDS: Dict[str, Set[str]] = {
         "mitosis", "meiosis", "tumor", "parasite", "bacteria", "virus", "animal", "mammal", "plant",
         "leaf", "root", "seed", "grass", "family", "worker", "employee", "household", "equipment",
         "sensor", "capteur", "circuit", "motor", "moteur", "compresseur", "valve", "roof", "toit",
+        "server", "serveur", "computer", "ordinateur", "battery", "batterie", "processor", "cpu",
     },
     "ONTO": {
         "person", "human", "individual", "individu", "mind", "decision", "choice", "behavior",
@@ -1123,6 +1370,11 @@ def spatialiser_enonce(enonce: str) -> ContexteSpatialZoom:
         zoom = "MICRO"
         acteur_focal = "organisme / unité biologique" if langue == "fr" else "organism / cellular unit"
         cadre_spatial = "milieu biologique / écologique" if langue == "fr" else "biological environment"
+    elif any(w in low for w in ("serveur", "server", "ordinateur", "computer", "capteur", "sensor", "moteur", "motor", "compresseur")):
+        zoom = "MICRO"
+        acteur_focal = "équipement / composant technique" if langue == "fr" else "technical device / component"
+        if any(w in low for w in ("salle", "room", "bureau", "atelier", "extérieur", "exterieur", "outdoor", "rack")):
+            cadre_spatial = "local / environnement technique" if langue == "fr" else "technical room / enclosure"
     elif any(w in low for w in ("astronaut", "drops", "falls", "kinetic energy", "potential energy", "velocity", "acceleration", "circuit", "voltage", "atom", "molecule", "chemical")):
         zoom = "PHYSIQUE"
         acteur_focal = "système physique" if langue == "fr" else "physical system"
@@ -1148,7 +1400,7 @@ def spatialiser_enonce(enonce: str) -> ContexteSpatialZoom:
     # Détection des rustines / options explicitement interdites dans l'énoncé
     interdites: List[str] = []
     for pat in (
-        r"(?:interdit|interdire|sans|pas\s+de|éviter|eviter|avoid|without|forbid|not\s+buy|not\s+use)\b[^.?!]{0,60}?\b(génératrice|generatrice|generator|diesel|digue|climatisation|battery|batterie)\b",
+        r"(?:interdit|interdire|sans|pas\s+de|éviter|eviter|avoid|without|forbid|not\s+buy|not\s+use)\b[^.?!]{0,60}?\b(génératrice|generatrice|generator|diesel|digue|climatisation|air\s+conditioning|battery|batterie|panneau|panel)\b",
         r"«[^»]{2,50}\b(génératrice|generatrice|generator|diesel)\b[^»]{0,30}»",
     ):
         for m in re.finditer(pat, low):
@@ -1182,6 +1434,453 @@ def evaluer_agentivite(couche_determinant: str, zoom_acteur: str) -> str:
     if i_det < i_act:
         return "EXTERNE_CADRE"
     return "INTERNE_ACTEUR"
+
+
+# ==============================================================================
+# 4b. COMPILATEUR HUMAIN -> MACHINE & DÉTECTEUR D'AMBIGUÏTÉ PAR ENTROPIE (V15.2)
+# ==============================================================================
+_DOMAIN_LEXICONS: Dict[str, Set[str]] = {
+    "BIOLOGIE_ECOLOGIE": {
+        "animal", "animaux", "mammal", "mammifère", "mammifere", "plant", "plante", "cell", "cellule",
+        "organism", "organisme", "species", "espèce", "espece", "dna", "rna", "gene", "gène", "enzyme",
+        "protein", "protéine", "photosynthesis", "photosynthèse", "chlorophyll", "predator", "prédateur",
+        "prey", "proie", "food", "nourriture", "aliments", "eat", "manger", "eaten", "hibernation",
+        "migrate", "migrer", "winter", "hiver", "habitat", "ecosystem", "écosystème", "evolution",
+        "bacteria", "virus", "fungus", "forest", "forêt", "seed", "graine", "leaf", "feuille", "root",
+        "blood", "heart", "brain", "organ", "tissue", "mitosis", "meiosis", "tumor", "parasite",
+        "squirrel", "bird", "oiseau", "fish", "poisson", "insect", "soil", "sol", "crop", "récolte",
+    },
+    "PHYSIQUE_ENERGIE": {
+        "energy", "énergie", "energie", "electricity", "électricité", "electricite", "courant", "power",
+        "voltage", "current", "circuit", "battery", "batterie", "lithium", "solar", "solaire", "wind",
+        "éolienne", "thermal", "thermique", "heat", "chaleur", "cooling", "refroidissement", "cold",
+        "froid", "temperature", "température", "refrigeration", "réfrigération", "climatisation",
+        "generator", "génératrice", "generatrice", "kinetic", "potential", "gravity", "gravité",
+        "mass", "masse", "force", "velocity", "speed", "acceleration", "momentum", "friction", "wave",
+        "light", "lumière", "photon", "magnet", "magnetic", "pressure", "pression", "insulation",
+        "isolation", "ventilation", "overheating", "surchauffe", "outage", "coupures", "grid", "réseau",
+    },
+    "INFORMATIQUE_SYS": {
+        "server", "serveur", "computer", "ordinateur", "cpu", "gpu", "ram", "memory", "mémoire",
+        "software", "logiciel", "code", "program", "programme", "algorithm", "algorithme", "data",
+        "données", "donnees", "database", "network", "réseau", "packet", "protocol", "protocole",
+        "latency", "latence", "bandwidth", "backup", "sauvegarde", "disk", "disque", "ssd", "cloud",
+        "api", "bug", "crash", "encryption", "binary", "bit", "byte", "loop", "function", "array",
+        "rack", "datacenter", "linux", "windows",
+    },
+    "CHIMIE_MATIERE": {
+        "atom", "atome", "molecule", "molécule", "chemical", "chimique", "reaction", "réaction",
+        "acid", "acide", "base", "ph", "salt", "sel", "ion", "electron", "électron", "proton",
+        "bond", "liaison", "oxide", "oxygen", "oxygène", "carbon", "carbone", "hydrogen", "hydrogène",
+        "nitrogen", "azote", "water", "eau", "solution", "solvent", "solvant", "catalyst", "catalyseur",
+        "gas", "gaz", "liquid", "liquide", "solid", "solide", "metal", "métal", "alloy", "alliage",
+        "polymer", "polymère", "combustion", "oxidation", "evaporation", "condensation", "mole",
+    },
+    "INGENIERIE_INDUSTRIE": {
+        "warehouse", "entrepôt", "entrepot", "factory", "usine", "building", "bâtiment", "batiment",
+        "farm", "ferme", "engine", "moteur", "motor", "compressor", "compresseur", "pump", "pompe",
+        "valve", "turbine", "pipe", "tuyau", "sensor", "capteur", "bridge", "pont", "road", "route",
+        "storage", "stockage", "entrepose", "entreposer", "preservation", "conservation", "harvest",
+        "récolte", "recolte", "supply", "approvisionnement", "logistics", "logistique", "maintenance",
+        "machinery", "machine", "equipment", "équipement", "salle", "room", "roof", "toit",
+    },
+    "ECONOMIE_SOCIAL": {
+        "company", "entreprise", "pme", "business", "client", "customer", "market", "marché",
+        "economy", "économie", "budget", "cost", "coût", "cout", "price", "prix", "profit", "revenue",
+        "tax", "tariff", "inflation", "government", "gouvernement", "law", "loi", "policy", "politique",
+        "contract", "contrat", "employee", "employé", "worker", "travailleur", "team", "équipe",
+        "village", "city", "ville", "community", "communauté", "region", "région", "public", "social",
+    },
+}
+
+# Termes intrinsèquement polysémiques lorsque donnés sans contexte ancré
+_POLYSEMOUS_ANCHORS: Dict[str, List[str]] = {
+    "batterie": ["accumulateur électrique / électronique", "équipement mécanique / industriel", "autre sens"],
+    "battery": ["electrical / rechargeable cell", "mechanical / industrial unit", "other sense"],
+    "système": ["informatique / logiciel", "physique / énergétique / mécanique", "biologique / écologique", "organisationnel / entreprise"],
+    "system": ["software / IT", "physical / energy / mechanical", "biological / ecological", "organizational / business"],
+    "réseau": ["électrique (hydro / distribution)", "informatique / télécoms", "logistique / transport"],
+    "network": ["electrical power grid", "computer / telecom network", "supply / logistics network"],
+    "cellule": ["biologique / vivante", "électrochimique / photovoltaïque", "unité organisationnelle"],
+    "cell": ["biological cell", "electrochemical / solar cell", "structural / organizational unit"],
+    "store": ["entreposer / stockage physique", "commerce / magasin", "mémoire informatique"],
+    "charge": ["charge électrique / batterie", "charge mécanique / poids", "coût financier"],
+    "courant": ["courant électrique", "courant d'eau / d'air", "tendance / usage courant"],
+    "données": ["base de données / fichiers IT", "mesures physiques / capteurs", "dossiers clients / gestion"],
+}
+
+# Sujets génériques qui introduisent souvent une clause relative/d'action (jamais prioritaires sur le verbe actif !)
+_GENERIC_FRAME_ACTORS: Set[str] = {
+    "student", "students", "scientist", "scientists", "researcher", "researchers", "teacher",
+    "person", "people", "human", "man", "woman", "boy", "girl", "child", "worker", "engineer",
+    "client", "customer", "user", "utilisateur", "animal", "mammal", "mammifère", "mammifere",
+    "organism", "organisme", "creature", "animal", "animaux", "entity", "object", "objet",
+}
+
+_REL_CLAUSE_RE = re.compile(
+    r"^\s*([^,?.!;]{2,58}?)\s+\b(?:qui|that(?!\s+of\b)|which|who)\s+([^?.!]+)",
+    re.I,
+)
+_PURPOSE_COND_RE = re.compile(
+    r"\b(?:afin\s+de|pour\s+(?:que|le|la|les|l'|se\s+)?|in\s+order\s+to|when|if|lors\s+de|lorsque|quand|sans|without|interdit\s+d[e'’]|pendant|during)\s+([^?.!,;]+)",
+    re.I,
+)
+
+
+def compiler_enonce_humain_machine(
+    enonce: str,
+    spatial: ContexteSpatialZoom,
+    pont_fr_en: Optional[PontBilingueShard97] = None,
+    wn: Optional[_WordNetProjector] = None,
+    enrichir_wn: bool = True,
+) -> CompilationMachine:
+    """
+    PALIER 0 (V15.2) — COMPILATEUR HUMAIN -> MACHINE :
+      1. Sépare le SUJET DE FOND (ex: `un mammifère`, `a student`) de l'ACTION/CONTRAINTE FOCALE
+         (ex: `entrepose des aliments`, `stores food for the future`, `sans climatisation`).
+      2. Détecte le(s) domaine(s) actif(s) et les termes polysémiques/abstraits non ancrés.
+      3. Construit le lexique d'ancrage EN (`contexte_domaine_en`) utilisé par le CSR 1,43M
+         pour éliminer les homonymes hors-domaine (`parody`, `crime tort`, `variables`, `revolutionary group`).
+    """
+    enonce_c = (enonce or "").strip()
+    low = enonce_c.lower()
+    langue = spatial.langue
+
+    # 1. Type de requête
+    if re.search(r"\b(?:perds?|perdre|perd|surchauffe|overheat|panne|coupures?|outage|vide|drains?|comment\s+(?:résoudre|resoudre|refroidir|améliorer|ameliorer|éviter|eviter|corriger)|quoi\s+faire|how\s+to|how\s+can)\b", low):
+        type_req = "DIAGNOSTIC_SOLUTION"
+    elif re.search(r"\b(?:différence|difference|compare|comparer|versus|\bvs\b|mieux\s+que|better\s+than)\b", low):
+        type_req = "COMPARAISON"
+    elif re.search(r"\b(?:pose\s+quelle\s+action|fait\s+quoi|quelle\s+action|quel\s+processus|example\s+of|does\s+what|what\s+(?:is\s+this\s+)?(?:behavior|process|action|adaptation))\b", low):
+        type_req = "CONCEPT_ACTION"
+    else:
+        type_req = "ANALYSE_GENERALE"
+
+    # 2. Extraction syntaxique : Sujet de fond vs Clauses focales (Action / But / Condition / Contrainte)
+    clauses_focales: List[str] = []
+    mots_sujet_fond: List[str] = []
+    mots_action_focale: List[str] = []
+    mots_contraintes: List[str] = list(spatial.contraintes_interdites)
+
+    # Extraire les contraintes chiffrées / quantifiées (`30%`, `-20°C`, `2 heures`)
+    for qm in re.findall(r"\b\d+(?:[.,]\d+)?\s*(?:%|°c|°f|kg|g|kw|kwh|mw|w|v|mah|ah|h|heures?|hours?|jours?|days?|mois|m|km|cm|s)\b", low):
+        if qm.strip() not in mots_contraintes:
+            mots_contraintes.append(qm.strip())
+
+    # Règle A : Clause relative explicite (`Un mammifère QUI entrepose...` / `A mammal THAT stores...`)
+    #           On n'atténue le sujet de fond QUE s'il s'agit d'un acteur/taxon générique (`_GENERIC_FRAME_ACTORS`),
+    #           jamais un concept physique/technique précis (ex: `radius`, `gravitron`, `cannon`).
+    m_rel = _REL_CLAUSE_RE.match(enonce_c)
+    if m_rel:
+        left_span = m_rel.group(1).strip()
+        right_span = m_rel.group(2).strip()
+        left_toks = _extract_hyphen_aware_tokens(left_span)
+        right_toks = _extract_hyphen_aware_tokens(right_span)
+        if 1 <= len(left_toks) <= 3 and len(right_toks) >= 2:
+            if any(t in _GENERIC_FRAME_ACTORS for t in left_toks):
+                mots_sujet_fond.extend(left_toks)
+            clauses_focales.append(right_span)
+            mots_action_focale.extend(right_toks)
+
+    # Règle B : Clauses de finalité / condition / contrainte (`afin de ...`, `lors de ...`, `sans ...`, `when ...`)
+    for pm in _PURPOSE_COND_RE.finditer(enonce_c):
+        span = pm.group(1).strip()
+        ptoks = _extract_hyphen_aware_tokens(span)
+        if ptoks:
+            clauses_focales.append(span)
+            for t in ptoks:
+                if t not in mots_action_focale:
+                    mots_action_focale.append(t)
+
+    # Règle C : Multi-phrases -> la phrase interrogative finale porte le foyer, les acteurs génériques vont en sujet de fond
+    all_toks = _extract_hyphen_aware_tokens(enonce_c)
+    sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", enonce_c) if s.strip()]
+    if len(sents) >= 2 and not mots_action_focale:
+        last_toks = _extract_hyphen_aware_tokens(sents[-1])
+        if len(last_toks) >= 2:
+            mots_action_focale.extend(last_toks)
+            clauses_focales.append(sents[-1])
+        for t in all_toks:
+            if t in _GENERIC_FRAME_ACTORS and t not in mots_action_focale and t not in mots_sujet_fond:
+                mots_sujet_fond.append(t)
+
+    # Ne jamais garder un mot à la fois dans sujet_fond et action_focale
+    act_set = set(mots_action_focale)
+    mots_sujet_fond = [w for w in dict.fromkeys(mots_sujet_fond) if w not in act_set]
+    mots_action_focale = list(dict.fromkeys(mots_action_focale))
+
+    # 3. Projection conceptuelle EN + détection du domaine actif & de sa dispersion
+    en_tokens: List[str] = []
+    if langue == "fr" and pont_fr_en is not None:
+        tr_phrase = pont_fr_en.traduire_phrase_pour_recherche(enonce_c, preserve_syntax=False)
+        en_tokens = [w for w in re.findall(r"[a-z]+", tr_phrase.lower()) if len(w) >= 3 and w not in _TREE_STOP]
+    else:
+        en_tokens = [w for w in all_toks if re.fullmatch(r"[a-z][a-z\-]{2,}", w)]
+
+    # Traduire aussi les mots de l'action focale et du sujet de fond si FR
+    if langue == "fr" and pont_fr_en is not None:
+        for w in list(mots_action_focale):
+            for et in pont_fr_en.traduire_mot(w, max_out=1):
+                if et not in mots_action_focale:
+                    mots_action_focale.append(et)
+        for w in list(mots_sujet_fond):
+            for et in pont_fr_en.traduire_mot(w, max_out=1):
+                if et not in mots_sujet_fond and et not in mots_action_focale:
+                    mots_sujet_fond.append(et)
+
+    probe_toks = set(all_toks) | set(en_tokens)
+    scores_dom: Dict[str, float] = {d: 0.0 for d in _DOMAIN_LEXICONS}
+    for tok in probe_toks:
+        if tok in _ABSTRACT_META_TERMS:
+            continue
+        w_tok = 1.35 if tok in mots_action_focale else (0.75 if tok in mots_sujet_fond else 1.0)
+        for d, lex in _DOMAIN_LEXICONS.items():
+            if tok in lex:
+                scores_dom[d] += w_tok
+
+    dom_sorted = sorted(scores_dom.items(), key=lambda kv: kv[1], reverse=True)
+    domaine_detecte = dom_sorted[0][0] if (dom_sorted and dom_sorted[0][1] >= 1.0) else "GENERAL"
+
+    # 4. Termes purement abstraits vs termes concrets & termes polysémiques non ancrés
+    termes_abstraits = [t for t in all_toks if t in _ABSTRACT_META_TERMS]
+    concrete_toks = [t for t in all_toks if t not in _ABSTRACT_META_TERMS]
+    # Nombre de termes qui corroborent le domaine dominant (hors le mot polysémique lui-même)
+    dom_lex_top = _DOMAIN_LEXICONS.get(domaine_detecte, set())
+    termes_poly: List[Tuple[str, List[str]]] = []
+    for t in all_toks:
+        if t in _POLYSEMOUS_ANCHORS:
+            other_corrob = [x for x in probe_toks if x != t and x in dom_lex_top and x not in _ABSTRACT_META_TERMS]
+            if len(other_corrob) < 2 and not spatial.contraintes_interdites:
+                termes_poly.append((t, _POLYSEMOUS_ANCHORS[t]))
+
+    # 5. Lexique de cohérence EN pour le Navigateur CSR 2D
+    ctx_en: Set[str] = set(en_tokens)
+    if domaine_detecte != "GENERAL":
+        ctx_en.update(w for w in dom_lex_top if re.fullmatch(r"[a-z]{3,}", w))
+    if enrichir_wn and wn is not None and wn.ready:
+        for t in en_tokens[:5]:
+            if t not in _ABSTRACT_META_TERMS:
+                df = wn.disambiguated_field(t, set(en_tokens) - {t})
+                ctx_en.update(k for k, v in df.items() if v >= 0.65)
+
+    # 6. Requête machine canonique épurée (zéro bruit grammatical)
+    focus_parts = [w for w in mots_action_focale if w in all_toks][:6]
+    bg_parts = [w for w in mots_sujet_fond if w in all_toks][:3]
+    other_conc = [w for w in concrete_toks if w not in focus_parts and w not in bg_parts][:6]
+    canon_segs: List[str] = []
+    if focus_parts:
+        canon_segs.append("ACTION[" + ", ".join(focus_parts) + "]")
+    if other_conc:
+        canon_segs.append("CONCEPTS[" + ", ".join(other_conc) + "]")
+    if bg_parts:
+        canon_segs.append("SUJET_FOND[" + ", ".join(bg_parts) + "]")
+    if mots_contraintes:
+        canon_segs.append("CONTRAINTES[" + ", ".join(mots_contraintes[:4]) + "]")
+    if not canon_segs:
+        canon_segs.append("ABSTRAIT[" + ", ".join(termes_abstraits[:4] or all_toks[:4]) + "]")
+    req_machine = f"{domaine_detecte} :: " + " | ".join(canon_segs)
+
+    return CompilationMachine(
+        enonce_brut=enonce_c,
+        langue=langue,
+        type_requete=type_req,
+        domaine_detecte=domaine_detecte,
+        scores_domaines={k: round(v, 2) for k, v in scores_dom.items() if v > 0},
+        clauses_focales=clauses_focales[:4],
+        mots_action_focale=mots_action_focale,
+        mots_sujet_fond=mots_sujet_fond,
+        mots_contraintes=mots_contraintes,
+        termes_abstraits_seuls=termes_abstraits,
+        termes_polysemiques=termes_poly,
+        requete_machine_compilee=req_machine,
+        contexte_domaine_en=ctx_en,
+    )
+
+
+def evaluer_ambiguite_entonnoir(
+    comp: CompilationMachine,
+    spatial: ContexteSpatialZoom,
+    branches: List[BrancheHorizontale],
+    pred_eco: Optional[Dict[str, Any]],
+) -> DiagnosticEntonnoir:
+    """
+    Mesure mathématiquement l'ouverture de l'entonnoir probabiliste (Entropie de Shannon + sous-spécification)
+    et génère les 1 à 3 Questions de Coupe à gain d'information maximal (0 LLM, 0 token, FR/EN).
+    """
+    lang = comp.langue
+    all_toks = _extract_hyphen_aware_tokens(comp.enonce_brut)
+    concrete_toks = [t for t in all_toks if t not in _ABSTRACT_META_TERMS]
+    nb_ancres = len(concrete_toks)
+
+    # 1. Entropie de Shannon normalisée sur les probabilités écosystémiques des branches survivantes
+    surv = [b for b in branches if not b.veto_tiers_exclu]
+    probs = [max(1e-9, float(b.probabilite_ecosystemique)) for b in surv if b.probabilite_ecosystemique > 0]
+    if len(probs) >= 2:
+        s_p = sum(probs)
+        probs_n = sorted([p / s_p for p in probs], reverse=True)
+        h_bits = -sum(p * math.log2(p) for p in probs_n)
+        h_norm = h_bits / math.log2(len(probs_n))
+        marge_12 = probs_n[0] - probs_n[1]
+    elif len(surv) == 1:
+        h_bits, h_norm, marge_12 = 0.0, 0.0, 1.0
+    else:
+        h_bits, h_norm, marge_12 = 0.0, 1.0, 0.0
+
+    # 2. Score composite d'ambiguïté ∈ [0, 1] (chaque pénalité correspond à un degré de liberté non fermé)
+    amb = 0.0
+    causes: List[str] = []
+    questions: List[QuestionDeCoupe] = []
+
+    if nb_ancres == 0:
+        amb += 0.50
+        causes.append(
+            "Aucune ancre concrète : la phrase ne contient que des termes génériques/abstraits."
+            if lang == "fr" else "Zero concrete domain anchors: statement uses only abstract meta-terms."
+        )
+    elif nb_ancres == 1:
+        amb += 0.30
+        causes.append(
+            f"Sous-spécification sévère : une seule ancre concrète ({concrete_toks[0]}), sans contexte ni mécanisme."
+            if lang == "fr" else f"Severe under-specification: only 1 concrete anchor ({concrete_toks[0]})."
+        )
+    elif nb_ancres == 2:
+        amb += 0.14
+        causes.append(
+            f"Énoncé très court ({nb_ancres} ancres) : plusieurs mécanismes restent compatibles."
+            if lang == "fr" else f"Short specification ({nb_ancres} anchors): multiple mechanisms remain open."
+        )
+
+    if comp.domaine_detecte == "GENERAL":
+        amb += 0.22
+        causes.append(
+            "Domaine non ancré : impossible de verrouiller un champ physique, biologique, informatique ou organisationnel."
+            if lang == "fr" else "Unanchored domain: cannot lock physical, biological, IT, or organizational field."
+        )
+
+    acteur_generique = spatial.acteur_focal in ("système étudié", "target system")
+    cadre_generique = spatial.cadre_spatial in ("contexte général", "general domain")
+    if acteur_generique and cadre_generique:
+        amb += 0.18
+        causes.append(
+            "Échelle et acteur focal indéterminés (pas de frontière interne/externe mesurable)."
+            if lang == "fr" else "Unspecified focal actor and spatial frame (no internal/external agency boundary)."
+        )
+
+    if comp.termes_polysemiques:
+        amb += 0.20
+        t_p, senses_p = comp.termes_polysemiques[0]
+        causes.append(
+            f"Terme polysémique non tranché : « {t_p} » ouvre plusieurs domaines incompatibles."
+            if lang == "fr" else f"Unresolved polysemous anchor: '{t_p}' spans incompatible domains."
+        )
+        questions.append(QuestionDeCoupe(
+            axe="DOMAINE",
+            question=(
+                f"Dans quel sens exact utilises-tu « {t_p} » ici ?"
+                if lang == "fr" else f"Which exact domain sense of '{t_p}' applies here?"
+            ),
+            options=senses_p[:4],
+            gain_information_estime=round(math.log2(max(2, len(senses_p))), 2),
+        ))
+    elif comp.domaine_detecte == "GENERAL":
+        questions.append(QuestionDeCoupe(
+            axe="DOMAINE",
+            question=(
+                "De quel domaine concret relève ton problème ?"
+                if lang == "fr" else "Which concrete domain does this problem belong to?"
+            ),
+            options=(
+                ["Informatique / logiciel", "Physique / énergie / matériel", "Biologie / écologie", "Entreprise / organisation"]
+                if lang == "fr" else ["Software / IT", "Physics / energy / hardware", "Biology / ecology", "Business / organization"]
+            ),
+            gain_information_estime=2.0,
+        ))
+
+    if len(surv) == 0:
+        amb += 0.22
+        causes.append(
+            "Aucune branche candidate ancrée empiriquement dans le graphe."
+            if lang == "fr" else "No empirically grounded candidate branch survived filtering."
+        )
+    elif h_norm >= 0.92 and marge_12 < 0.08:
+        amb += 0.16
+        causes.append(
+            f"Entropie élevée entre les branches survivantes (H_norm={h_norm:.2f}, écart #1-#2={marge_12:.3f})."
+            if lang == "fr" else f"High branch entropy (H_norm={h_norm:.2f}, top-2 margin={marge_12:.3f})."
+        )
+
+    # Bonus de netteté quand l'utilisateur a fourni des contraintes dures / mesures / clauses focales riches
+    if comp.mots_contraintes:
+        amb -= min(0.18, 0.08 * len(comp.mots_contraintes))
+    if len(comp.mots_action_focale) >= 3 and nb_ancres >= 4:
+        amb -= 0.08
+
+    amb = max(0.0, min(1.0, round(amb, 3)))
+
+    # Compléter les Questions de Coupe (au plus 3, triées par gain d'information décroissant)
+    if (acteur_generique or cadre_generique) and amb >= 0.42:
+        questions.append(QuestionDeCoupe(
+            axe="ECHELLE_ZOOM",
+            question=(
+                "À quelle échelle as-tu un pouvoir d'action direct ?"
+                if lang == "fr" else "At which scale do you have direct agency?"
+            ),
+            options=(
+                ["Composant / appareil précis (MICRO)", "Site / atelier / entreprise (MESO)", "Réseau / infrastructure / politique (MACRO)"]
+                if lang == "fr" else ["Single component / device (MICRO)", "Site / facility / organization (MESO)", "Grid / infrastructure / policy (MACRO)"]
+            ),
+            gain_information_estime=1.58,
+        ))
+
+    if not comp.mots_contraintes and amb >= 0.42:
+        questions.append(QuestionDeCoupe(
+            axe="CONTRAINTE_MESURE",
+            question=(
+                "Quelle contrainte mesurable ou interdiction doit éliminer les fausses pistes ?"
+                if lang == "fr" else "Which measurable target or hard prohibition should prune invalid branches?"
+            ),
+            options=(
+                ["Réduire une perte/consommation chiffrée", "Respecter une contrainte dure (sans X / budget / température)", "Identifier la cause racine avant d'agir"]
+                if lang == "fr" else ["Reduce a quantified loss/consumption", "Enforce a hard constraint (no X / budget / temperature)", "Diagnose the root cause first"]
+            ),
+            gain_information_estime=1.45,
+        ))
+
+    if len(surv) >= 2 and marge_12 < 0.10 and amb >= 0.42 and len(questions) < 3:
+        b1 = surv[0].label.split("[")[0].strip()
+        b2 = surv[1].label.split("[")[0].strip()
+        if b1.lower() != b2.lower():
+            questions.append(QuestionDeCoupe(
+                axe="BIFURCATION_PISTES",
+                question=(
+                    "Deux familles restent à égalité — quel axe veux-tu privilégier ?"
+                    if lang == "fr" else "Two distinct branches are tied — which axis should take priority?"
+                ),
+                options=[f"{b1} ({surv[0].origine})", f"{b2} ({surv[1].origine})"],
+                gain_information_estime=1.0,
+            ))
+
+    questions.sort(key=lambda q: q.gain_information_estime, reverse=True)
+    questions = questions[:3]
+
+    if amb >= 0.65:
+        niveau, decision = "CRITIQUE", "BLOQUER_ET_CLARIFIER"
+    elif amb >= 0.42:
+        niveau, decision = "MODERE", "PROPOSER_AVEC_CADRAGE"
+    else:
+        niveau, decision = "NET", "TRANCHER"
+
+    return DiagnosticEntonnoir(
+        ambiguite_score=amb,
+        niveau_ambiguite=niveau,
+        entropie_branches_bits=round(h_bits, 3),
+        entropie_normalisee=round(h_norm, 3),
+        marge_top2=round(marge_12, 3),
+        nb_ancres_concretes=nb_ancres,
+        causes_ambiguite=causes,
+        questions_de_coupe=questions,
+        decision_entonnoir=decision,
+    )
 
 
 # ==============================================================================
@@ -1307,11 +2006,12 @@ _FR_EN_CONCEPTS: Dict[str, List[str]] = {
     "terre": ["underground", "earth"], "sol": ["soil", "ground"],
 }
 
-# Symptômes / pannes / aléas : servent au diagnostic de cause, JAMAIS comme frères-solutions !
+# Symptômes / pannes / aléas / verbes d'état : servent au diagnostic, JAMAIS comme frères-solutions !
 _SYMPTOM_OR_HAZARD_TERMS: Set[str] = {
     "outage", "blackout", "breakdown", "failure", "fault", "loss", "leak", "spoilage",
     "erosion", "flood", "storm", "earthquake", "overheating", "disease", "damage", "risk",
     "shortage", "drought", "pollution", "heat", "summer", "winter", "region", "village",
+    "empty", "vacuum", "void", "drain", "drains", "alter", "change", "changer", "vide",
     "coupures", "panne", "perte", "fuite", "surchauffe", "tempête", "inondation", "été", "hiver", "région",
 }
 
@@ -1425,11 +2125,12 @@ class AlixPenseeArborescente:
         enonce: str,
         spatial: ContexteSpatialZoom,
         contraintes_spec: List[str],
+        comp: Optional[CompilationMachine] = None,
     ) -> Dict[str, List[NoeudArbre]]:
         """
         Construit l'arbre fractal explicite `INDICATEUR ↑ DETERMINANT ↑ DIMENSION ↑ CONCEPT`
         en naviguant réellement dans `alix_think_csr.bin` (Vertical ↑↓ + Horizontal ↔)
-        et en typant chaque nœud par sa couche écosystémique et sa frontière d'agentivité.
+        filtré par la cohérence de domaine du Compilateur Humain -> Machine (V15.2).
         """
         arbre: Dict[str, List[NoeudArbre]] = {
             "CONCEPT": [],
@@ -1438,6 +2139,8 @@ class AlixPenseeArborescente:
             "INDICATEUR": [],
         }
         seen_lbl: Set[str] = set()
+        dom_prof = comp.domaine_detecte if comp is not None else "GENERAL"
+        ctx_en = comp.contexte_domaine_en if comp is not None else set()
 
         # Enrichir les termes d'ancrage FR -> EN via le vrai PontBilingueShard97 (93 480 arêtes FR<->EN !)
         ancres_en: List[Tuple[str, str]] = []  # (label_affiché, terme_csr)
@@ -1459,9 +2162,9 @@ class AlixPenseeArborescente:
             couche = classify_term_layer(disp) if classify_term_layer(disp) != "MESO" else classify_term_layer(csr_tok)
             ag = evaluer_agentivite(couche, spatial.zoom_layer)
 
-            parents = [p for p, _, _ in self.csr.monter_vertical(csr_tok, max_out=4)]
-            freres = [f for f, _, _ in self.csr.balayer_horizontal_freres(csr_tok, max_out=5)]
-            causaux = self.csr.explorer_horizontal_causal(csr_tok, max_out=5)
+            parents = [p for p, _, _ in self.csr.monter_vertical(csr_tok, max_out=4, context_words=ctx_en, domain_profile=dom_prof)]
+            freres = [f for f, _, _ in self.csr.balayer_horizontal_freres(csr_tok, max_out=5, context_words=ctx_en, domain_profile=dom_prof)]
+            causaux = self.csr.explorer_horizontal_causal(csr_tok, max_out=5, context_words=ctx_en, domain_profile=dom_prof)
 
             for p in parents:
                 parent_votes[p] += 1
@@ -1490,8 +2193,8 @@ class AlixPenseeArborescente:
             seen_lbl.add(p_lbl)
             couche = classify_term_layer(p_lbl)
             ag = evaluer_agentivite(couche, spatial.zoom_layer)
-            gp = [x for x, _, _ in self.csr.monter_vertical(p_lbl, max_out=3)]
-            fr = [x for x, _, _ in self.csr.balayer_horizontal_freres(p_lbl, max_out=5)]
+            gp = [x for x, _, _ in self.csr.monter_vertical(p_lbl, max_out=3, context_words=ctx_en, domain_profile=dom_prof)]
+            fr = [x for x, _, _ in self.csr.balayer_horizontal_freres(p_lbl, max_out=5, context_words=ctx_en, domain_profile=dom_prof)]
             niv = "CONCEPT" if (cnt >= 2 or not gp) else "DIMENSION"
             arbre[niv].append(NoeudArbre(
                 label=p_lbl,
@@ -1534,11 +2237,12 @@ class AlixPenseeArborescente:
         spatial: ContexteSpatialZoom,
         arbre: Dict[str, List[NoeudArbre]],
         contraintes_spec: List[str],
+        comp: Optional[CompilationMachine] = None,
     ) -> Tuple[List[BrancheHorizontale], List[Dict[str, str]]]:
         """
         Exécute exactement la pensée horizontale + pivot vertical observée chez Christian :
           1. Rangée Horizontale 1 : frères fonctionnels au niveau du moyen/symptôme (ex: énergie/électricité)
-             séparés en INTERNE_ACTEUR vs EXTERNE_CADRE.
+             séparés en INTERNE_ACTEUR vs EXTERNE_CADRE, filtrés par cohérence de domaine V15.2.
           2. Pivot Vertical ↑ + Rangée Horizontale 2 : remonte d'un cran vers le besoin racine
              (ex: conservation/stockage/refroidissement) et balaye les frères fonctionnels + solutions
              interdisciplinaires dans Pilier 17 & GenericsKB+ATOMIC.
@@ -1548,6 +2252,8 @@ class AlixPenseeArborescente:
         rejets: List[Dict[str, str]] = []
         seen_b: Set[str] = set()
         interdites = set(spatial.contraintes_interdites)
+        dom_prof = comp.domaine_detecte if comp is not None else "GENERAL"
+        comp_ctx = comp.contexte_domaine_en if comp is not None else set()
 
         def _is_forbidden(txt: str) -> Optional[str]:
             tl = txt.lower()
@@ -1581,18 +2287,29 @@ class AlixPenseeArborescente:
                     seen_en.add(et)
                     en_pivots.append((et, f"substitut:{fb}"))
 
-        ctx_en: Set[str] = set()
+        ctx_en: Set[str] = set(comp_ctx)
         for p, _ in en_pivots:
             ctx_en.update(p.split())
 
-        # 1. Rangée Horizontale H1 — Exploration LARGE (Palier 4) sur les MOYENS / BESOINS
-        #    (jamais les frères d'un symptôme/panne comme `outage`, `summer`, `overheating` !)
-        solution_pivots = [(et, src) for et, src in en_pivots if et not in _SYMPTOM_OR_HAZARD_TERMS and src not in _SYMPTOM_OR_HAZARD_TERMS]
+        # 1. Rangée Horizontale H1 — Exploration LARGE (Palier 4) sur les MOYENS / BESOINS CONCRETS
+        #    (jamais les frères d'un symptôme/panne ni des mots purement abstraits `system`/`performance`!)
+        solution_pivots = [
+            (et, src) for et, src in en_pivots
+            if et not in _SYMPTOM_OR_HAZARD_TERMS
+            and src not in _SYMPTOM_OR_HAZARD_TERMS
+            and et not in _ABSTRACT_META_TERMS
+            and src not in _ABSTRACT_META_TERMS
+        ]
         if any(p in ("electricity", "electric power", "generator") for p, _ in solution_pivots):
             for extra_p in ("alternative energy", "solar energy", "wind power", "power station", "battery"):
                 if extra_p not in seen_en:
                     seen_en.add(extra_p)
                     solution_pivots.append((extra_p, "pivot_energie"))
+        if any(p in ("battery", "lithium", "lithium-ion") for p, _ in solution_pivots) and len(solution_pivots) >= 2:
+            for extra_p in ("thermal insulation", "energy storage", "capacitor", "fuel cell"):
+                if extra_p not in seen_en:
+                    seen_en.add(extra_p)
+                    solution_pivots.insert(0, (extra_p, "pivot_stockage"))
         if any(p in ("refrigeration", "cooling") for p, _ in solution_pivots) and any(p in ("food", "harvest", "storage") for p, _ in solution_pivots):
             for extra_p in ("food preservation", "cooling system", "cold storage", "thermal insulation"):
                 if extra_p not in seen_en:
@@ -1665,7 +2382,11 @@ class AlixPenseeArborescente:
                     # Palier 5 : rejet silencieux des faux frères hors-domaine (ex: `embalmment`, `plastination`)
                     continue
                 couche = classify_term_layer(sib) if classify_term_layer(sib) != "MESO" else classify_term_layer(par)
-                is_pivot_root = par in ("food preservation", "preservation", "cooling", "cooling system", "storage", "energy", "alternative energy", "renewable energy", "power", "besoin", "energie", "refroidissement") or etage.startswith("pivot_")
+                is_pivot_root = par in (
+                    "food preservation", "preservation", "cooling", "cooling system", "storage", "energy",
+                    "alternative energy", "renewable energy", "power", "besoin", "energie", "refroidissement",
+                    "stockage", "energy storage", "thermal insulation",
+                ) or etage.startswith("pivot_")
                 branches.append(BrancheHorizontale(
                     id_branche=f"H1_{len(branches)+1:02d}",
                     label=f"{sib}  [via ↑ {par}]",
@@ -1679,7 +2400,9 @@ class AlixPenseeArborescente:
                 ))
 
             if not etage.startswith("pivot_"):
-                for frere, parent_piv, sc_aa in self.csr.balayer_horizontal_freres(pivot_en, max_out=4, context_words=ctx_en):
+                for frere, parent_piv, sc_aa in self.csr.balayer_horizontal_freres(
+                    pivot_en, max_out=4, context_words=ctx_en, domain_profile=dom_prof
+                ):
                     if frere in seen_b or frere in seen_en or frere in _SYMPTOM_OR_HAZARD_TERMS or len(frere) < 4:
                         continue
                     veto = _is_forbidden(frere)
@@ -1949,38 +2672,49 @@ class AlixPenseeArborescente:
         q_all_toks: Set[str],
         choices: List[str],
         is_neg: bool,
+        comp: Optional[CompilationMachine] = None,
     ) -> Tuple[List[float], Dict[str, float], List[List[str]]]:
         """
         Mouvement Vertical ↑ (Indicateurs Q -> Parents CSR + Hypernymes WordNet)
         + Mouvement Horizontal ↔ (Chaînes causales CSR + Ponts 2-sauts GenericsKB/ATOMIC)
         -> Convergence vers les Dimensions Différentielles nouvelles de chaque branche.
+        V15.2 : applique le Compilateur Humain->Machine (priorité action focale > sujet de fond
+        + filtrage CSR par cohérence de domaine).
         """
         n = len(choices)
+        dom_prof = comp.domaine_detecte if comp is not None else "GENERAL"
+        csr_ctx = (q_spec_toks | comp.contexte_domaine_en) if comp is not None else q_spec_toks
+        focus_set = set(comp.mots_action_focale) if comp is not None else set()
+        bg_set = set(comp.mots_sujet_fond) if (comp is not None and len(focus_set) >= 2) else set()
+
         q_wn_field: Dict[str, float] = {}
         for w in q_spec_ranked[:10]:
-            q_wn_field[w] = max(q_wn_field.get(w, 0.0), 1.0)
+            # Priorité au prédicat actif sur le sujet de fond passif (ex: `stores food` > `mammal`)
+            w_mult = 1.20 if (focus_set and w in focus_set) else (0.55 if (bg_set and w in bg_set) else 1.0)
+            q_wn_field[w] = max(q_wn_field.get(w, 0.0), w_mult)
             if self.wn.ready:
                 pf = self.wn.disambiguated_field(w, q_spec_toks - {w})
                 for k, v in pf.items():
                     if k != w:
-                        q_wn_field[k] = max(q_wn_field.get(k, 0.0), 0.85 * v)
-            # Enrichissement direct par le graphe CSR 1,43M (Vertical ↑ EST_UN/PART_OF + Horizontal ↔ CAUSE/SERT_A)
+                        q_wn_field[k] = max(q_wn_field.get(k, 0.0), 0.85 * v * w_mult)
+            # Enrichissement direct par le graphe CSR 1,43M (Vertical ↑ EST_UN/PART_OF filtré par domaine)
             if self.csr.ready:
-                for p_lbl, _, p_conf in self.csr.monter_vertical(w, max_out=3):
+                for p_lbl, _, p_conf in self.csr.monter_vertical(w, max_out=3, context_words=csr_ctx, domain_profile=dom_prof):
                     for pt in re.findall(r"[a-z]{3,}", p_lbl):
                         if pt not in _TREE_STOP and pt not in _VAGUE_PARENTS:
-                            q_wn_field[pt] = max(q_wn_field.get(pt, 0.0), 0.72 * p_conf)
+                            q_wn_field[pt] = max(q_wn_field.get(pt, 0.0), 0.72 * p_conf * w_mult)
 
         q_bridge: Dict[str, float] = {}
-        # 1. Chaînage horizontal CSR (CAUSE / SERT_A / IMPLIQUE)
+        # 1. Chaînage horizontal CSR (CAUSE / SERT_A / IMPLIQUE filtré par domaine)
         if self.csr.ready:
             for w in q_spec_ranked[:5]:
-                for c_lbl, c_rel, c_conf in self.csr.explorer_horizontal_causal(w, max_out=4):
+                w_mult = 1.15 if (focus_set and w in focus_set) else (0.60 if (bg_set and w in bg_set) else 1.0)
+                for c_lbl, c_rel, c_conf in self.csr.explorer_horizontal_causal(w, max_out=4, context_words=csr_ctx, domain_profile=dom_prof):
                     if c_rel in ("CONTREDIT", "OPPOSE_AXE"):
                         continue
                     for ct in re.findall(r"[a-z]{3,}", c_lbl):
                         if ct not in _TREE_STOP and ct not in q_spec_toks and self._idf(ct) >= 3.5:
-                            q_bridge[ct] = min(2.2, q_bridge.get(ct, 0.0) + 0.35 * c_conf)
+                            q_bridge[ct] = min(2.2, q_bridge.get(ct, 0.0) + 0.35 * c_conf * w_mult)
 
         # 2. Ponts 2-sauts conjonctifs dans GenericsKB + ATOMIC-2020 (1,30M — orthogonal à Pilier 17)
         clean_r = [re.sub(r"[^a-z0-9]", "", w.lower()) for w in q_spec_ranked[:5]]
@@ -2066,11 +2800,17 @@ class AlixPenseeArborescente:
         choices: List[str],
         q_spec_ranked: List[str],
         is_neg: bool,
+        comp: Optional[CompilationMachine] = None,
     ) -> Tuple[List[float], List[str]]:
         """Mouvement Vertical ↓ : Concept(Q) -> Fiche Wikipédia B-tree + Pilier 17 + CSR ↓ -> Indicateurs(C_k)."""
         n = len(choices)
         if self.con_wiki is None and self.con_man is None:
             return [0.0] * n, []
+        dom_prof = comp.domaine_detecte if comp is not None else "GENERAL"
+        csr_ctx = comp.contexte_domaine_en if comp is not None else set()
+        focus_set = set(comp.mots_action_focale) if comp is not None else set()
+        bg_set = set(comp.mots_sujet_fond) if (comp is not None and len(focus_set) >= 2) else set()
+
         q_words = [w for w in re.findall(r"[a-zA-Z]+(?:-[a-zA-Z]+)?", q.lower()) if len(w) >= 3]
         bigrams: List[str] = []
         for idx in range(len(q_words) - 1):
@@ -2079,6 +2819,9 @@ class AlixPenseeArborescente:
                 bg = f"{w1} {w2}"
                 if bg not in bigrams:
                     bigrams.append(bg)
+        # Prioriser les bigrammes portés par la clause focale avant ceux du sujet de fond
+        if focus_set:
+            bigrams.sort(key=lambda bg: sum(1 for w in bg.split() if w in focus_set), reverse=True)
 
         concept_texts: List[str] = []
         matched_concepts: List[str] = []
@@ -2090,7 +2833,9 @@ class AlixPenseeArborescente:
                 if len(concept_texts) >= 2:
                     break
         if not concept_texts:
-            for uw in q_spec_ranked[:3]:
+            # Ne pas ancrer toute la fiche Wikipédia sur un sujet de fond passif (ex: `mammal`) quand une action focale existe
+            cand_unigrams = [uw for uw in q_spec_ranked if uw not in bg_set] if bg_set else list(q_spec_ranked)
+            for uw in cand_unigrams[:3]:
                 if len(uw) >= 5 and self._idf(uw) >= 6.0:
                     lead = self._wiki_exact_lead(uw) or (self._wiki_exact_lead(uw[:-1]) if uw.endswith("s") else None)
                     if lead:
@@ -2109,9 +2854,13 @@ class AlixPenseeArborescente:
                     concept_texts.append(txt[:900])
             except Exception:
                 pass
-        # Compléter par les sous-types/parties CSR ↓ du concept principal
+        # Compléter par les sous-types/parties CSR ↓ du concept principal (filtrés par domaine)
         if matched_concepts and self.csr.ready:
-            sub_csr = [l for l, _, _ in self.csr.descendre_vertical(matched_concepts[0], max_out=6)]
+            sub_csr = [
+                l for l, _, _ in self.csr.descendre_vertical(
+                    matched_concepts[0], max_out=6, context_words=csr_ctx, domain_profile=dom_prof
+                )
+            ]
             if sub_csr:
                 concept_texts.append(" ".join(sub_csr))
 
@@ -2317,6 +3066,15 @@ class AlixPenseeArborescente:
         # --- PALIER 1 : Spatialisation & Zoom Écosystémique ---
         spatial = spatialiser_enonce(enonce_c)
 
+        # --- PALIER 0 (V15.2) : Compilateur Humain -> Machine (Action focale vs Sujet de fond + Domaine) ---
+        comp = compiler_enonce_humain_machine(
+            enonce_c,
+            spatial=spatial,
+            pont_fr_en=self.pont_fr_en,
+            wn=self.wn,
+            enrichir_wn=(hypotheses is None),
+        )
+
         # --- PALIER 2 : Décapage du fond commun & extraction des contraintes spécifiques ---
         q_all_toks = set(_extract_hyphen_aware_tokens(enonce_c))
         common_concept: List[str] = []
@@ -2341,8 +3099,8 @@ class AlixPenseeArborescente:
         # BRANCHE A : MODE OUVERT (`hypotheses is None`)
         # ==============================================================
         if not hypotheses:
-            arbre = self._construire_arbre_cddi(enonce_c, spatial, q_spec_ranked)
-            branches, rejets = self._generer_branches_ouvertes(enonce_c, spatial, arbre, q_spec_ranked)
+            arbre = self._construire_arbre_cddi(enonce_c, spatial, q_spec_ranked, comp=comp)
+            branches, rejets = self._generer_branches_ouvertes(enonce_c, spatial, arbre, q_spec_ranked, comp=comp)
 
             # Construire les signaux réels par couche (incluant la vraie tension Cadre MACRO/EXO vs Acteur MESO/MICRO !)
             layer_maps: Dict[str, List[float]] = {l: [0.0] * len(branches) for l in LAYERS}
@@ -2371,7 +3129,14 @@ class AlixPenseeArborescente:
                     ag_bonus = 0.15 if br.origine in ("INTERNE_ACTEUR", "PIVOT_BESOIN_RACINE") else 0.0
                     br.score_pareto = round(0.55 * br.probabilite_ecosystemique + 0.30 * br.score_pareto + ag_bonus, 4)
             branches.sort(key=lambda b: b.score_pareto, reverse=True)
-            champ = next((b for b in branches if not b.veto_tiers_exclu), None)
+
+            # Diagnostic mathématique de l'Entonnoir (Entropie de Shannon + sous-spécification + Questions de Coupe)
+            diag_ent = evaluer_ambiguite_entonnoir(comp, spatial, branches, pred_eco)
+            champ = (
+                None
+                if diag_ent.decision_entonnoir == "BLOQUER_ET_CLARIFIER"
+                else next((b for b in branches if not b.veto_tiers_exclu), None)
+            )
             return ModeleMental(
                 enonce=enonce_c,
                 mode="OUVERT",
@@ -2384,6 +3149,8 @@ class AlixPenseeArborescente:
                 branches_rejetees_tiers_exclu=rejets,
                 prediction_ecosystemique=pred_eco,
                 championne=champ,
+                compilation=comp,
+                diagnostic_entonnoir=diag_ent,
                 elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 2),
                 tokens_used=0,
             )
@@ -2393,7 +3160,7 @@ class AlixPenseeArborescente:
         # ==============================================================
         n = len(hypotheses)
         neg = detect_selection_negation(enonce_c) if is_neg is None else bool(is_neg)
-        arbre = self._construire_arbre_cddi(enonce_c, spatial, q_spec_ranked) if construire_arbre_complet else {
+        arbre = self._construire_arbre_cddi(enonce_c, spatial, q_spec_ranked, comp=comp) if construire_arbre_complet else {
             "CONCEPT": [], "DIMENSION": [], "DETERMINANT": [], "INDICATEUR": []
         }
 
@@ -2408,19 +3175,22 @@ class AlixPenseeArborescente:
                 contraintes_specifiques=q_spec_ranked[:10], arbre_cddi=arbre,
                 branches=branches, branches_rejetees_tiers_exclu=[],
                 prediction_ecosystemique=None, championne=None,
+                compilation=comp,
                 elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 2), tokens_used=0,
             )
 
         # 1. Couche PHYSIQUE : lois de conservation & masse (Tiers Exclu dur)
         phys_sc, phys_vetos = verifier_plancher_physique(enonce_c, hypotheses, is_neg=neg)
 
-        # 2. Axe Vertical ↑ + Horizontal ↔ (CSR 1,43M + WordNet + GenericsKB/ATOMIC)
+        # 2. Axe Vertical ↑ + Horizontal ↔ (CSR 1,43M + WordNet + GenericsKB/ATOMIC + Compilateur V15.2)
         fun_up_sc, q_wn_field, up_traces = self._eval_vertical_ascendant_et_horizontal_2d(
-            q_spec_toks, q_spec_ranked, q_all_toks, hypotheses, is_neg=neg
+            q_spec_toks, q_spec_ranked, q_all_toks, hypotheses, is_neg=neg, comp=comp
         )
 
         # 3. Axe Vertical ↓ (Concept(Q) -> Fiche Wikipédia/Pilier 17/CSR ↓ -> Indicateurs C_k)
-        fun_dn_sc, matched_concepts = self._eval_vertical_descendant(enonce_c, hypotheses, q_spec_ranked, is_neg=neg)
+        fun_dn_sc, matched_concepts = self._eval_vertical_descendant(
+            enonce_c, hypotheses, q_spec_ranked, is_neg=neg, comp=comp
+        )
 
         # 4. Couche MESO : Contraste Dimensionnel (Paires `X / non-X` + Grilles 2x2)
         dim_sc = self._eval_contraste_dimensionnel(enonce_c, hypotheses, q_spec_toks, q_wn_field, is_neg=neg)
@@ -2492,9 +3262,36 @@ class AlixPenseeArborescente:
             branches_rejetees_tiers_exclu=rejets,
             prediction_ecosystemique=pred_eco,
             championne=champ,
+            compilation=comp,
             elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 2),
             tokens_used=0,
         )
+
+    def recompiler_avec_clarification(self, enonce_initial: str, precision_utilisateur: str) -> Dict[str, Any]:
+        """
+        Boucle d'entonnoir en 2 tours (V15.2) :
+        Intègre la réponse de l'utilisateur à une Question de Coupe, recompile en sens machine,
+        et mesure la chute réelle d'ambiguïté et d'entropie (`Δ_ambiguite`, `Δ_H_norm`).
+        """
+        mm_avant = self.penser(enonce_initial)
+        enonce_ferme = f"{enonce_initial.strip()} {precision_utilisateur.strip()}".strip()
+        mm_apres = self.penser(enonce_ferme)
+        d_av = mm_avant.diagnostic_entonnoir
+        d_ap = mm_apres.diagnostic_entonnoir
+        return {
+            "enonce_initial": enonce_initial,
+            "precision": precision_utilisateur,
+            "enonce_ferme": enonce_ferme,
+            "ambiguite_avant": d_av.ambiguite_score if d_av else None,
+            "ambiguite_apres": d_ap.ambiguite_score if d_ap else None,
+            "delta_ambiguite": round((d_ap.ambiguite_score - d_av.ambiguite_score), 3) if (d_av and d_ap) else None,
+            "niveau_avant": d_av.niveau_ambiguite if d_av else None,
+            "niveau_apres": d_ap.niveau_ambiguite if d_ap else None,
+            "decision_avant": d_av.decision_entonnoir if d_av else None,
+            "decision_apres": d_ap.decision_entonnoir if d_ap else None,
+            "modele_avant": mm_avant,
+            "modele_apres": mm_apres,
+        }
 
     # Adaptateur mince pour le pipeline unifié (expose la trace + les scores + les organes actifs)
     def evaluer_pour_exocerveau(

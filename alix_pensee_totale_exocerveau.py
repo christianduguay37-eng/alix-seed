@@ -137,16 +137,25 @@ class AlixPenseeTotaleExocerveau:
                 c.close()
 
     def penser_arborescence(self, enonce: str, hypotheses: Optional[List[str]] = None) -> Dict[str, Any]:
-        """Point d'entrée souverain de Pensée en Arborescence Systémique (Mode Ouvert OU Arbitrage, 0 token)."""
+        """Point d'entrée souverain de Pensée en Arborescence Systémique V15.2 (Mode Ouvert OU Arbitrage, 0 token)."""
         with self._lock:
             mm = self.arborescence.penser(enonce=enonce, hypotheses=hypotheses, construire_arbre_complet=True)
             return {
                 "mode": mm.mode,
                 "arbre_texte": mm.formater_arbre_lisible(),
                 "modele_mental": mm,
+                "compilation": mm.compilation,
+                "diagnostic_entonnoir": mm.diagnostic_entonnoir,
                 "elapsed_ms": mm.elapsed_ms,
                 "tokens_used": 0,
             }
+
+    def clarifier_arborescence(self, enonce_initial: str, precision_utilisateur: str) -> Dict[str, Any]:
+        """Boucle 2-tours d'Entonnoir Stochastique V15.2 : recompile avec précision utilisateur et mesure Δ_ambiguïté."""
+        with self._lock:
+            out = self.arborescence.recompiler_avec_clarification(enonce_initial, precision_utilisateur)
+            out["arbre_apres_texte"] = out["modele_apres"].formater_arbre_lisible()
+            return out
 
     # ------------------------------------------------------------------
     # SOLVEUR HADÈS DPLL(T) DIFFERENCE LOGIC SUR INÉGALITÉS / ORDRES
@@ -627,10 +636,13 @@ class AlixPenseeTotaleExocerveau:
             q_orig.lower(),
         )) if is_fr_q else False
         if is_fr_q and getattr(self, "arborescence", None) is not None:
-            q_tr = self.arborescence.pont_fr_en.traduire_phrase_pour_recherche(q_orig)
+            q_tr = self.arborescence.pont_fr_en.traduire_phrase_pour_recherche(q_orig, preserve_syntax=True)
             if len(q_tr.split()) >= 2:
                 q = q_tr
-                texts = [self.arborescence.pont_fr_en.traduire_phrase_pour_recherche(t) or t for t in texts_orig]
+                texts = [
+                    self.arborescence.pont_fr_en.traduire_phrase_pour_recherche(t, preserve_syntax=False) or t
+                    for t in texts_orig
+                ]
                 organes.append("Pont_Bilingue_FR_EN_Shard97")
 
         ql = q.lower()
@@ -834,13 +846,16 @@ class AlixPenseeTotaleExocerveau:
             if any(abs(v) > 0.01 for v in wiki_hyp):
                 organes.append("Pilier15_Hypothese_Jointe_BM25")
 
-        # 4g. V15.0 — Pensée en Arborescence Systémique 2D (Vertical CDDI ↕ × Horizontal CSR ↔ × Zoom Écosystémique × Tiers Exclu)
+        # 4g. V15.2 — Pensée en Arborescence Systémique 2D + Compilateur Humain->Machine (Vertical CDDI ↕ × Horizontal CSR ↔ × Zoom Écosystémique × Tiers Exclu)
         arbo_bonuses = [0.0] * n
         if domain != "wiki_fact":
             arbo_out = self.arborescence.evaluer_pour_exocerveau(q, texts, q_idf=q_idf, ev_law=ev_law, is_neg=is_neg)
             arbo_bonuses = arbo_out["scores"]
             if arbo_out.get("active_channels"):
                 organes.extend(arbo_out["active_channels"])
+            mm_arbo = arbo_out.get("modele_mental")
+            if mm_arbo is not None and mm_arbo.compilation is not None and (mm_arbo.compilation.mots_action_focale or mm_arbo.compilation.domaine_detecte != "GENERAL"):
+                organes.append("Compilateur_Humain_Machine_V15.2")
 
         # Synthèse symbolique complète (Preuves IDF/FTS5 + Kernel Causal + QSIM + Shards + CSR V13 1.43M + Cartouche #10 + Déf Choix + Hypothèse Jointe 2.33M + Arborescence Systémique V15 + ConceptNet + WordNet)
         sym_vec = np.array([
