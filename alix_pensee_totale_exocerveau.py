@@ -89,7 +89,7 @@ from alix_solveur_maths_exact import solve_math_qcm
 from alix_solveur_bio_exact import resoudre_bio_exact
 from alix_solveur_stats_exact import resoudre_stats_exact
 from alix_solveur_cs_exact import resoudre_cs_exact
-from alix_arborescence_systemique import AlixPenseeArborescente, detect_selection_negation
+from alix_arborescence_systemique import AlixPenseeArborescente, detect_langue, detect_selection_negation
 from cap_raisonneur_scientifique_qcm_v2 import STOP_EN, tok_sci
 from cap_selecteur_alix_os_total_nli import SelecteurAlixOSTotalNLI
 from cap_selecteur_non_contraste_v2 import extract_best_law_snippet
@@ -123,6 +123,7 @@ class AlixPenseeTotaleExocerveau:
             con_wiki=self.base.con_wiki,
             con_sav=self.con_sav,
             idf_fn=self.base._idf_weight,
+            df_map=self.base.df_map,
         )
 
         self.anubis_seuil = 1.25
@@ -610,15 +611,32 @@ class AlixPenseeTotaleExocerveau:
         domain: str = "science",
     ) -> Dict[str, Any]:
         t0 = time.perf_counter()
-        q = question.strip()
-        texts = [t.strip() for t in choices]
+        q_orig = question.strip()
+        texts_orig = [t.strip() for t in choices]
+        q = q_orig
+        texts = list(texts_orig)
         n = len(texts)
         lbls = labels or [chr(65 + i) for i in range(n)]
+        organes: List[str] = ["Pantheon_CPU"]
+
+        # V15.1 : Projection bilingue FR -> EN via shard_97_lexique_fr_en (93 480 arêtes, 0 LLM, < 1 ms)
+        #         Actif UNIQUEMENT sur questions françaises -> 0 impact sur les suites anglaises !
+        is_fr_q = (detect_langue(q_orig) == "fr")
+        is_neg_fr = bool(re.search(
+            r"\b(?:sauf|except[eé]|ne\s+\w+\s+pas\b.*(?:\?|$)|est\s+faux|est\s+fausse|est\s+incorrect|le\s+moins\s+probable)\b",
+            q_orig.lower(),
+        )) if is_fr_q else False
+        if is_fr_q and getattr(self, "arborescence", None) is not None:
+            q_tr = self.arborescence.pont_fr_en.traduire_phrase_pour_recherche(q_orig)
+            if len(q_tr.split()) >= 2:
+                q = q_tr
+                texts = [self.arborescence.pont_fr_en.traduire_phrase_pour_recherche(t) or t for t in texts_orig]
+                organes.append("Pont_Bilingue_FR_EN_Shard97")
+
         ql = q.lower()
         # V14.0 : Détection stricte d'inversion de sélection (EXCEPT / NOT / LEAST / FALSE, 0 FP sur code CS)
-        is_neg = detect_selection_negation(q)
+        is_neg = is_neg_fr or detect_selection_negation(q)
         is_logic_q = bool(re.search(r"\b(syllogism|premise|necessarily|deduce|logically|valid conclusion)\b", ql))
-        organes: List[str] = ["Pantheon_CPU"]
 
         # 1. SOLVEURS FORMELS DURS (OpHorus + Logique Formelle PL/SAT + Hadès DPLL(T) + Kernel Causal/Stœchiométrie/SymPy + QSIM)
         fl_idx = solve_formal_logic_qcm(q, texts)
@@ -880,7 +898,7 @@ class AlixPenseeTotaleExocerveau:
         organes.append("OpZeus_Trancher")
         win_lbl, _ = self.pantheon.zeus.trancher([(lbls[i], float(final_scores[i])) for i in range(n)])
         win_idx = lbls.index(win_lbl)
-        res = self._pack(win_lbl, texts[win_idx], "EXOCERVEAU_PENSEE_TOTALE_ZERO_NEURAL", t0, organes)
+        res = self._pack(win_lbl, texts_orig[win_idx], "EXOCERVEAU_PENSEE_TOTALE_ZERO_NEURAL", t0, organes)
         res["marge_anubis"] = pesee["delta"]
         res["certitude_epistemique"] = "FORTE" if not pesee["est_equilibre"] else "INCERTAINE"
         return res

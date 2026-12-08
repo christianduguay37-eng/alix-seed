@@ -98,17 +98,21 @@ _TREE_STOP: Set[str] = set(STOP_EN) | set(STOP_GLOSS) | {
     "where", "when", "what", "how", "why", "wanted", "know", "tested", "conditions",
     "condition", "amount", "amounts", "period", "believed", "contained", "abundant",
     "reason", "probably", "provide", "examples", "question", "answer",
-    # FR méta/fonctionnel
+    # FR méta/fonctionnel complet (évite que `trop`, `afin`, `tard`, `pose`, `sous` deviennent des concepts)
     "les", "des", "une", "dans", "pour", "avec", "sans", "sur", "par", "que", "qui", "est",
     "sont", "mais", "plus", "moins", "comme", "tout", "tous", "toute", "toutes", "cette",
     "ces", "son", "ses", "leur", "leurs", "notre", "votre", "nous", "vous", "elle", "elles",
     "ils", "lui", "dont", "vers", "chez", "sous", "entre", "aussi", "ainsi", "donc", "alors",
     "quand", "comment", "pourquoi", "quel", "quelle", "quels", "quelles", "chaque", "autre",
-    "autres", "faire", "fait", "peut", "peuvent", "doit", "faut", "interdit", "reflexe",
-    "réflexe", "rustine", "acheter", "grosse", "grand", "grande", "petit", "petite", "bien",
-    "tres", "très", "être", "etre", "avoir", "perd", "perdre", "cause", "coût", "cout", "frais",
-    "fou", "folle", "beaucoup", "souvent", "toujours", "jamais", "intermittentes", "intermittent",
-    "fraîches", "fraiches", "frais", "fraîche", "eloignee", "éloignée", "eloigne", "éloigné",
+    "autres", "faire", "fait", "font", "fais", "peut", "peuvent", "doit", "faut", "interdit",
+    "reflexe", "réflexe", "rustine", "acheter", "grosse", "grand", "grande", "petit", "petite",
+    "bien", "tres", "très", "être", "etre", "avoir", "perd", "perdre", "cause", "coût", "cout",
+    "frais", "fou", "folle", "beaucoup", "souvent", "toujours", "jamais", "intermittentes",
+    "intermittent", "fraîches", "fraiches", "fraîche", "eloignee", "éloignée", "eloigne", "éloigné",
+    "afin", "trop", "tard", "tôt", "tot", "pose", "poser", "quoi", "avant", "après", "apres",
+    "pendant", "hors", "encore", "peu", "car", "cependant", "sera", "seront", "serait", "était",
+    "etait", "action", "comportement", "raison", "chose", "manière", "maniere", "façon", "facon",
+    "mois", "jour", "jours", "temps", "fois", "celui", "celle", "ceux", "celles",
 }
 
 # Hyper-hubs génériques à filtrer lors du balayage horizontal de frères
@@ -130,9 +134,185 @@ _DIR_ONLY_WORDS: Set[str] = {
 }
 
 
-# ==============================================================================
-# 1. STRUCTURES DE DONNÉES DE L'ARBORESCENCE DE PENSÉE (`ModeleMental`)
-# ==============================================================================
+# Filtre anti-homonymie pop-culture / bibliographie / AST code (désactivé uniquement si le contexte est lui-même code/art)
+_CSR_NOISE_RE = re.compile(
+    r"\b(?:episode|season|film|movie|song|album|band|rapper|singer|actor|actress|novel|roman|"
+    r"character|surname|name|variable|sum variable|html|rdbms|minix|allocine|celebrate christmas|"
+    r"dryade|troy|nana|mercure|vulcain|bookmaker|chandler|host a footrace|american rapper|"
+    r"english music group|music group|six teams|number of wire)\b",
+    re.I,
+)
+
+
+def detect_langue(text: str) -> str:
+    """Détection robuste FR vs EN (zéro faux positif sur les noms propres comme L'Hôpital en maths EN)."""
+    low = (text or "").lower()
+    fr_words = len(re.findall(
+        r"\b(?:une|des|les|du|aux|qui|que|quoi|dont|où|est|sont|ont|fait|font|"
+        r"dans|pour|avec|sans|sur|sous|par|afin|plus|moins|trop|tard|vers|chez|entre|quand|"
+        r"comment|pourquoi|quel|quelle|quels|quelles|pendant|avant|après|été|hiver|terre|"
+        r"nourriture|aliments|chaleur|froid|entrepose|stocker|manger|migrer|protéger|fournir|"
+        r"région|entrepôt|entreprise|électricité|réseau|génératrice|courant|réfrigération)\b",
+        low,
+    ))
+    fr_apos = len(re.findall(r"\b(?:qu|n|s|c|j)['’][a-zà-ÿ]", low))
+    fr_acc = len(re.findall(r"[éèêëàâäîïôöùûüç]", low))
+    en_words = len(re.findall(
+        r"\b(?:the|is|are|was|were|what|which|when|where|why|how|that|this|these|those|"
+        r"with|from|into|during|before|after|would|could|should|will|have|has|had|does|do|"
+        r"find|solve|value|equation|function|graph|following|most|likely|because|between|through)\b",
+        low,
+    ))
+    fr_score = fr_words + fr_apos + (1 if fr_acc >= 2 else 0)
+    return "fr" if (fr_words >= 2 and fr_score > en_words) else "en"
+
+
+def _lemmatize_fr_candidates(word: str) -> List[str]:
+    """Génère les candidats de lemme français (`entrepose`->`entreposer`, `mangée`->`manger`, `animaux`->`animal`)."""
+    w = word.lower().strip()
+    cands = [w]
+    if w.endswith("aux") and len(w) >= 5:
+        cands.append(w[:-3] + "al")
+    if w.endswith(("ées", "ée", "és", "é")) and len(w) >= 4:
+        base = re.sub(r"ée?s?$", "", w)
+        if len(base) >= 3:
+            cands.append(base + "er")
+    if w.endswith(("ent", "ons", "ez")) and len(w) >= 5:
+        cands.append(w[:-3] + "er" if w.endswith(("ent", "ons")) else w[:-2] + "er")
+    if w.endswith("es") and len(w) >= 5:
+        cands.extend([w[:-1], w[:-2], w[:-2] + "er"])
+    elif w.endswith("e") and len(w) >= 5:
+        cands.append(w + "r")
+    if w.endswith("s") and len(w) >= 4 and not w.endswith("ss"):
+        cands.append(w[:-1])
+    # Version sans accents pour lookup tolérant
+    import unicodedata
+    out: List[str] = []
+    for c in cands:
+        if c not in out:
+            out.append(c)
+        na = "".join(ch for ch in unicodedata.normalize("NFKD", c) if not unicodedata.combining(ch))
+        if na not in out:
+            out.append(na)
+    return out
+
+
+class PontBilingueShard97:
+    """
+    Traducteur conceptuel FR -> EN souverain (0 LLM, 0 token, < 0,2 ms/mot)
+    branché DIRECTEMENT sur `shard_97_lexique_fr_en` (`62 891` nœuds, `93 480` arêtes)
+    + filtrage par lexique anglais (`df_map` / WordNet EN) pour ne JAMAIS renvoyer un mot français
+    comme faux équivalent anglais (tue `manger -> mangeoire` et `région -> monde`).
+    """
+
+    def __init__(self, cerveau_v4=None, df_map: Optional[Dict[str, int]] = None, wn_proj=None):
+        self.cerveau = cerveau_v4
+        self.s97 = cerveau_v4.shards.get(97) if (cerveau_v4 is not None and hasattr(cerveau_v4, "shards")) else None
+        self.df_map = df_map or {}
+        self.wn = wn_proj
+        self._cache: Dict[str, List[str]] = {}
+
+    def _is_clean_english(self, w: str) -> Tuple[bool, float]:
+        wl = w.lower().strip()
+        if not wl or not re.fullmatch(r"[a-z][a-z \-]{1,28}", wl):
+            return False, 0.0
+        # Vérifier présence dans df_map (Pilier 17 Manuels EN) ou WordNet EN
+        df = self.df_map.get(wl, 0)
+        if df >= 15:
+            return True, math.log(df + 1.0)
+        if self.wn is not None and getattr(self.wn, "_wn", None) is not None:
+            try:
+                if self.wn._wn.synsets(wl.replace(" ", "_")):
+                    return True, 2.0 + (math.log(df + 1.0) if df > 0 else 0.0)
+            except Exception:
+                pass
+        return (df >= 3), (math.log(df + 1.0) if df >= 3 else 0.0)
+
+    def traduire_mot(self, mot_fr: str, max_out: int = 2) -> List[str]:
+        k = mot_fr.lower().strip()
+        if not k or len(k) < 2:
+            return []
+        if k in self._cache:
+            return self._cache[k][:max_out]
+
+        # 1. Socle express direct prioritaire (expressions/mots courants absents d'OMW ou très polysémiques)
+        if k in _FR_EN_CONCEPTS:
+            self._cache[k] = list(_FR_EN_CONCEPTS[k])
+            return self._cache[k][:max_out]
+
+        scored: Dict[str, float] = {}
+        # 2. Lookup direct dans `shard_97_lexique_fr_en` (93 480 arêtes FR <-> EN !)
+        if self.s97 is not None and self.cerveau is not None:
+            for cand in _lemmatize_fr_candidates(k):
+                if cand in _FR_EN_CONCEPTS:
+                    for et in _FR_EN_CONCEPTS[cand]:
+                        scored[et] = max(scored.get(et, 0.0), 100.0)
+                    break
+                slot = self.s97.find_slot(cand)
+                if slot is None:
+                    continue
+                for _uid, dst, rel, _fl, _hops, wt in self.s97.iter_outgoing(slot, limit=16):
+                    if rel != 2:  # REL_EGAL_A = 2
+                        continue
+                    raw = self.cerveau.get_label(dst) or ""
+                    lbl = raw.split(":", 1)[-1].strip().lower()
+                    if not lbl or lbl == cand or lbl == k:
+                        continue
+                    ok_en, freq_sc = self._is_clean_english(lbl)
+                    if not ok_en:
+                        continue
+                    sc = float(wt) * 10.0 + freq_sc - 0.15 * len(lbl.split())
+                    if sc > scored.get(lbl, -1.0):
+                        scored[lbl] = sc
+                if scored:
+                    break
+
+        ranked = [w for w, _ in sorted(scored.items(), key=lambda kv: kv[1], reverse=True)]
+        self._cache[k] = ranked
+        return ranked[:max_out]
+
+    def traduire_phrase_pour_recherche(self, phrase_fr: str) -> str:
+        """
+        Projette une phrase française en anglais conceptuel propre (0 LLM, < 1 ms)
+        pour interroger nos 2,33M de documents et 1,43M d'arêtes sans barrière de langue.
+        """
+        low = phrase_fr.lower()
+        # Expressions multi-mots fréquentes d'abord
+        for expr_fr, expr_en in (
+            ("sous terre", "underground"),
+            ("plus tard", "later"),
+            ("se préparer à", "prepare for"),
+            ("se preparer a", "prepare for"),
+            ("pendant l'hiver", "over the winter"),
+            ("avant l'hiver", "before winter"),
+            ("à l'avenir", "in the future"),
+            ("pour l'avenir", "for the future"),
+            ("coupures de courant", "power outage"),
+            ("région éloignée", "remote region"),
+            ("region eloignee", "remote region"),
+            ("vagues de chaleur", "heat wave"),
+        ):
+            low = low.replace(expr_fr, f" {expr_en} ")
+
+        toks = re.findall(r"[a-zà-ÿ]+(?:-[a-zà-ÿ]+)?", low)
+        out: List[str] = []
+        for t in toks:
+            if t in _TREE_STOP and t not in ("winter", "summer", "underground", "later", "future", "before", "over", "for", "prepare"):
+                continue
+            if re.fullmatch(r"[a-z]+", t) and t in ("underground", "later", "winter", "summer", "future", "prepare", "before", "over", "power", "outage", "remote", "region", "heat", "wave"):
+                out.append(t)
+                continue
+            trs = self.traduire_mot(t, max_out=2)
+            if trs:
+                out.append(trs[0])
+                if len(trs) > 1 and trs[1] != trs[0] and len(out) < 16:
+                    out.append(trs[1])
+            elif re.fullmatch(r"[a-z]{3,}", t):
+                # Ne garder tel quel que si c'est un vrai mot anglais (jamais `manger` FR comme faux-ami EN !)
+                ok_en, _ = self._is_clean_english(t)
+                if ok_en and t not in ("manger", "terre", "pose", "tard", "afin", "trop", "pour", "avec", "sans", "dans"):
+                    out.append(t)
+        return " ".join(dict.fromkeys(out))
 @dataclass
 class ContexteSpatialZoom:
     """Palier 1 : Spatialisation, échelle écosystémique et focale d'agentivité."""
@@ -424,16 +604,15 @@ class NavigateurCSR2D:
         return out
 
     def monter_vertical(self, term: str, max_out: int = 8) -> List[Tuple[str, str, float]]:
-        """AXE VERTICAL ↑ : Indicateur/Espèce -> Parent Concept/Ensemble (`EST_UN`, `PART_OF`)."""
+        """AXE VERTICAL ↑ : Indicateur/Espèce -> Parent Concept/Ensemble (`EST_UN`, `PART_OF`), filtré anti-homonymie."""
         did = self.resolve_dense_id(term)
         if did is None:
             return []
-        _noise_p = re.compile(r"\b(?:episode|season|film|movie|song|album|band|novel|character|surname)\b", re.I)
-        raw = self._edges_filtered(did, {AT_EST_UN, AT_PART_OF}, reverse=False, max_out=max_out * 2)
+        raw = self._edges_filtered(did, {AT_EST_UN, AT_PART_OF}, reverse=False, max_out=max_out * 3)
         out = [
             (lbl, ATOM_NAMES.get(at, ""), conf)
             for _, lbl, at, conf, _ in raw
-            if lbl not in _VAGUE_PARENTS and not _noise_p.search(lbl) and len(lbl) <= 34
+            if lbl not in _VAGUE_PARENTS and not _CSR_NOISE_RE.search(lbl) and len(lbl) <= 34
         ]
         return out[:max_out]
 
@@ -442,20 +621,24 @@ class NavigateurCSR2D:
         did = self.resolve_dense_id(term)
         if did is None:
             return []
-        raw = self._edges_filtered(did, {AT_SOUS_TYPE, AT_A_POUR_PART}, reverse=True, max_out=max_out)
-        return [(lbl, ATOM_NAMES.get(at, ""), conf) for _, lbl, at, conf, _ in raw if lbl not in _VAGUE_PARENTS]
+        raw = self._edges_filtered(did, {AT_SOUS_TYPE, AT_A_POUR_PART}, reverse=True, max_out=max_out * 2)
+        return [
+            (lbl, ATOM_NAMES.get(at, ""), conf)
+            for _, lbl, at, conf, _ in raw
+            if lbl not in _VAGUE_PARENTS and not _CSR_NOISE_RE.search(lbl)
+        ][:max_out]
 
     def explorer_horizontal_causal(self, term: str, max_out: int = 10) -> List[Tuple[str, str, float]]:
         """AXE HORIZONTAL ↔ : Causes, effets, fonctions, oppositions (`CAUSE`, `IMPLIQUE`, `SERT_A`, `CONTREDIT`)."""
         did = self.resolve_dense_id(term)
         if did is None:
             return []
-        fwd = self._edges_filtered(did, {AT_CAUSE, AT_IMPLIQUE, AT_SERT_A, AT_CONTREDIT, AT_OPPOSE_AXE}, reverse=False, max_out=max_out)
-        rev = self._edges_filtered(did, {AT_EFFET_DE, AT_REQUIERT}, reverse=True, max_out=max_out // 2)
+        fwd = self._edges_filtered(did, {AT_CAUSE, AT_IMPLIQUE, AT_SERT_A, AT_CONTREDIT, AT_OPPOSE_AXE}, reverse=False, max_out=max_out * 2)
+        rev = self._edges_filtered(did, {AT_EFFET_DE, AT_REQUIERT}, reverse=True, max_out=max_out)
         seen: Set[str] = set()
         out: List[Tuple[str, str, float]] = []
         for _, lbl, at, conf, _ in fwd + rev:
-            if lbl not in seen and lbl not in _VAGUE_PARENTS:
+            if lbl not in seen and lbl not in _VAGUE_PARENTS and not _CSR_NOISE_RE.search(lbl):
                 seen.add(lbl)
                 out.append((lbl, ATOM_NAMES.get(at, ""), conf))
                 if len(out) >= max_out:
@@ -916,8 +1099,7 @@ def spatialiser_enonce(enonce: str) -> ContexteSpatialZoom:
     détection de l'échelle (Zoom), de l'horizon, de l'acteur focal et des rustines interdites.
     """
     low = enonce.lower()
-    fr_hits = len(re.findall(r"\b(?:une|des|les|dans|pour|avec|cause|coût|cout|été|ete|région|entrepôt|entreprise|électricité|réseau|génératrice|comment|pourquoi|interdit)\b", low))
-    langue = "fr" if fr_hits >= 2 else "en"
+    langue = detect_langue(enonce)
 
     # Compter la présence de chaque couche dans l'énoncé
     counts: Dict[str, int] = {l: 0 for l in LAYERS}
@@ -1098,22 +1280,31 @@ def verifier_plancher_physique(question: str, choices: List[str], is_neg: bool =
 # Ponts FR -> EN rapides pour interroger le graphe 1,43M arêtes et les 2,33M docs même sur un énoncé 100 % québécois/français
 _FR_EN_CONCEPTS: Dict[str, List[str]] = {
     "entrepôt": ["warehouse", "storage"], "entrepot": ["warehouse", "storage"],
+    "entreposer": ["store", "storage"], "entrepose": ["store", "storage"],
+    "stocker": ["store", "storage"], "stocke": ["store", "storage"],
     "région": ["region"], "region": ["region"], "village": ["village"],
-    "alimentaire": ["food"], "récoltes": ["harvest", "crop", "food"], "recoltes": ["harvest", "crop", "food"],
+    "alimentaire": ["food"], "aliments": ["food"], "aliment": ["food"], "nourriture": ["food"],
+    "manger": ["eat"], "mangée": ["eaten", "eat"], "mangee": ["eaten", "eat"], "mange": ["eat"],
+    "animal": ["animal"], "animaux": ["animal"], "mammifère": ["mammal"], "mammifere": ["mammal"],
+    "avenir": ["future"], "migrer": ["migration", "migrate"], "préparer": ["prepare"], "preparer": ["prepare"],
+    "protéger": ["protect"], "proteger": ["protect"], "fournir": ["provide"],
+    "pourriture": ["decay", "rot"], "graine": ["seed"], "graines": ["seed"], "herbe": ["grass"], "herbes": ["grass"],
+    "récoltes": ["harvest", "crop", "food"], "recoltes": ["harvest", "crop", "food"],
     "fraîches": ["fresh", "perishable"], "fraiches": ["fresh", "perishable"],
     "été": ["summer", "heat"], "ete": ["summer", "heat"], "hiver": ["winter", "cold"],
     "coupures": ["outage", "blackout"], "courant": ["electricity", "electric power"],
     "électricité": ["electricity", "electric power"], "electricite": ["electricity", "electric power"],
     "énergie": ["energy", "renewable energy"], "energie": ["energy", "renewable energy"],
     "réfrigération": ["refrigeration", "cooling", "preservation"], "refrigeration": ["refrigeration", "cooling", "preservation"],
-    "climatisation": ["air conditioning", "cooling"], "froid": ["cold", "cooling"], "chaleur": ["heat", "thermal"],
+    "climatisation": ["air conditioning", "cooling"], "froid": ["cold", "cooling"], "chaleur": ["heat", "warmth"],
     "génératrice": ["generator", "electric power"], "generatrice": ["generator", "electric power"],
     "réseau": ["power grid", "network"], "reseau": ["power grid", "network"],
     "conservation": ["preservation", "food preservation", "storage"], "conserver": ["preservation", "storage"],
     "solaire": ["solar energy", "solar panel"], "éolienne": ["wind power", "wind turbine"],
     "route": ["road", "highway"], "tempête": ["storm"], "inondation": ["flood"],
     "surchauffe": ["overheating", "heat"], "refroidissement": ["cooling"], "serveur": ["server", "computer"],
-    "moteur": ["engine", "motor"], "compresseur": ["compressor"], "eau": ["water"], "sol": ["soil", "ground"],
+    "moteur": ["engine", "motor"], "compresseur": ["compressor"], "eau": ["water"],
+    "terre": ["underground", "earth"], "sol": ["soil", "ground"],
 }
 
 # Symptômes / pannes / aléas : servent au diagnostic de cause, JAMAIS comme frères-solutions !
@@ -1142,6 +1333,7 @@ class AlixPenseeArborescente:
         con_wiki: Optional[sqlite3.Connection] = None,
         con_sav: Optional[sqlite3.Connection] = None,
         idf_fn=None,
+        df_map: Optional[Dict[str, int]] = None,
     ):
         self.csr = NavigateurCSR2D(cerveau_v4=cerveau_v4)
         self.con_props = con_props
@@ -1150,6 +1342,7 @@ class AlixPenseeArborescente:
         self.con_sav = con_sav
         self._idf_fn = idf_fn or (lambda w: 4.5)
         self.wn = _WordNetProjector()
+        self.pont_fr_en = PontBilingueShard97(cerveau_v4=cerveau_v4, df_map=df_map, wn_proj=self.wn)
         self._def_cache: Dict[str, str] = {}
         self._wiki_cache: Dict[str, Optional[str]] = {}
 
@@ -1246,15 +1439,15 @@ class AlixPenseeArborescente:
         }
         seen_lbl: Set[str] = set()
 
-        # Enrichir les termes d'ancrage FR -> EN via dictionnaire + pont CSR bilingue
+        # Enrichir les termes d'ancrage FR -> EN via le vrai PontBilingueShard97 (93 480 arêtes FR<->EN !)
         ancres_en: List[Tuple[str, str]] = []  # (label_affiché, terme_csr)
         for tok in contraintes_spec[:8]:
             tl = tok.lower()
-            if tl in _FR_EN_CONCEPTS:
-                ancres_en.append((tl, _FR_EN_CONCEPTS[tl][0]))
+            if spatial.langue == "fr":
+                trs = self.pont_fr_en.traduire_mot(tl, max_out=2)
+                ancres_en.append((tl, trs[0] if trs else tl))
             else:
-                en_eqs = self.csr.traduire_fr_en_csr(tl) if spatial.langue == "fr" else []
-                ancres_en.append((tl, en_eqs[0] if en_eqs else tl))
+                ancres_en.append((tl, tl))
 
         parent_votes: Counter = Counter()
         causal_votes: Dict[str, Tuple[str, float]] = {}
@@ -1364,12 +1557,14 @@ class AlixPenseeArborescente:
                     return f"TIERS_EXCLU_CONTRAINTE: option '{fb}' explicitement interdite par l'énoncé"
             return None
 
-        # Collecter TOUS les pôles EN distincts depuis l'énoncé (moyens + besoins + contraintes)
+        # Collecter TOUS les pôles EN distincts depuis l'énoncé via PontBilingueShard97 (93 480 arêtes FR<->EN)
         en_pivots: List[Tuple[str, str]] = []  # (terme_en, etage_src)
         seen_en: Set[str] = set()
         for tok in contraintes_spec[:14]:
             tl = tok.lower()
-            cands = _FR_EN_CONCEPTS.get(tl, [tl])
+            cands = self.pont_fr_en.traduire_mot(tl, max_out=2) if spatial.langue == "fr" else [tl]
+            if not cands:
+                cands = [tl]
             for et in cands:
                 if et not in seen_en and len(et) >= 3:
                     seen_en.add(et)
