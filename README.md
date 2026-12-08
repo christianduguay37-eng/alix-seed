@@ -31,12 +31,14 @@ python cerveau_cli.py --dir ./Mon_Cerveau --traverse "Concept_A" "Concept_B"
 - [`alix_logomate.py`](alix_logomate.py) : moteur unifié. Requête formelle → solveur exact ; langage naturel → Arborescence Systémique V15.2 + Entonnoir de Shannon (bloque et pose des questions de coupe quand la question est trop floue).
 - [`solveurs_logomate/`](solveurs_logomate/) : Hadès CDCL(T) (SAT + Difference Logic + MUS) avec **noyau C99 natif optionnel** (`alix_hades_core.c`, repli automatique Python pur), Poséidon Simplexe Révisé, calcul symbolique et prouveur propositionnel.
 - [`bench_logomate_v16.py`](bench_logomate_v16.py) : banc reproductible, chaque résultat est **revérifié indépendamment** du solveur.
-- [`bench_theoremes_c99.py`](bench_theoremes_c99.py) : preuves formelles de théorèmes combinatoires mythiques en C99 (**36 officiers d'Euler `n=6` prouvé `UNSAT` en `4,0 s`**, Ramsey $R(3,3)=6$, $R(3,4)=9$, graphe de Paley $K_{17}$ en `8 ms`, Schur $S(3)=13$ & $S(4)=44$, Van der Waerden $W(2;4,4)=35$ en `0,6 ms`, triplets pythagoriciens `1..5 000` en `32 ms`).
+- [`bench_theoremes_c99.py`](bench_theoremes_c99.py) : preuves formelles de théorèmes combinatoires mythiques en C99 (**36 officiers d'Euler `n=6` prouvé `UNSAT` en `3,83 s`**, Ramsey $R(3,3)=6$, $R(3,4)=9$, graphe de Paley $K_{17}$ en `7,5 ms`, Schur $S(3)=13$ & $S(4)=44$, Van der Waerden $W(2;4,4)=35$ en `0,66 ms`, triplets pythagoriciens `1..5 000` en `28 ms`).
+- [`bench_frontieres_ouvertes_c99.py`](bench_frontieres_ouvertes_c99.py) : expéditions reproductibles sur de vrais problèmes ouverts — réfutation d'Euler **`2 MOLS(10)` construite en `3 ms`**, exclusions formelles `UNSAT` sur **`3 MOLS(10)`** (`Z_8+2`, `Z_5+5`) et **Ramsey $R(5,5)$ sur `K_43`** (`Z_43`, `2×21+1`, `3×14+1`), Hadwiger-Nelson (`Moser Spindle` + graphe dense `715` sommets), et **triplets de Pythagore à 3 couleurs jusqu'à `1..100 000` (`161 436` triplets, `255 468` variables) en `84 ms`**.
 
 ```bash
 python solveurs_logomate/build_hades_c99.py   # optionnel : compile le noyau C99 (23× à 53× plus rapide)
 python bench_logomate_v16.py                  # 12 tests, solveurs seuls
 python bench_theoremes_c99.py                 # 21 preuves combinatoires (dont 36 officiers d'Euler en ~4 s)
+python bench_frontieres_ouvertes_c99.py       # 11 preuves & constructions sur frontières ouvertes (~10 s)
 python alix_logomate.py --reines 20
 python alix_logomate.py --petersen
 python alix_logomate.py "factoriser: n**4 + 1024"
