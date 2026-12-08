@@ -573,4 +573,50 @@ typedef struct {
 
 ALIX_API int alix_quant_eval_question(const char *question, AlixQuantLawReportC *out_report);
 
+/*
+ * V12.3 — Scoring QCM natif sur CSR V12 (`alix_think_csr.bin` : algèbre 32 atomes ALIX_COMP[1024],
+ * G6 hub_p999, résolution lemmatisée + bilingue FR<->EN shard_97, ArXiv shard_95, Cathédrale shard_96).
+ */
+typedef struct {
+    float direct_1hop;      /* Liens directs 1-saut typés Q <-> C_k */
+    float comp_2hop;        /* Chemins algébriques 2-sauts Q -> M -> C_k (ALIX_COMP != 0 & G6) */
+    float conv_bonus;       /* Bonus porte AND quand >= 2 ancres distinctes de Q convergent sur C_k */
+    float contradiction;    /* Inhibition sur CONTREDIT / EXCLUT / OPPOSE_AXE / EMPECHE */
+    float contrasted_score; /* Score final après normalisation de degré et contraste latéral */
+    int   matched_q_anc;    /* Nombre d'ancres distinctes de Q reliées à C_k */
+    int   path_hits;        /* Nombre de liens 1-saut + 2-sauts algébriques valides */
+} AlixCSRQcmScoreC;
+
+ALIX_API int alix_csr_score_qcm(
+    void             *engine_handle,
+    void             *csr_handle,
+    const char       *q_text,
+    const char      **q_terms,
+    int               n_q,
+    int               n_choices,
+    const char      **c_terms_flat,
+    const int        *c_offsets,
+    const int        *c_counts,
+    AlixCSRQcmScoreC *out_scores
+);
+
+/*
+ * V12.3 — Cartouche #10 QCM : Évaluation multi-lois quantitatives avec pont strict Q <-> C_k.
+ */
+typedef struct {
+    float net_sign_score;   /* Somme des votes (+1 CONFIRME_SIGN, -1 REFUTE_SIGN) sur lois pont Q<->C_k */
+    float contrasted_score; /* Score contrasté inter-choix [-1..+1] */
+    int   laws_matched;     /* Nombre de lois quantitatives déclenchées en pont Q<->C_k */
+    int   laws_confirmed;   /* Nombre de lois avec CONFIRME_SIGN */
+    int   laws_refuted;     /* Nombre de lois avec REFUTE_SIGN */
+    char  top_law_id[32];   /* Identifiant de la loi principale déclenchée */
+} AlixQuantQcmScoreC;
+
+ALIX_API int alix_quant_score_qcm(
+    const char         *question,
+    int                 n_choices,
+    const char        **choice_texts,
+    AlixQuantQcmScoreC *out_scores
+);
+
 #endif /* ALIX_KERNEL_H */

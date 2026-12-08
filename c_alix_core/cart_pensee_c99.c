@@ -940,3 +940,415 @@ ALIX_API int alix_engine_think(
     out_report->elapsed_ms = (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)freq.QuadPart;
     return 0;
 }
+
+/* ==============================================================================
+ *  V12.3 — SCORING QCM NATIF SUR CSR V12 (`alix_think_csr.bin`)
+ *  Utilise l'algèbre 32 atomes `ALIX_COMP[1024]`, G6 `hub_p999`, lemmatisation
+ *  EN/FR, équivalents bilingues `shard_97` (46.7k), ArXiv `shard_95` (31.6k)
+ *  et Cathédrale `shard_96` (9.3k) en < 0.25 ms / QCM (0 neurone, 0 token).
+ * ============================================================================== */
+static inline float csr_qcm_shard_w(uint8_t sh) {
+    switch (sh) {
+        case 95: return 1.35f; /* V12.2 ArXiv SVO (31.6k) */
+        case 96: return 1.35f; /* V12.1 Cathedrale SVO (9.3k) */
+        case 6:  return 1.35f; /* Physique & Logique */
+        case 17: return 1.30f; /* Appris Zeros propre */
+        case 10: return 1.30f; /* Socle V10 */
+        case 7:  return 1.20f; /* Savoir Universel */
+        case 8:  return 1.15f; /* Causal FR */
+        case 9:  return 1.10f; /* Nominal FR */
+        case 5:  return 1.15f; /* Memoire Vivante */
+        case 0:  return 1.10f; /* Coeur Identite */
+        case 97: return 0.95f; /* Lexique FR<->EN */
+        case 2:  return 0.62f; /* ConceptNet (fortement amorti face au SVO propre) */
+        default: return 0.80f;
+    }
+}
+
+static inline int csr_atom_is_inhib(uint8_t at) {
+    return (at == AT_CONTREDIT || at == AT_EXCLUT || at == AT_OPPOSE_AXE || at == AT_EMPECHE);
+}
+
+static int csr_resolve_term(
+    AlixCartridge    *g,
+    const AlixCSRCtx *csr,
+    const char       *raw_term,
+    uint32_t         *out_main,
+    uint32_t         *out_alt,
+    uint32_t          out_eq[3],
+    int              *out_neq
+) {
+    *out_main = 0xFFFFFFFFu;
+    *out_alt  = 0xFFFFFFFFu;
+    out_eq[0] = out_eq[1] = out_eq[2] = 0xFFFFFFFFu;
+    *out_neq  = 0;
+    if (!g || !csr || !raw_term || !raw_term[0]) return 0;
+
+    char w[48];
+    size_t len = 0;
+    const unsigned char *p = (const unsigned char *)raw_term;
+    while (*p && len < 44) {
+        if (*p == 0xC3 && p[1] != 0) {
+            unsigned char c2 = p[1]; char repl = 0;
+            if (c2 == 0xA0 || c2 == 0xA2 || c2 == 0x80 || c2 == 0x82) repl = 'a';
+            else if (c2 == 0xA9 || c2 == 0xA8 || c2 == 0xAA || c2 == 0xAB || c2 == 0x89 || c2 == 0x88 || c2 == 0x8A || c2 == 0x8B) repl = 'e';
+            else if (c2 == 0xAE || c2 == 0xAF || c2 == 0x8E || c2 == 0x8F) repl = 'i';
+            else if (c2 == 0xB4 || c2 == 0x94) repl = 'o';
+            else if (c2 == 0xB9 || c2 == 0xBB || c2 == 0x99 || c2 == 0x9B) repl = 'u';
+            else if (c2 == 0xA7 || c2 == 0x87) repl = 'c';
+            if (repl) w[len++] = repl;
+            p += 2; continue;
+        }
+        if (*p < 128 && (isalnum(*p) || *p == '-' || *p == '_' || *p == ' ')) {
+            char ch = (char)tolower(*p);
+            if (ch == ' ' && (len == 0 || w[len - 1] == ' ')) { p++; continue; }
+            w[len++] = ch;
+        }
+        p++;
+    }
+    while (len > 0 && w[len - 1] == ' ') len--;
+    w[len] = '\0';
+    if (len < 2 || (len == 2 && !think_is_sci2(w))) return 0;
+
+    uint64_t g_exact = 0ULL, g_stem = 0ULL;
+    g->find_node(g, w, 0, &g_exact);
+    {
+        char cand[48];
+        if (len > 4 && w[len - 1] == 's') {
+            memcpy(cand, w, len - 1); cand[len - 1] = '\0';
+            g->find_node(g, cand, 0, &g_stem);
+        }
+        if (!g_stem && len > 5 && strcmp(w + len - 3, "ies") == 0) {
+            memcpy(cand, w, len - 3); cand[len - 3] = 'y'; cand[len - 2] = '\0';
+            g->find_node(g, cand, 0, &g_stem);
+        }
+        if (!g_stem && len > 5 && strcmp(w + len - 2, "es") == 0) {
+            memcpy(cand, w, len - 2); cand[len - 2] = '\0';
+            g->find_node(g, cand, 0, &g_stem);
+        }
+        if (!g_stem && len > 5 && strcmp(w + len - 3, "aux") == 0) {
+            memcpy(cand, w, len - 3); strcpy(cand + len - 3, "al");
+            if (!g->find_node(g, cand, 0, &g_stem)) {
+                memcpy(cand, w, len - 3); strcpy(cand + len - 3, "au");
+                g->find_node(g, cand, 0, &g_stem);
+            }
+        }
+    }
+
+    uint32_t d_exact = 0xFFFFFFFFu, d_stem = 0xFFFFFFFFu;
+    int ok_exact = (g_exact && csr_gid_to_dense(csr, g_exact, &d_exact));
+    int ok_stem  = (g_stem  && csr_gid_to_dense(csr, g_stem,  &d_stem));
+    if (ok_exact) {
+        *out_main = d_exact;
+        if (ok_stem && d_stem != d_exact) *out_alt = d_stem;
+    } else if (ok_stem) {
+        *out_main = d_stem;
+    } else {
+        return 0;
+    }
+
+    uint32_t tmp_eq[3];
+    int ne = csr_find_canon_equivs(csr, *out_main, tmp_eq);
+    if (ne == 0 && *out_alt != 0xFFFFFFFFu) {
+        ne = csr_find_canon_equivs(csr, *out_alt, tmp_eq);
+    }
+    int n_out = 0;
+    for (int k = 0; k < ne && n_out < 3; k++) {
+        if (tmp_eq[k] != *out_main && tmp_eq[k] != *out_alt) out_eq[n_out++] = tmp_eq[k];
+    }
+    *out_neq = n_out;
+    return 1;
+}
+
+#define CSR_QCM_HT_CAP  4096
+#define CSR_QCM_HT_MASK (CSR_QCM_HT_CAP - 1)
+
+typedef struct {
+    uint32_t dense_p1;
+    uint8_t  is_hub;
+    uint8_t  n_hits;
+    uint16_t q_mask;
+    uint8_t  q_idx[3];
+    uint8_t  atom[3];
+    uint8_t  shard[3];
+    float    w1[3];
+} CSRQMidSlot;
+
+static CSRQMidSlot *csr_qmid_upsert(
+    CSRQMidSlot *tbl, uint32_t dense_id, uint8_t is_hub,
+    uint8_t q_idx, uint8_t atom, uint8_t shard, float w1
+) {
+    uint32_t key = dense_id + 1u;
+    uint32_t idx = ((dense_id * 2654435761u) >> 20) & CSR_QCM_HT_MASK;
+    for (int step = 0; step < 48; step++) {
+        CSRQMidSlot *s = &tbl[idx];
+        if (s->dense_p1 == 0u) {
+            s->dense_p1 = key;
+            s->is_hub   = is_hub;
+            s->n_hits   = 1;
+            s->q_mask   = (uint16_t)(1u << q_idx);
+            s->q_idx[0] = q_idx;
+            s->atom[0]  = atom;
+            s->shard[0] = shard;
+            s->w1[0]    = w1;
+            return s;
+        }
+        if (s->dense_p1 == key) {
+            s->q_mask |= (uint16_t)(1u << q_idx);
+            /* Si même ancre Q déjà présente, conserver le lien le plus fort */
+            for (int k = 0; k < s->n_hits; k++) {
+                if (s->q_idx[k] == q_idx) {
+                    if (w1 > s->w1[k]) { s->atom[k] = atom; s->shard[k] = shard; s->w1[k] = w1; }
+                    return s;
+                }
+            }
+            if (s->n_hits < 3) {
+                int k = s->n_hits++;
+                s->q_idx[k] = q_idx; s->atom[k] = atom; s->shard[k] = shard; s->w1[k] = w1;
+            } else {
+                int worst = 0;
+                if (s->w1[1] < s->w1[worst]) worst = 1;
+                if (s->w1[2] < s->w1[worst]) worst = 2;
+                if (w1 > s->w1[worst]) {
+                    s->q_idx[worst] = q_idx; s->atom[worst] = atom; s->shard[worst] = shard; s->w1[worst] = w1;
+                }
+            }
+            return s;
+        }
+        idx = (idx + 1u) & CSR_QCM_HT_MASK;
+    }
+    return NULL;
+}
+
+static const CSRQMidSlot *csr_qmid_find(const CSRQMidSlot *tbl, uint32_t dense_id) {
+    uint32_t key = dense_id + 1u;
+    uint32_t idx = ((dense_id * 2654435761u) >> 20) & CSR_QCM_HT_MASK;
+    for (int step = 0; step < 48; step++) {
+        const CSRQMidSlot *s = &tbl[idx];
+        if (s->dense_p1 == 0u) return NULL;
+        if (s->dense_p1 == key) return s;
+        idx = (idx + 1u) & CSR_QCM_HT_MASK;
+    }
+    return NULL;
+}
+
+ALIX_API int alix_csr_score_qcm(
+    void             *engine_handle,
+    void             *csr_handle,
+    const char       *q_text,
+    const char      **q_terms,
+    int               n_q,
+    int               n_choices,
+    const char      **c_terms_flat,
+    const int        *c_offsets,
+    const int        *c_counts,
+    AlixCSRQcmScoreC *out_scores
+) {
+    if (!engine_handle || !csr_handle || !out_scores || n_choices <= 0) return -1;
+    memset(out_scores, 0, (size_t)n_choices * sizeof(AlixCSRQcmScoreC));
+    if (!q_terms || n_q <= 0 || !c_terms_flat || !c_offsets || !c_counts) return 0;
+
+    _ThinkEngineHandle *eh = (_ThinkEngineHandle *)engine_handle;
+    AlixCartridge *g = eh->graph_cart;
+    const AlixCSRCtx *csr = (const AlixCSRCtx *)csr_handle;
+    if (!g || !csr) return -2;
+
+    if (n_q > 10) n_q = 10;
+    if (n_choices > 16) n_choices = 16;
+
+    char intent_buf[32];
+    uint8_t intent_id = 0;
+    uint32_t imask = detect_intent_and_mask(q_text ? q_text : "", "GENERAL", intent_buf, &intent_id);
+    uint32_t full_mask = sym_converse_mask(ALIX_IMASK_ALL_THINK);
+
+    uint32_t q_main[10], q_alt[10], q_eq[10][3];
+    int      q_neq[10], q_ok[10];
+    int      n_q_res = 0;
+
+    for (int i = 0; i < n_q; i++) {
+        q_ok[i] = csr_resolve_term(g, csr, q_terms[i], &q_main[i], &q_alt[i], q_eq[i], &q_neq[i]);
+        if (q_ok[i]) n_q_res++;
+    }
+    if (n_q_res == 0) return 0;
+
+    CSRQMidSlot *mid_tbl = (CSRQMidSlot *)calloc(CSR_QCM_HT_CAP, sizeof(CSRQMidSlot));
+    if (!mid_tbl) return -3;
+
+    CSREdge ebuf[192];
+    for (int i = 0; i < n_q; i++) {
+        if (!q_ok[i]) continue;
+        uint32_t deg_q = csr->in_deg[q_main[i]] + csr->out_deg[q_main[i]];
+        float q_idf_w = 2.4f / log2f(4.0f + (float)deg_q);
+
+        int ne = 0;
+        ne += gather_bidir_edges(csr, q_main[i], full_mask, ebuf + ne, 128);
+        if (q_alt[i] != 0xFFFFFFFFu && ne < 192) {
+            int rem = 192 - ne; if (rem > 48) rem = 48;
+            ne += gather_bidir_edges(csr, q_alt[i], full_mask, ebuf + ne, rem);
+        }
+        for (int k = 0; k < q_neq[i] && ne < 192; k++) {
+            int rem = 192 - ne; if (rem > 32) rem = 32;
+            ne += gather_bidir_edges(csr, q_eq[i][k], full_mask, ebuf + ne, rem);
+        }
+
+        for (int e = 0; e < ne; e++) {
+            uint32_t m = ebuf[e].nbr;
+            uint8_t at = ebuf[e].atom;
+            if (at >= 32) continue;
+            /* Ne pas injecter les simples équivalences dictionnaire shard_97 comme preuve conceptuelle */
+            if (at == AT_EGAL_A && ebuf[e].src_shard == 97) continue;
+            if (dense_matches_anc(m, q_main[i], q_alt[i], q_eq[i], q_neq[i])) continue;
+
+            float ib = ((imask >> at) & 1u) ? 1.30f : 1.00f;
+            float w1 = ebuf[e].conf * ALIX_GAMMA[at] * csr_qcm_shard_w(ebuf[e].src_shard) * ib * q_idf_w;
+            uint8_t is_hub = alix_guard_g6_hub(csr->in_deg[m], csr->out_deg[m], csr->hub_p999, 0) ? 0u : 1u;
+            csr_qmid_upsert(mid_tbl, m, is_hub, (uint8_t)i, at, ebuf[e].src_shard, w1);
+        }
+    }
+
+    float raw_totals[16];
+    CSREdge cbuf[128];
+
+    for (int c = 0; c < n_choices; c++) {
+        int off = c_offsets[c];
+        int cnt = c_counts[c];
+        if (cnt > 6) cnt = 6;
+
+        float d1_sum = 0.0f, c2_sum = 0.0f, inh_sum = 0.0f;
+        uint16_t q_hit_mask = 0u;
+        int n_res_c = 0;
+        int path_hits = 0;
+
+        for (int t = 0; t < cnt; t++) {
+            uint32_t cm = 0xFFFFFFFFu, ca = 0xFFFFFFFFu, ceq[3];
+            int cneq = 0;
+            if (!csr_resolve_term(g, csr, c_terms_flat[off + t], &cm, &ca, ceq, &cneq)) continue;
+            n_res_c++;
+
+            uint32_t deg_c = csr->in_deg[cm] + csr->out_deg[cm];
+            float c_damp = 1.65f / log2f(4.0f + (float)deg_c);
+
+            float d1_t = 0.0f;
+            float inh_t = 0.0f;
+
+            /* 1-saut direct : le choix (ou son lemme / équivalent bilingue) est voisin direct d'une ancre de Q */
+            uint32_t c_cands[5];
+            int n_cc = 0;
+            c_cands[n_cc++] = cm;
+            if (ca != 0xFFFFFFFFu) c_cands[n_cc++] = ca;
+            for (int k = 0; k < cneq && n_cc < 5; k++) c_cands[n_cc++] = ceq[k];
+
+            uint16_t seen_q1 = 0u;
+            for (int ci = 0; ci < n_cc; ci++) {
+                const CSRQMidSlot *sl = csr_qmid_find(mid_tbl, c_cands[ci]);
+                if (!sl) continue;
+                for (int h = 0; h < sl->n_hits; h++) {
+                    if ((seen_q1 >> sl->q_idx[h]) & 1u) continue;
+                    seen_q1 |= (uint16_t)(1u << sl->q_idx[h]);
+                    float sc1 = sl->w1[h] * c_damp;
+                    if (csr_atom_is_inhib(sl->atom[h])) {
+                        inh_t += sc1;
+                    } else {
+                        d1_t += sc1;
+                        q_hit_mask |= (uint16_t)(1u << sl->q_idx[h]);
+                        path_hits++;
+                    }
+                }
+            }
+
+            /* 2-sauts algébriques meet-in-the-middle : Q_i --[r1]--> M <--[r2]-- C_t (ALIX_COMP != 0 & G6) */
+            float top2[2] = {0.0f, 0.0f};
+            int nc_e = gather_bidir_edges(csr, cm, full_mask, cbuf, 96);
+            if (ca != 0xFFFFFFFFu && nc_e < 128) {
+                nc_e += gather_bidir_edges(csr, ca, full_mask, cbuf + nc_e, 128 - nc_e);
+            }
+
+            for (int e = 0; e < nc_e; e++) {
+                uint32_t m = cbuf[e].nbr;
+                uint8_t e_at = cbuf[e].atom;
+                if (e_at >= 32) continue;
+                if (e_at == AT_EGAL_A && cbuf[e].src_shard == 97) continue;
+                if (dense_matches_anc(m, cm, ca, ceq, cneq)) continue;
+
+                const CSRQMidSlot *sl = csr_qmid_find(mid_tbl, m);
+                if (!sl || sl->is_hub) continue; /* Garde G6 HUB sur le relais M ! */
+
+                /* Vérifier que M n'est pas lui-même une ancre Q (sinon c'est déjà du 1-saut) */
+                int m_is_q = 0;
+                for (int qi = 0; qi < n_q; qi++) {
+                    if (q_ok[qi] && dense_matches_anc(m, q_main[qi], q_alt[qi], q_eq[qi], q_neq[qi])) {
+                        m_is_q = 1; break;
+                    }
+                }
+                if (m_is_q) continue;
+
+                uint8_t r2 = ALIX_CONV[e_at]; /* Orientation M -> C_t */
+                float ib2 = ((imask >> r2) & 1u) ? 1.25f : 1.00f;
+                float w2 = cbuf[e].conf * ALIX_GAMMA[r2] * csr_qcm_shard_w(cbuf[e].src_shard) * ib2;
+                float mid_idf = 1.85f / log2f(4.0f + (float)(csr->in_deg[m] + csr->out_deg[m]));
+
+                for (int h = 0; h < sl->n_hits; h++) {
+                    uint8_t r1 = sl->atom[h];
+                    uint32_t cmask = csr->comp[ALIX_CIDX(r1, r2)];
+                    if (cmask == 0u) continue; /* LE VIDE DE ALIX_COMP[1024] TUE LA FAUSSE INFÉRENCE ! */
+                    uint8_t res_at = (uint8_t)alix_ctz32(cmask);
+                    /* Ignorer la composition triviale purement s02 + s02 sans autre shard si très faible */
+                    float wmin = sl->w1[h] < w2 ? sl->w1[h] : w2;
+                    float sc2 = wmin * mid_idf * c_damp;
+                    if (sl->shard[h] == 2 && cbuf[e].src_shard == 2) sc2 *= 0.65f;
+
+                    if (csr_atom_is_inhib(res_at)) {
+                        inh_t += 0.65f * sc2;
+                    } else {
+                        q_hit_mask |= (uint16_t)(1u << sl->q_idx[h]);
+                        path_hits++;
+                        if (sc2 > top2[1]) {
+                            top2[1] = sc2;
+                            if (top2[1] > top2[0]) { float tmp = top2[0]; top2[0] = top2[1]; top2[1] = tmp; }
+                        }
+                    }
+                }
+            }
+
+            d1_sum  += tanhf(d1_t * 1.15f);
+            c2_sum  += tanhf((top2[0] + 0.55f * top2[1]) * 1.35f);
+            inh_sum += tanhf(inh_t * 1.10f);
+        }
+
+        float norm_c = sqrtf((float)(n_res_c > 0 ? n_res_c : 1));
+        int n_q_hit = 0;
+        {
+            uint16_t tmp = q_hit_mask;
+            while (tmp) { tmp &= (uint16_t)(tmp - 1u); n_q_hit++; }
+        }
+        float d1_n  = d1_sum / norm_c;
+        float c2_n  = c2_sum / norm_c;
+        float inh_n = inh_sum / norm_c;
+        float conv  = (n_q_hit >= 2) ? (0.45f * (float)(n_q_hit - 1) * tanhf(d1_n + 0.70f * c2_n)) : 0.0f;
+
+        out_scores[c].direct_1hop   = d1_n;
+        out_scores[c].comp_2hop     = c2_n;
+        out_scores[c].conv_bonus    = conv;
+        out_scores[c].contradiction = inh_n;
+        out_scores[c].matched_q_anc = n_q_hit;
+        out_scores[c].path_hits     = path_hits;
+
+        raw_totals[c] = 1.40f * d1_n + 0.90f * c2_n + 1.15f * conv - 1.35f * inh_n;
+    }
+
+    float mean = 0.0f;
+    for (int c = 0; c < n_choices; c++) mean += raw_totals[c];
+    mean /= (float)n_choices;
+
+    float max_abs = 0.0f;
+    for (int c = 0; c < n_choices; c++) {
+        float d = fabsf(raw_totals[c] - mean);
+        if (d > max_abs) max_abs = d;
+    }
+    for (int c = 0; c < n_choices; c++) {
+        out_scores[c].contrasted_score = (max_abs > 0.03f) ? ((raw_totals[c] - mean) / (max_abs + 0.12f)) : 0.0f;
+    }
+
+    free(mid_tbl);
+    return 0;
+}

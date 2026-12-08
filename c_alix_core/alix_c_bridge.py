@@ -26,6 +26,25 @@ _RE_CAUSAL = re.compile(r"\b(cause|causes|caused|leads to|result|results|produce
 _RE_TAXON = re.compile(r"\b(type of|kind of|example of|part of|composed of|consists of|belongs to|classified|category|organelle|structure)\b", re.I)
 _RE_FUNC = re.compile(r"\b(function|used for|role of|purpose|responsible for|main job|helps to|allows)\b", re.I)
 _RE_NUMERIC_CHOICE = re.compile(r"^\s*[\$\-\+]?\d[\d,\.\s/%eE\^\-\+\(\)\*\=x×πpi]*\s*$")
+_RE_NUM_RANGE_UNIT = re.compile(
+    r"^\s*(?:about\s+|approximately\s+|less\s+than\s+|more\s+than\s+|between\s+)?"
+    r"[\$\-\+]?\d[\d,\.\s/\-eE\^×x\*%]*"
+    r"(?:\s*(?:to|and|or|\-|±)\s*[\$\-\+]?\d[\d,\.\s/\-eE\^×x\*%]*)?"
+    r"(?:\s*[a-zA-Z°/%²³\^\-\d]{1,12}){0,2}\s*$",
+    re.I,
+)
+
+
+def is_mostly_numeric_choices(raw_choices: List[str]) -> bool:
+    if not raw_choices:
+        return False
+    num_cnt = sum(
+        1 for c in raw_choices
+        if _RE_NUMERIC_CHOICE.match(c.strip())
+        or _RE_NUM_RANGE_UNIT.match(c.strip())
+        or len(re.findall(r"[a-zA-Z]{3,}", c)) == 0
+    )
+    return num_cnt >= max(2, (len(raw_choices) + 1) // 2)
 
 
 class AlixChoiceScoreC(ctypes.Structure):
@@ -329,6 +348,29 @@ class AlixQuantLawReportC(ctypes.Structure):
     ]
 
 
+class AlixCSRQcmScoreC(ctypes.Structure):
+    _fields_ = [
+        ("direct_1hop", ctypes.c_float),
+        ("comp_2hop", ctypes.c_float),
+        ("conv_bonus", ctypes.c_float),
+        ("contradiction", ctypes.c_float),
+        ("contrasted_score", ctypes.c_float),
+        ("matched_q_anc", ctypes.c_int),
+        ("path_hits", ctypes.c_int),
+    ]
+
+
+class AlixQuantQcmScoreC(ctypes.Structure):
+    _fields_ = [
+        ("net_sign_score", ctypes.c_float),
+        ("contrasted_score", ctypes.c_float),
+        ("laws_matched", ctypes.c_int),
+        ("laws_confirmed", ctypes.c_int),
+        ("laws_refuted", ctypes.c_int),
+        ("top_law_id", ctypes.c_char * 32),
+    ]
+
+
 _S_POS   = ["UNK","NOM","VERBE","ADJ","DET","ADV","PREP","CONJ_C","CONJ_S","PRON","AUX","MODAL"]
 _S_FN    = ["NONE","SUJET","PRED","OBJ_DIR","OBJ_IND","COMP_AGENT","LIEU","TEMPS","CAUSE","ATTR","COMP"]
 _S_ROLE  = ["NONE","AGENT","PATIENT","EXPER","INSTR","BENEF","CADRE","THESE"]
@@ -388,13 +430,6 @@ def detect_intent(q_text: str) -> int:
     if _RE_TAXON.search(q_text):
         return INTENT_TAXONOMIC
     return INTENT_GENERAL
-
-
-def is_mostly_numeric_choices(raw_choices: List[str]) -> bool:
-    if not raw_choices:
-        return False
-    num_cnt = sum(1 for c in raw_choices if _RE_NUMERIC_CHOICE.match(c.strip()) or len(re.findall(r"[a-zA-Z]{3,}", c)) == 0)
-    return num_cnt >= max(2, (len(raw_choices) + 1) // 2)
 
 
 class AlixCCoreBridge:
@@ -562,6 +597,28 @@ class AlixCCoreBridge:
 
         self._lib.alix_quant_eval_question.argtypes = [ctypes.c_char_p, ctypes.POINTER(AlixQuantLawReportC)]
         self._lib.alix_quant_eval_question.restype = ctypes.c_int
+
+        self._lib.alix_csr_score_qcm.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_char_p,
+            ctypes.POINTER(ctypes.c_char_p),
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.POINTER(ctypes.c_char_p),
+            ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(AlixCSRQcmScoreC),
+        ]
+        self._lib.alix_csr_score_qcm.restype = ctypes.c_int
+
+        self._lib.alix_quant_score_qcm.argtypes = [
+            ctypes.c_char_p,
+            ctypes.c_int,
+            ctypes.POINTER(ctypes.c_char_p),
+            ctypes.POINTER(AlixQuantQcmScoreC),
+        ]
+        self._lib.alix_quant_score_qcm.restype = ctypes.c_int
 
         self._brain_dir = brain_dir
         self._handle = self._lib.alix_engine_open(brain_dir.encode("utf-8"))
@@ -954,6 +1011,77 @@ class AlixCCoreBridge:
             "consistency": cons_map.get(int(rep.consistency), "PROUVE"),
             "proof": rep.proof_str.decode("utf-8", "ignore"),
         }
+
+    def score_csr_v12_qcm(
+        self,
+        q_text: str,
+        q_terms: List[str],
+        c_lists: List[List[str]],
+        raw_choices: List[str] | None = None,
+    ) -> Tuple[List[float], List[AlixCSRQcmScoreC]]:
+        """Scoring QCM natif C99 sur CSR V12 (32 atomes ALIX_COMP, G6, shard_95 ArXiv, shard_96 Cathedrale, shard_97 FR<->EN)."""
+        n = len(c_lists)
+        zeros = [0.0] * n
+        empty = [AlixCSRQcmScoreC() for _ in range(n)]
+        if n == 0 or not q_terms or not getattr(self, "_csr_handle", None):
+            return zeros, empty
+        if raw_choices and is_mostly_numeric_choices(raw_choices):
+            return zeros, empty
+        qb = [t.encode("utf-8", "ignore") for t in q_terms[:10] if t]
+        if not qb:
+            return zeros, empty
+        flat: List[bytes] = []
+        offsets: List[int] = []
+        counts: List[int] = []
+        for cl in c_lists:
+            offsets.append(len(flat))
+            cb = [t.encode("utf-8", "ignore") for t in cl[:6] if t]
+            flat.extend(cb)
+            counts.append(len(cb))
+        if not flat:
+            return zeros, empty
+        q_arr = (ctypes.c_char_p * len(qb))(*qb)
+        c_arr = (ctypes.c_char_p * len(flat))(*flat)
+        off_arr = (ctypes.c_int * n)(*offsets)
+        cnt_arr = (ctypes.c_int * n)(*counts)
+        out_arr = (AlixCSRQcmScoreC * n)()
+        self._lib.alix_csr_score_qcm(
+            self._handle,
+            self._csr_handle,
+            q_text.encode("utf-8", "ignore"),
+            q_arr,
+            len(qb),
+            n,
+            c_arr,
+            off_arr,
+            cnt_arr,
+            out_arr,
+        )
+        res_list = [out_arr[i] for i in range(n)]
+        return [float(r.contrasted_score) for r in res_list], res_list
+
+    def score_quant_qcm(
+        self,
+        q_text: str,
+        choice_texts: List[str],
+    ) -> Tuple[List[float], List[AlixQuantQcmScoreC]]:
+        """Cartouche #10 QCM : multi-lois quantitatives avec pont strict Q <-> C_k (< 0.1 ms)."""
+        n = len(choice_texts)
+        zeros = [0.0] * n
+        empty = [AlixQuantQcmScoreC() for _ in range(n)]
+        if n == 0 or not q_text:
+            return zeros, empty
+        cb = [c.encode("utf-8", "ignore") for c in choice_texts[:16]]
+        c_arr = (ctypes.c_char_p * len(cb))(*cb)
+        out_arr = (AlixQuantQcmScoreC * len(cb))()
+        self._lib.alix_quant_score_qcm(
+            q_text.encode("utf-8", "ignore"),
+            len(cb),
+            c_arr,
+            out_arr,
+        )
+        res_list = [out_arr[i] for i in range(len(cb))]
+        return [float(r.contrasted_score) for r in res_list], res_list
 
     def eval_question_plural(self, question: str, think_res: dict) -> dict:
         """Route automatiquement la question vers Cartouche #9 (moniste vs arène pluraliste + Bourdieu 2-hop)."""

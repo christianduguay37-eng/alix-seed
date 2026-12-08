@@ -9,6 +9,7 @@
  * ==============================================================================
  */
 #include <ctype.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -63,7 +64,7 @@ static const QuantLawDef QUANT_LAWS[] = {
         "light_intensity", "plant_growth", "CO2, eau, T non saturants",
         AVAR_DOM_BIO, +1,
         "sunlight|light|lumiere|shade|ombre|soleil|photons|photosynthes",
-        "grow|growth|croissance|plant|plante|matiere organique|glucose|biomass",
+        "grow|growth|croissance|matiere organique|glucose|biomass",
         "plant|plante|shade|ombre|sunlight|photosynth|chlorophyll"
     },
     /* --- MÉCANIQUE & GRAVITATION --- */
@@ -84,12 +85,52 @@ static const QuantLawDef QUANT_LAWS[] = {
         "force|newton|inertia|inertie|object|objet"
     },
     {
-        "GRAVITY_DIST", "Loi universelle de gravitation", "F = G*m1*m2 / r^2",
+        "GRAVITY_DIST", "Loi universelle de gravitation (distance)", "F = G*m1*m2 / r^2",
         "distance", "gravitational_force", "masses m1, m2 constantes",
         AVAR_DOM_PHYS, -1,
         "distance|radius|farther|eloigne",
         "gravity|gravitational|gravite|attraction",
         "planet|planete|orbit|orbite|mass|masse"
+    },
+    {
+        "GRAVITY_MASS", "Loi universelle de gravitation (masse)", "F = G*m1*m2 / r^2",
+        "mass", "gravitational_force", "distance r constante",
+        AVAR_DOM_PHYS, +1,
+        "mass|masses|masse",
+        "gravitational force|gravity|gravitational|gravite",
+        "planet|planete|distance|newton|two|masses"
+    },
+    {
+        "ROTATION_DAY", "Periode de rotation planetaire (T = 2pi / omega)", "T_day = 2*pi / omega",
+        "rotation_rate", "day_length", "axe de rotation",
+        AVAR_DOM_PHYS, -1,
+        "rotation|rotates|rotate|spinning|spin rate",
+        "days|day|jours|jour|day length",
+        "planet|planetary|earth|axis|faster|slower"
+    },
+    {
+        "PRESSURE_AREA", "Pression mecanique (P = F / A)", "P = F / A",
+        "surface_area", "pressure", "force F constante",
+        AVAR_DOM_PHYS, -1,
+        "surface area|contact area|area",
+        "pressure|pression",
+        "force|weight|poids|snowshoe|heel|knife"
+    },
+    {
+        "DENSITY_VOL", "Masse volumique (rho = m / V)", "rho = m / V",
+        "volume", "density", "masse m constante",
+        AVAR_DOM_PHYS, -1,
+        "volume|expand|compress",
+        "density|densite",
+        "mass|masse|same|constant|substance"
+    },
+    {
+        "KINETIC_SPEED", "Energie cinetique (Ek = 1/2 m v^2)", "Ek = 1/2 * m * v^2",
+        "speed", "kinetic_energy", "masse m constante",
+        AVAR_DOM_PHYS, +1,
+        "speed|velocity|vitesse",
+        "kinetic energy|energie cinetique",
+        "mass|motion|moving|object"
     },
     /* --- ÉLECTRICITÉ & OPTIQUE / QUANTIQUE --- */
     {
@@ -99,6 +140,55 @@ static const QuantLawDef QUANT_LAWS[] = {
         "resistance|resistor",
         "intensite du courant|current|courant|amperage|intensite",
         "circuit|voltage|tension|ohm|electrique|electrical"
+    },
+    {
+        "OHM_IV", "Loi d'Ohm (I = V / R, tension)", "I = V / R",
+        "voltage", "current", "resistance R constante",
+        AVAR_DOM_PHYS, +1,
+        "voltage|potential difference|emf|tension",
+        "intensite du courant|current|courant|amperage",
+        "circuit|resistance|resistor|ohm|electrique|electrical"
+    },
+    {
+        "COULOMB_DIST", "Loi de Coulomb (F = k q1 q2 / r^2)", "F = k*q1*q2 / r^2",
+        "distance", "electric_force", "charges q1, q2 constantes",
+        AVAR_DOM_PHYS, -1,
+        "distance|separation|farther",
+        "electric force|electrostatic force|coulomb force",
+        "charge|charges|electron|proton"
+    },
+    {
+        "RESISTANCE_LEN", "Resistivite d'un conducteur (R = rho L / A)", "R = rho * L / A",
+        "length", "resistance", "section A et rho constants",
+        AVAR_DOM_PHYS, +1,
+        "length|longer|shorter",
+        "resistance",
+        "wire|conductor|circuit|ohm"
+    },
+    /* --- CHIMIE QUANTITATIVE --- */
+    {
+        "REACTION_TEMP", "Loi d'Arrhenius (vitesse de reaction vs T)", "k = A * exp(-Ea / RT)",
+        "temperature", "reaction_rate", "concentrations constantes",
+        AVAR_DOM_CHEM, +1,
+        "temperature|heat|heating|hotter|warmer",
+        "reaction rate|rate of reaction|vitesse de reaction",
+        "chemical|collision|catalyst|reactant|molecule"
+    },
+    {
+        "SOLUBILITY_GAS_TEMP", "Loi de Henry (solubilite des gaz vs T)", "S_gas = k_H(T) * P",
+        "temperature", "gas_solubility", "pression constante",
+        AVAR_DOM_CHEM, -1,
+        "temperature|warmer|hotter|heating",
+        "dissolved oxygen|gas solubility|solubility of a gas|dissolved gas",
+        "water|liquid|ocean|lake|fish"
+    },
+    {
+        "PH_HPLUS", "Definition du pH (pH = -log10[H+])", "pH = -log10([H+])",
+        "hydrogen_ion_conc", "pH", "solution aqueuse",
+        AVAR_DOM_CHEM, -1,
+        "hydrogen ion|hydronium|acidity|acid concentration",
+        "ph",
+        "solution|acid|base|water|molar"
     },
     {
         "PLANCK_EF", "Relation de Planck-Einstein (E = hf)", "E = h * f",
@@ -214,7 +304,8 @@ static int is_var_held_constant(const char *norm, int pos, int tok_len) {
     return 0;
 }
 
-/* Cherche si l'un des alias séparés par '|' apparaît dans `norm`, renvoie sa position et sa longueur */
+/* Cherche si l'un des alias séparés par '|' apparaît dans `norm` (avec frontière de mot à gauche
+ * et, pour les alias courts <= 3 chars comme 'ph', frontière exacte à droite aussi !) */
 static int find_any_alias_len(const char *norm, const char *aliases, int *out_hits, int *out_len) {
     if (!norm || !aliases || !aliases[0]) return -1;
     int first_pos = -1;
@@ -228,7 +319,14 @@ static int find_any_alias_len(const char *norm, const char *aliases, int *out_hi
             char tok[64];
             memcpy(tok, p, len);
             tok[len] = '\0';
-            const char *f = strstr(norm, tok);
+            const char *scan = norm;
+            const char *f = NULL;
+            while ((scan = strstr(scan, tok)) != NULL) {
+                int left_ok  = (scan == norm) || !isalnum((unsigned char)scan[-1]);
+                int right_ok = (len > 3) ? 1 : (scan[len] == '\0' || !isalnum((unsigned char)scan[len]));
+                if (left_ok && right_ok) { f = scan; break; }
+                scan += 1;
+            }
             if (f) {
                 int pos = (int)(f - norm);
                 if (first_pos < 0 || pos < first_pos) {
@@ -277,7 +375,7 @@ static int scan_polarity_segment(const char *norm, int a, int b, int ref_pos) {
         "increase", "increases", "increasing", "increased",
         "raise", "raises", "raising", "higher", "augmente", "augmenter", "augmentent",
         "hausse", "more", "plus", "rise", "rises", "rising", "faster", "boost", "boosts",
-        "longer", "wider", "stronger", "heavier", "lourd", "greater", "larger", "bigger",
+        "longer", "wider", "stronger", "strengthen", "strengthens", "heavier", "lourd", "greater", "larger", "bigger",
         "hotter", "warmer", "denser", "heating", "chauffe", "chauffer",
         "expand", "expands", "expanding", "monter", "monte", "doubling", "double", "tripling", NULL
     };
@@ -433,4 +531,131 @@ ALIX_API int alix_quant_eval_question(const char *question, AlixQuantLawReportC 
         (out_report->consistency < 0 ? "REFUTE_SIGN" : "PROUVE")
     );
     return 1;
+}
+
+/* ==============================================================================
+ *  V12.3 — CARTOUCHE #10 QCM : MULTI-LOIS AVEC PONT STRICT QUESTION <-> CHOIX
+ * ============================================================================== */
+static void quant_norm_clean(const char *src, char *dst, size_t cap) {
+    alix_norm_key(src ? src : "", dst, cap);
+    for (size_t i = 0; dst[i]; i++) {
+        if (dst[i] == '\'' || dst[i] == '-' || dst[i] == '?' || dst[i] == ',' || dst[i] == '.' || dst[i] == ';') {
+            dst[i] = ' ';
+        }
+    }
+}
+
+ALIX_API int alix_quant_score_qcm(
+    const char         *question,
+    int                 n_choices,
+    const char        **choice_texts,
+    AlixQuantQcmScoreC *out_scores
+) {
+    if (!question || !choice_texts || !out_scores || n_choices <= 0) return -1;
+    if (n_choices > 16) n_choices = 16;
+    memset(out_scores, 0, (size_t)n_choices * sizeof(AlixQuantQcmScoreC));
+
+    char q_norm[768];
+    quant_norm_clean(question, q_norm, sizeof(q_norm));
+    if (!q_norm[0]) return 0;
+
+    float nets[16];
+    for (int k = 0; k < n_choices; k++) {
+        nets[k] = 0.0f;
+        char c_norm[512];
+        quant_norm_clean(choice_texts[k], c_norm, sizeof(c_norm));
+        if (!c_norm[0]) continue;
+
+        /* Polarité globale du choix seul (pour les choix courts comme "increase" / "decrease") */
+        int c_only_pol = scan_polarity_segment(c_norm, 0, (int)strlen(c_norm), (int)strlen(c_norm) / 2);
+
+        for (int i = 0; i < NUM_QUANT_LAWS; i++) {
+            const QuantLawDef *L = &QUANT_LAWS[i];
+            int q_ch = 0, q_eh = 0, q_clen = 0, q_elen = 0;
+            int c_ch = 0, c_eh = 0, c_clen = 0, c_elen = 0;
+
+            int q_cpos = find_any_alias_len(q_norm, L->cause_aliases,  &q_ch, &q_clen);
+            int q_epos = find_any_alias_len(q_norm, L->effect_aliases, &q_eh, &q_elen);
+            int c_cpos = find_any_alias_len(c_norm, L->cause_aliases,  &c_ch, &c_clen);
+            int c_epos = find_any_alias_len(c_norm, L->effect_aliases, &c_eh, &c_elen);
+
+            /* PONT STRICT Q <-> C :
+             *   1) Au moins une variable (cause ou effet) doit figurer dans Q seul !
+             *   2) Les deux variables doivent exister dans Q U C !
+             *   3) Le choix C doit porter une variable OU une polarité explicite ! */
+            if (q_cpos < 0 && q_epos < 0) continue;
+            if ((q_cpos < 0 && c_cpos < 0) || (q_epos < 0 && c_epos < 0)) continue;
+            if (c_cpos < 0 && c_epos < 0 && c_only_pol == 0) continue;
+
+            /* Garde Ceteris Paribus : si une variable est tenue constante dans Q ou C, rejeter cette loi */
+            if ((q_cpos >= 0 && is_var_held_constant(q_norm, q_cpos, q_clen)) ||
+                (q_epos >= 0 && is_var_held_constant(q_norm, q_epos, q_elen)) ||
+                (c_cpos >= 0 && is_var_held_constant(c_norm, c_cpos, c_clen)) ||
+                (c_epos >= 0 && is_var_held_constant(c_norm, c_epos, c_elen))) {
+                continue;
+            }
+
+            /* Détection de la direction de cause (priorité à C s'il la modifie explicitement, sinon Q) */
+            int cdir = 0;
+            if (c_cpos >= 0) {
+                if (strcmp(L->law_id, "PHOTOSYNTH_LIGHT") == 0 && (strstr(c_norm, "shade") || strstr(c_norm, "ombre"))) cdir = -1;
+                else if (strcmp(L->law_id, "REAL_PURCHASING_POWER") == 0 && strstr(c_norm, "inflation")) cdir = +1;
+                else cdir = detect_local_dir_scoped(c_norm, c_cpos, c_clen, c_epos);
+            }
+            if (cdir == 0 && q_cpos >= 0) {
+                if (strcmp(L->law_id, "PHOTOSYNTH_LIGHT") == 0 && (strstr(q_norm, "shade") || strstr(q_norm, "ombre"))) cdir = -1;
+                else if (strcmp(L->law_id, "REAL_PURCHASING_POWER") == 0 && strstr(q_norm, "inflation")) cdir = +1;
+                else cdir = detect_local_dir_scoped(q_norm, q_cpos, q_clen, q_epos);
+            }
+
+            /* Détection de la direction d'effet (priorité à C s'il la modifie explicitement, sinon Q) */
+            int edir = 0;
+            if (c_epos >= 0) {
+                edir = detect_local_dir_scoped(c_norm, c_epos, c_elen, c_cpos);
+            }
+            if (edir == 0 && q_epos >= 0) {
+                edir = detect_local_dir_scoped(q_norm, q_epos, q_elen, q_cpos);
+            }
+
+            /* Cas choix purement directionnel ("increase" / "decrease" sans répéter le nom de variable) */
+            if (c_cpos < 0 && c_epos < 0 && c_only_pol != 0) {
+                if (cdir != 0 && edir == 0 && q_epos >= 0) edir = c_only_pol;
+                else if (edir != 0 && cdir == 0 && q_cpos >= 0) cdir = c_only_pol;
+            }
+
+            /* En mode QCM : EXIGER les deux polarités explicites (jamais de défaut silencieux!) */
+            if (cdir == 0 || edir == 0) continue;
+
+            /* Vérifier aussi que le choix lui-même a fourni au moins l'une des deux polarités */
+            int c_contrib = (c_cpos >= 0 && detect_local_dir_scoped(c_norm, c_cpos, c_clen, c_epos) != 0) ||
+                            (c_epos >= 0 && detect_local_dir_scoped(c_norm, c_epos, c_elen, c_cpos) != 0) ||
+                            (c_cpos < 0 && c_epos < 0 && c_only_pol != 0);
+            if (!c_contrib) continue;
+
+            int pred = (int)L->partial_sign * cdir;
+            int vote = (edir == pred) ? +1 : -1;
+            nets[k] += (float)vote;
+            out_scores[k].laws_matched++;
+            if (vote > 0) out_scores[k].laws_confirmed++;
+            else          out_scores[k].laws_refuted++;
+            if (!out_scores[k].top_law_id[0]) {
+                q_copy(out_scores[k].top_law_id, sizeof(out_scores[k].top_law_id), L->law_id);
+            }
+        }
+        out_scores[k].net_sign_score = nets[k];
+    }
+
+    float mean = 0.0f;
+    for (int k = 0; k < n_choices; k++) mean += nets[k];
+    mean /= (float)n_choices;
+
+    float max_abs = 0.0f;
+    for (int k = 0; k < n_choices; k++) {
+        float d = fabsf(nets[k] - mean);
+        if (d > max_abs) max_abs = d;
+    }
+    for (int k = 0; k < n_choices; k++) {
+        out_scores[k].contrasted_score = (max_abs > 0.01f) ? ((nets[k] - mean) / max_abs) : 0.0f;
+    }
+    return 0;
 }

@@ -175,13 +175,20 @@ static inline float df_rel_weight(uint8_t rel, int intent) {
 static inline float df_shard_gain(uint16_t sid) {
     switch (sid) {
         case 6:  return 1.25f; /* Physique & Logique */
+        case 95: return 1.25f; /* V12.2 ArXiv SVO (31.6k) */
+        case 96: return 1.25f; /* V12.1 Cathedrale SVO (9.3k) */
         case 7:  return 1.20f; /* Savoir Universel */
+        case 17: return 1.18f; /* Appris Zeros propre */
         case 5:  return 1.10f; /* Memoire Vivante */
         case 0:  return 1.05f; /* Coeur Identite */
+        case 8:  return 1.05f; /* Causal FR */
+        case 9:  return 1.00f; /* Nominal FR */
         case 4:  return 0.95f; /* Code AST */
         case 1:  return 0.85f; /* Exocerveau */
         case 3:  return 0.78f; /* Sciences / ArXiv / PubMed */
         case 2:  return 0.72f; /* ConceptNet */
+        case 97: return 0.00f; /* Lexique bilingue : réservé au CSR V12 */
+        case 98: return 0.00f; /* Ancien lexique bilingue */
         default: return 0.60f;
     }
 }

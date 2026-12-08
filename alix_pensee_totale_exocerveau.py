@@ -226,6 +226,138 @@ class AlixPenseeTotaleExocerveau:
             pass
         return ""
 
+    @staticmethod
+    def _enrich_choice_phrases(texts: List[str], c_disc_lists: List[List[str]]) -> List[List[str]]:
+        """Ajoute les syntagmes conceptuels 2-3 mots de chaque choix pour la résolution multi-mots CSR V12."""
+        out: List[List[str]] = []
+        for t, disc in zip(texts, c_disc_lists):
+            words = [w for w in re.findall(r"[a-zA-Z0-9]+", t.lower()) if len(w) >= 2 and w not in STOP_EN]
+            extra: List[str] = []
+            if 2 <= len(words) <= 3:
+                extra.append(" ".join(words))
+            elif len(words) >= 4:
+                for k in range(len(words) - 1):
+                    if words[k] in disc or words[k + 1] in disc:
+                        extra.append(f"{words[k]} {words[k + 1]}")
+                        if len(extra) >= 2:
+                            break
+            out.append(list(dict.fromkeys(extra + disc))[:6])
+        return out
+
+    def _choice_definition_signals(
+        self,
+        q: str,
+        texts: List[str],
+        c_disc_lists: List[List[str]],
+        is_neg: bool = False,
+    ) -> List[float]:
+        """V12.3 : Vérification bidirectionnelle Choix -> Définition (Pilier 15 Wiki + Pilier 17 Manuels) -> Question.
+        Actif uniquement sur les choix conceptuels (<= 6 mots médians, non numériques) : 0 LLM, 0 token.
+        """
+        n = len(texts)
+        zeros = [0.0] * n
+        if n < 2:
+            return zeros
+        # Garde conceptuelle : ignorer les choix numériques ou les longs paragraphes (> 10 mots médians)
+        word_lens = sorted(len(re.findall(r"[a-zA-Z0-9]+", t)) for t in texts)
+        med_len = word_lens[n // 2]
+        if med_len > 10:
+            return zeros
+        num_like = sum(1 for t in texts if re.match(r"^\s*[\$\-\+]?\d", t) and len(re.findall(r"[a-zA-Z]{4,}", t)) <= 1)
+        if num_like >= max(2, (n + 1) // 2):
+            return zeros
+
+        q_toks = set(tok_sci(q)) - STOP_EN
+        if len(q_toks) < 2:
+            return zeros
+
+        lex_raw = [0.0] * n
+        for i, t in enumerate(texts):
+            c_disc = c_disc_lists[i]
+            c_idf = self.base._rank_idf(c_disc, max_n=3) or c_disc[:3]
+            phrase_words = [w for w in re.findall(r"[a-z0-9]+", t.lower()) if len(w) >= 2]
+            content_words = [w for w in phrase_words if w not in STOP_EN]
+            phrase = " ".join(phrase_words) if 1 <= len(phrase_words) <= 4 and len(content_words) >= 1 else ""
+            c_phrase = " ".join(content_words) if 2 <= len(content_words) <= 3 else ""
+
+            passages: List[str] = []
+            # 1. Pilier 15 Wikipédia : titre exact/lead du concept-choix
+            if self.base.con_wiki is not None and (phrase or c_phrase):
+                try:
+                    rows = self.base.con_wiki.execute(
+                        "SELECT a.title, a.lead FROM wiki_fts f JOIN articles a ON a.id = f.rowid "
+                        "WHERE wiki_fts MATCH ? AND a.lang = 'en' ORDER BY bm25(wiki_fts, 10.0, 1.0) LIMIT 2",
+                        (f'"{phrase or c_phrase}"',),
+                    ).fetchall()
+                    for ti, ld in rows:
+                        til = ti.lower()
+                        if (phrase and phrase in til) or (c_phrase and c_phrase in til) or (
+                            len(c_idf) >= 2 and all(w in til for w in c_idf[:2])
+                        ):
+                            passages.append(f"{ti}. {ld[:900]}")
+                except Exception:
+                    pass
+
+            # 2. Pilier 17 Manuels (OpenStax / SciQ / QASC) : définition du concept-choix
+            if self.base.con_man is not None:
+                p17_qs: List[str] = []
+                if phrase and len(phrase) >= 4:
+                    p17_qs.append(f'"{phrase}"')
+                elif c_phrase and len(c_phrase) >= 5:
+                    p17_qs.append(f'"{c_phrase}"')
+                if len(c_idf) >= 2:
+                    p17_qs.append(f'"{c_idf[0]}" AND "{c_idf[1]}"')
+                elif c_idf and self.base.df_map.get(c_idf[0], 999999) < 4000:
+                    p17_qs.append(f'"{c_idf[0]}"')
+                for fq in p17_qs[:2]:
+                    try:
+                        rows = self.base.con_man.execute(
+                            "SELECT f.text FROM facts_fts ft JOIN facts f ON f.id = ft.rowid "
+                            "WHERE facts_fts MATCH ? AND f.source != 'BigBench_Logique' ORDER BY bm25(facts_fts) LIMIT 3",
+                            (fq,),
+                        ).fetchall()
+                        for (txt,) in rows:
+                            passages.append(txt[:900])
+                        if rows:
+                            break
+                    except Exception:
+                        pass
+
+            if not passages:
+                continue
+
+            best_s = 0.0
+            second_s = 0.0
+            c_set = set(c_disc)
+            for p in passages[:5]:
+                for s in re.split(r"(?<=[.!?])\s+", p):
+                    sc_txt = s.strip()
+                    if len(sc_txt) < 20 or len(sc_txt) > 380:
+                        continue
+                    s_low = sc_txt.lower()
+                    s_toks = set(tok_sci(sc_txt))
+                    q_hits = list(q_toks & s_toks)
+                    if not q_hits:
+                        continue
+                    c_hits = list(c_set & s_toks)
+                    sc = sum(self.base._idf_weight(w) for w in q_hits) / (math.sqrt(len(q_toks) + 1.0) * 5.0)
+                    if c_hits:
+                        sc *= 1.25
+                    sc *= self.base._local_negation_flip(s_low, q_hits, c_hits)
+                    if abs(sc) > abs(best_s):
+                        second_s = best_s
+                        best_s = sc
+                    elif abs(sc) > abs(second_s):
+                        second_s = sc
+            lex_raw[i] = best_s + 0.35 * second_s
+
+        mu = sum(lex_raw) / n
+        mx = max(abs(x - mu) for x in lex_raw)
+        if mx <= 0.04:
+            return zeros
+        sign = -1.0 if is_neg else 1.0
+        return [round(((x - mu) / (mx + 0.15)) * sign, 4) for x in lex_raw]
+
     # ------------------------------------------------------------------
     # PENSÉE TOTALE SUR UN PROBLÈME QCM (TOUS LES ORGANES RÉUNIS)
     # ------------------------------------------------------------------
@@ -412,12 +544,50 @@ class AlixPenseeTotaleExocerveau:
             if any(abs(v) > 0.01 for v in c_bonuses):
                 organes.append("C_Core_ChampDeductif_9M")
 
-        # Synthèse symbolique complète (Preuves IDF/FTS5 + Kernel Causal + QSIM + Shards + Champ Déductif gaté + ConceptNet + WordNet)
+        # 4c. V12.3 — CSR Algébrique 32 Atomes (`alix_think_csr.bin` : ArXiv 31.6k + Cathédrale 9.3k + Lexique FR<->EN 46.7k)
+        csr_bonuses = [0.0] * n
+        csr_gate = max(0.0, (0.65 - ev_margin) / 0.65) if n >= 2 else 0.0
+        if csr_gate > 0.05 and getattr(self.base, "c_core", None) is not None and domain != "wiki_fact" and q_idf:
+            c_enriched = self._enrich_choice_phrases(texts, c_disc_lists)
+            csr_bonuses, _ = self.base.c_core.score_csr_v12_qcm(
+                q_text=q,
+                q_terms=q_idf,
+                c_lists=c_enriched,
+                raw_choices=texts,
+            )
+            if any(abs(v) > 0.01 for v in csr_bonuses):
+                organes.append("C_Core_CSR_V12_32Atomes")
+
+        # 4d. V12.3 — Cartouche #10 QCM (Lois Quantitatives Multi-Dérivées avec pont strict Q <-> C_k)
+        q10_bonuses = [0.0] * n
+        if getattr(self.base, "c_core", None) is not None and domain != "wiki_fact":
+            q10_bonuses, _ = self.base.c_core.score_quant_qcm(q_text=q, choice_texts=texts)
+            if any(abs(v) > 0.01 for v in q10_bonuses):
+                organes.append("Cartouche10_LoisQuant_C99")
+
+        # 4e. V12.3 — Définition bidirectionnelle des choix-concepts (Pilier 15 Wiki + Pilier 17 Manuels)
+        #     Plein poids sur les concepts courts (<= 6 mots médians), gaté par marge sur les syntagmes moyens (7..10 mots).
+        cdef_bonuses = [0.0] * n
+        cdef_w = 0.65
+        if domain != "wiki_fact":
+            _med_w = sorted(len(re.findall(r"[a-zA-Z0-9]+", t)) for t in texts)[n // 2] if n > 0 else 99
+            if _med_w <= 6:
+                cdef_bonuses = self._choice_definition_signals(q, texts, c_disc_lists, is_neg=is_neg)
+            elif _med_w <= 10 and ev_margin < 0.70:
+                cdef_w = 0.60 * max(0.0, (0.70 - ev_margin) / 0.70)
+                cdef_bonuses = self._choice_definition_signals(q, texts, c_disc_lists, is_neg=is_neg)
+            if any(abs(v) > 0.01 for v in cdef_bonuses):
+                organes.append("Def_Bidirectionnelle_Choix_P15_P17")
+
+        # Synthèse symbolique complète (Preuves IDF/FTS5 + Kernel Causal + QSIM + Shards + CSR V12 + Cartouche #10 + Déf Choix + ConceptNet + WordNet)
         sym_vec = np.array([
             1.10 * float(k_bonuses[i])
             + 0.55 * float(qsim_bonuses[i])
             + 0.45 * float(-sh_bonuses[i] if is_neg else sh_bonuses[i])
             + (0.20 * c_gate) * float(-c_bonuses[i] if is_neg else c_bonuses[i])
+            + (0.30 * csr_gate) * float(-csr_bonuses[i] if is_neg else csr_bonuses[i])
+            + 1.80 * float(-q10_bonuses[i] if is_neg else q10_bonuses[i])
+            + cdef_w * float(cdef_bonuses[i])
             + 0.25 * float(-cn_bonuses[i] if is_neg else cn_bonuses[i])
             + float(wn_bonuses[i])
             for i in range(n)

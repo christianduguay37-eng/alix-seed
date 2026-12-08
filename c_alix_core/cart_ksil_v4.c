@@ -177,12 +177,34 @@ static int ksil_v4_open(AlixCartridge *self, const char *dir_path) {
     ctx->qpc_to_us = 1e6 / (double)freq.QuadPart;
     double t0 = now_us(ctx);
 
+    /* V12.3 : Charger manifeste_cerveau_v4.json s'il existe pour ignorer les vieux shards orphelins */
+    char *manifest_buf = NULL;
+    {
+        char mpath[MAX_PATH];
+        snprintf(mpath, sizeof(mpath), "%s\\manifeste_cerveau_v4.json", dir_path);
+        FILE *mf = fopen(mpath, "rb");
+        if (mf) {
+            fseek(mf, 0, SEEK_END);
+            long msz = ftell(mf);
+            if (msz > 0 && msz < 2 * 1024 * 1024) {
+                fseek(mf, 0, SEEK_SET);
+                manifest_buf = (char *)malloc((size_t)msz + 1);
+                if (manifest_buf) {
+                    size_t nr = fread(manifest_buf, 1, (size_t)msz, mf);
+                    manifest_buf[nr] = '\0';
+                }
+            }
+            fclose(mf);
+        }
+    }
+
     char pattern[MAX_PATH];
     snprintf(pattern, sizeof(pattern), "%s\\shard_*.bin", dir_path);
 
     WIN32_FIND_DATAA fd;
     HANDLE hFind = FindFirstFileA(pattern, &fd);
     if (hFind == INVALID_HANDLE_VALUE) {
+        free(manifest_buf);
         free(ctx);
         return -2;
     }
@@ -196,6 +218,12 @@ static int ksil_v4_open(AlixCartridge *self, const char *dir_path) {
         if (len - 4 >= sizeof(stem)) continue;
         memcpy(stem, fd.cFileName, len - 4);
         stem[len - 4] = '\0';
+
+        if (manifest_buf) {
+            char needle[140];
+            snprintf(needle, sizeof(needle), "\"%s\"", stem);
+            if (!strstr(manifest_buf, needle)) continue;
+        }
 
         char p_bin[MAX_PATH], p_ht[MAX_PATH], p_soff[MAX_PATH], p_str[MAX_PATH];
         snprintf(p_bin,  sizeof(p_bin),  "%s\\%s.bin",  dir_path, stem);
@@ -246,6 +274,7 @@ static int ksil_v4_open(AlixCartridge *self, const char *dir_path) {
     } while (FindNextFileA(hFind, &fd));
 
     FindClose(hFind);
+    free(manifest_buf);
 
     if (ctx->shard_count == 0) {
         free(ctx);
