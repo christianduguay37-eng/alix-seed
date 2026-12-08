@@ -175,6 +175,11 @@ static inline float df_rel_weight(uint8_t rel, int intent) {
 static inline float df_shard_gain(uint16_t sid) {
     switch (sid) {
         case 6:  return 1.25f; /* Physique & Logique */
+        case 90: return 1.28f; /* V13.0 GenericsKB-Best */
+        case 91: return 1.25f; /* V13.0 Wiki + Manuels SVO */
+        case 92: return 1.20f; /* V13.0 ATOMIC-2020 Causal */
+        case 93: return 1.28f; /* V13.0 GenericsKB-Best */
+        case 94: return 1.28f; /* V13.0 WordNet 3.1 complet */
         case 95: return 1.25f; /* V12.2 ArXiv SVO (31.6k) */
         case 96: return 1.25f; /* V12.1 Cathedrale SVO (9.3k) */
         case 7:  return 1.20f; /* Savoir Universel */

@@ -169,13 +169,16 @@ def _load_bilingual_nh_pairs() -> list[tuple[int, int]]:
 def main():
     t0 = time.perf_counter()
 
-    # 0. Lire les shard_ids actifs depuis manifeste_cerveau_v4.json (quarantaine LSM propre sous Windows)
+    # 0. Lire les stems actifs depuis manifeste_cerveau_v4.json (quarantaine LSM propre sous Windows)
+    active_stems = None
     active_sids = None
     if MANIFEST_PATH.exists():
         try:
             mf = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+            active_stems = {str(s["stem"]) for s in mf.get("shards", []) if int(s["shard_id"]) != 99 and s.get("stem")}
             active_sids = {int(s["shard_id"]) for s in mf.get("shards", []) if int(s["shard_id"]) != 99}
         except Exception:
+            active_stems = None
             active_sids = None
 
     # 1. Passe nœuds : construire table global_gid -> nh canonique pour unifier les shards !
@@ -191,12 +194,16 @@ def main():
         magic, sid, sflags, ncap, ecap, ncnt, ecnt, htcap = struct.unpack_from("<8sHHIIIII", data, 0)
         if magic != b"KSILSHD4" or sid == 99:
             continue
-        # Toujours charger `shard_nh[sid]` même pour les shards compactés/quarantinés encore verrouillés
-        # sur disque sous Windows : zéro arête prise, mais leurs GIDs sont désombrés vers le dense_id actif !
+        is_active = (
+            (active_stems is None or p.stem in active_stems)
+            and (active_sids is None or sid in active_sids)
+        )
+        # Ne jamais laisser un shard orphelin/quarantiné écraser `shard_nh[sid]` d'un shard actif !
         nodes = np.frombuffer(data, dtype=NOD_DT, count=ncnt, offset=64)
-        shard_nh[sid] = nodes["nh"].copy()
+        if is_active or sid not in shard_nh:
+            shard_nh[sid] = nodes["nh"].copy()
 
-        if active_sids is not None and sid not in active_sids:
+        if not is_active:
             continue
 
         if ecnt == 0:
@@ -234,6 +241,12 @@ def main():
         w = e_sub["weight"].astype(np.float32)
         if sid == 2:
             cf = np.full(len(w), 0.58, dtype=np.float32)
+        elif sid == 92:
+            cf = np.clip(w, 0.20, 0.68)  # ATOMIC-2020 sous les shards scientifiques
+        elif sid == 94:
+            cf = np.clip(w, 0.20, 0.72)  # WordNet 3.1 taxonomie sous les preuves causales
+        elif sid in (90, 93):
+            cf = np.clip(w, 0.20, 0.74)  # GenericsKB sous les shards scientifiques directs
         else:
             cf = np.clip(w, 0.20, 0.98)
 

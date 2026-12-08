@@ -58,7 +58,23 @@ DB_DIR = Path(r"C:\Alix\Modele_KSIL_Sans_Tokens\shards_cathedrale_v4")
 CN_DB = DB_DIR / "cathedrale_conceptnet_mit.db"
 ARXIV_DB = DB_DIR / "cathedrale_arxiv_souverain.db"
 SAV_DB = DB_DIR / "cathedrale_savoirs_structures.db"
+PROPS_DB = DB_DIR / "cathedrale_generics_atomic.db"
 GUT_DB = Path(r"C:\Alix\SAUVEGARDE_ALIX\Cerveau Alix\Cathedrale_du_Savoir_Universel\06_Temps_Profond_Gutenberg\gutenberg_souverain.db")
+
+_POS_DIR_POL = frozenset({
+    "increase", "increases", "increased", "increasing", "higher", "more", "faster", "longer",
+    "larger", "greater", "bigger", "warmer", "hotter", "stronger", "rise", "rises", "rising",
+    "expand", "expands", "expanding", "gain", "gains", "raise", "raises", "boost", "boosts",
+})
+_NEG_DIR_POL = frozenset({
+    "decrease", "decreases", "decreased", "decreasing", "lower", "less", "slower", "shorter",
+    "smaller", "fewer", "colder", "cooler", "weaker", "drop", "drops", "fall", "falls",
+    "shrink", "shrinks", "contract", "contracts", "lose", "loses", "reduce", "reduces", "reduced",
+})
+_NEG_DIR_LOCAL_RE = re.compile(
+    r"\b(?:not|never|no|neither|nor|cannot|can't|without|unlike|except|lacks|prevents|hindered)\b",
+    re.I,
+)
 
 for _p in (str(CERVEAU_DIR), str(CAP_DIR), str(UNIF_SRC)):
     if _p not in sys.path:
@@ -94,13 +110,17 @@ class AlixPenseeTotaleExocerveau:
         self.con_cn = sqlite3.connect(str(CN_DB), check_same_thread=False) if CN_DB.exists() else None
         self.con_arxiv = sqlite3.connect(str(ARXIV_DB), check_same_thread=False) if ARXIV_DB.exists() else None
         self.con_sav = sqlite3.connect(str(SAV_DB), check_same_thread=False) if SAV_DB.exists() else None
+        self.con_props = sqlite3.connect(str(PROPS_DB), check_same_thread=False) if PROPS_DB.exists() else None
+        if self.con_props is not None:
+            self.con_props.execute("PRAGMA cache_size=-65536;")
+            self.con_props.execute("PRAGMA temp_store=MEMORY;")
         self.con_gut = sqlite3.connect(str(GUT_DB), check_same_thread=False) if GUT_DB.exists() else None
 
         self.anubis_seuil = 1.25
 
     def close(self):
         self.base.close()
-        for c in (self.con_cn, self.con_arxiv, self.con_sav, self.con_gut):
+        for c in (self.con_cn, self.con_arxiv, self.con_sav, self.con_props, self.con_gut):
             if c is not None:
                 c.close()
 
@@ -358,6 +378,194 @@ class AlixPenseeTotaleExocerveau:
         sign = -1.0 if is_neg else 1.0
         return [round(((x - mu) / (mx + 0.15)) * sign, 4) for x in lex_raw]
 
+    @staticmethod
+    def _dir_polarity(words: List[str]) -> int:
+        p = sum(1 for w in words if w in _POS_DIR_POL)
+        m = sum(1 for w in words if w in _NEG_DIR_POL)
+        if p > m:
+            return 1
+        if m > p:
+            return -1
+        return 0
+
+    def _hypothesis_bm25_signals(
+        self,
+        q: str,
+        texts: List[str],
+        q_idf: List[str],
+        c_disc_lists: List[List[str]],
+        is_neg: bool = False,
+    ) -> Tuple[List[float], List[float], List[float]]:
+        """V13.0 : Vérification d'hypothèse conjointe BM25 (Q ∧ C_k) sur 2,33M documents locaux
+        (GenericsKB+ATOMIC 1,30M + Pilier 17 Manuels 638k + Pilier 15 Wikipédia 392k)
+        avec négation locale et alignement de polarité directionnelle strictement contrastif (0 LLM, 0 token).
+        """
+        n = len(texts)
+        zeros = [0.0] * n
+        if n < 2:
+            return zeros, zeros, zeros
+        num_like = sum(1 for t in texts if re.match(r"^\s*[\$\-\+]?\d", t) and len(re.findall(r"[a-zA-Z]{4,}", t)) <= 1)
+        if num_like >= max(2, (n + 1) // 2):
+            return zeros, zeros, zeros
+
+        def _fts_toks(terms: List[str], max_n: int) -> List[str]:
+            out: List[str] = []
+            for w in terms:
+                c = re.sub(r"[^a-z0-9]", "", w.lower())
+                if len(c) >= 3 and c not in (
+                    "and", "not", "near", "the", "for", "with", "that", "this", "from", "are", "was", "were", "have", "has"
+                ):
+                    if c not in out:
+                        out.append(c)
+                        if len(out) >= max_n:
+                            break
+            return out
+
+        q_ft = _fts_toks(q_idf, 5)
+        if not q_ft:
+            return zeros, zeros, zeros
+
+        q_toks_all = set(tok_sci(q)) - STOP_EN
+        pols = {self._dir_polarity(re.findall(r"[a-z]+", t.lower())) for t in texts}
+        contrastive = (1 in pols) and (-1 in pols)
+
+        gkb_raw = [0.0] * n
+        p17_raw = [0.0] * n
+        wiki_raw = [0.0] * n
+
+        for i, t in enumerate(texts):
+            c_disc = c_disc_lists[i]
+            c_idf = self.base._rank_idf(c_disc, max_n=4) or c_disc[:4]
+            c_ft = _fts_toks([w for w in c_idf if w not in q_ft], 3) or _fts_toks(c_idf, 3)
+            if not c_ft:
+                continue
+
+            cp = self._dir_polarity(re.findall(r"[a-z]+", t.lower())) if contrastive else 0
+            c_set = set(c_disc)
+            q_or = " OR ".join(f'"{w}"' for w in q_ft[:4])
+            c_or = " OR ".join(f'"{w}"' for w in c_ft[:3])
+            fq_joint = f"({q_or}) AND ({c_or})"
+
+            # 1. GenericsKB-Best + ATOMIC-2020 (1,30M propositions atomiques Porter-stemmed)
+            if self.con_props is not None:
+                try:
+                    rows = self.con_props.execute(
+                        "SELECT bm25(props_fts), p.score, p.sentence FROM props_fts f JOIN props p ON p.id = f.rowid "
+                        "WHERE props_fts MATCH ? ORDER BY bm25(props_fts) LIMIT 6",
+                        (fq_joint,),
+                    ).fetchall()
+                    s_sc: List[float] = []
+                    for bm, psc, sent in rows:
+                        sl = sent.lower()
+                        stoks = set(tok_sci(sent))
+                        qh = list(q_toks_all & stoks)
+                        ch = list(c_set & stoks)
+                        bm_pos = min(25.0, max(0.0, -float(bm)))
+                        cov_q = sum(self.base._idf_weight(w) for w in qh) / (math.sqrt(len(q_toks_all) + 1.0) * 6.0)
+                        cov_c = sum(self.base._idf_weight(w) for w in ch) / (math.sqrt(len(c_set) + 1.0) * 6.0)
+                        sc = (0.06 * bm_pos + cov_q + cov_c) * (0.70 + 0.30 * float(psc or 0.7))
+                        if qh and ch:
+                            sc *= self.base._local_negation_flip(sl, qh, ch)
+                        if cp != 0:
+                            sp = self._dir_polarity(re.findall(r"[a-z]+", sl))
+                            if sp != 0:
+                                if _NEG_DIR_LOCAL_RE.search(sl):
+                                    sp = -sp
+                                sc *= (1.35 if cp == sp else -0.65)
+                        s_sc.append(sc)
+                    if s_sc:
+                        s_sc.sort(key=lambda x: abs(x), reverse=True)
+                        val = s_sc[0] + (0.45 * s_sc[1] if len(s_sc) > 1 else 0.0) + (0.20 * s_sc[2] if len(s_sc) > 2 else 0.0)
+                        gkb_raw[i] = val if abs(val) >= 0.22 else 0.0
+                except Exception:
+                    pass
+
+            # 2. Pilier 17 Manuels (638k blocs OpenStax/SciQ/QASC/OpenPhi) — BM25 joint + phrase-preuve
+            if self.base.con_man is not None:
+                try:
+                    rows = self.base.con_man.execute(
+                        "SELECT bm25(facts_fts), f.text FROM facts_fts ft JOIN facts f ON f.id = ft.rowid "
+                        "WHERE facts_fts MATCH ? AND f.source != 'BigBench_Logique' ORDER BY bm25(facts_fts) LIMIT 4",
+                        (fq_joint,),
+                    ).fetchall()
+                    best_p = 0.0
+                    bm_acc = 0.0
+                    for idx_r, (bm, txt) in enumerate(rows):
+                        bm_pos = min(25.0, max(0.0, -float(bm)))
+                        if idx_r < 2:
+                            bm_acc += (1.0 if idx_r == 0 else 0.45) * 0.05 * bm_pos
+                        for sent in re.split(r"(?<=[.!?])\s+", txt[:1100]):
+                            if len(sent) < 20 or len(sent) > 360:
+                                continue
+                            sl = sent.lower()
+                            stoks = set(tok_sci(sent))
+                            qh = list(q_toks_all & stoks)
+                            ch = list(c_set & stoks)
+                            if not (qh and ch):
+                                continue
+                            sc = (
+                                sum(self.base._idf_weight(w) for w in qh) / (math.sqrt(len(q_toks_all) + 1.0) * 5.2)
+                                + sum(self.base._idf_weight(w) for w in ch) / (math.sqrt(len(c_set) + 1.0) * 5.2)
+                            )
+                            sc *= self.base._local_negation_flip(sl, qh, ch)
+                            if cp != 0:
+                                sp = self._dir_polarity(re.findall(r"[a-z]+", sl))
+                                if sp != 0:
+                                    if _NEG_DIR_LOCAL_RE.search(sl):
+                                        sp = -sp
+                                    sc *= (1.35 if cp == sp else -0.65)
+                            if abs(sc) > abs(best_p):
+                                best_p = sc
+                    p17_raw[i] = best_p + 0.35 * bm_acc
+                except Exception:
+                    pass
+
+            # 3. Pilier 15 Wikipédia EN (392k articles) — BM25 joint (Q ∧ C_k)
+            if self.base.con_wiki is not None:
+                try:
+                    rows = self.base.con_wiki.execute(
+                        "SELECT bm25(wiki_fts, 4.0, 1.0), a.title, a.lead FROM wiki_fts wf JOIN articles a ON a.id = wf.rowid "
+                        "WHERE wiki_fts MATCH ? AND a.lang = 'en' ORDER BY bm25(wiki_fts, 4.0, 1.0) LIMIT 3",
+                        (fq_joint,),
+                    ).fetchall()
+                    best_w = 0.0
+                    for _bm, ti, ld in rows:
+                        for sent in re.split(r"(?<=[.!?])\s+", f"{ti}. {ld[:900]}"):
+                            if len(sent) < 20 or len(sent) > 360:
+                                continue
+                            sl = sent.lower()
+                            stoks = set(tok_sci(sent))
+                            qh = list(q_toks_all & stoks)
+                            ch = list(c_set & stoks)
+                            if not (qh and ch):
+                                continue
+                            sc = (
+                                sum(self.base._idf_weight(w) for w in qh) / (math.sqrt(len(q_toks_all) + 1.0) * 5.5)
+                                + sum(self.base._idf_weight(w) for w in ch) / (math.sqrt(len(c_set) + 1.0) * 5.5)
+                            )
+                            sc *= self.base._local_negation_flip(sl, qh, ch)
+                            if cp != 0:
+                                sp = self._dir_polarity(re.findall(r"[a-z]+", sl))
+                                if sp != 0:
+                                    if _NEG_DIR_LOCAL_RE.search(sl):
+                                        sp = -sp
+                                    sc *= (1.35 if cp == sp else -0.65)
+                            if abs(sc) > abs(best_w):
+                                best_w = sc
+                    wiki_raw[i] = best_w
+                except Exception:
+                    pass
+
+        def _norm_c(arr: List[float]) -> List[float]:
+            mu = sum(arr) / n
+            mx = max(abs(x - mu) for x in arr)
+            if mx <= 0.04:
+                return [0.0] * n
+            sgn = -1.0 if is_neg else 1.0
+            return [round(((x - mu) / (mx + 0.15)) * sgn, 4) for x in arr]
+
+        return _norm_c(gkb_raw), _norm_c(p17_raw), _norm_c(wiki_raw)
+
     # ------------------------------------------------------------------
     # PENSÉE TOTALE SUR UN PROBLÈME QCM (TOUS LES ORGANES RÉUNIS)
     # ------------------------------------------------------------------
@@ -579,7 +787,21 @@ class AlixPenseeTotaleExocerveau:
             if any(abs(v) > 0.01 for v in cdef_bonuses):
                 organes.append("Def_Bidirectionnelle_Choix_P15_P17")
 
-        # Synthèse symbolique complète (Preuves IDF/FTS5 + Kernel Causal + QSIM + Shards + CSR V12 + Cartouche #10 + Déf Choix + ConceptNet + WordNet)
+        # 4f. V13.0 — Vérification d'hypothèse conjointe BM25 (Q ∧ C_k) sur 2,33M documents locaux
+        #     (Pilier 17 Manuels 638k > GenericsKB+ATOMIC 1,30M > Pilier 15 Wikipédia 392k + polarité contrastive)
+        gkb_hyp, p17_hyp, wiki_hyp = [0.0] * n, [0.0] * n, [0.0] * n
+        if domain != "wiki_fact" and q_idf:
+            gkb_hyp, p17_hyp, wiki_hyp = self._hypothesis_bm25_signals(
+                q=q, texts=texts, q_idf=q_idf, c_disc_lists=c_disc_lists, is_neg=is_neg
+            )
+            if any(abs(v) > 0.01 for v in gkb_hyp):
+                organes.append("GenericsKB_ATOMIC_1.3M_BM25")
+            if any(abs(v) > 0.01 for v in p17_hyp):
+                organes.append("Pilier17_Hypothese_Jointe_BM25")
+            if any(abs(v) > 0.01 for v in wiki_hyp):
+                organes.append("Pilier15_Hypothese_Jointe_BM25")
+
+        # Synthèse symbolique complète (Preuves IDF/FTS5 + Kernel Causal + QSIM + Shards + CSR V13 1.47M + Cartouche #10 + Déf Choix + Hypothèse Jointe 2.33M + ConceptNet + WordNet)
         sym_vec = np.array([
             1.10 * float(k_bonuses[i])
             + 0.55 * float(qsim_bonuses[i])
@@ -588,6 +810,9 @@ class AlixPenseeTotaleExocerveau:
             + (0.30 * csr_gate) * float(-csr_bonuses[i] if is_neg else csr_bonuses[i])
             + 1.80 * float(-q10_bonuses[i] if is_neg else q10_bonuses[i])
             + cdef_w * float(cdef_bonuses[i])
+            + 0.95 * float(p17_hyp[i])
+            + 0.65 * float(gkb_hyp[i])
+            + 0.60 * float(wiki_hyp[i])
             + 0.25 * float(-cn_bonuses[i] if is_neg else cn_bonuses[i])
             + float(wn_bonuses[i])
             for i in range(n)

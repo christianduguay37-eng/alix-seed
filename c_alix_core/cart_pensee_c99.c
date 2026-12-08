@@ -864,9 +864,16 @@ ALIX_API int alix_engine_think(
             if (cc_sz[i] > max_cc) max_cc = cc_sz[i];
         }
     }
-    int disconnected_islands = (n_anc >= 5 && n_cc >= 2 && max_cc <= 2);
+    int subj_cc = 0;
+    if ((cov_mask & 1u) && n_anc > 0) {
+        int r0 = 0;
+        while (uf[r0] != r0) r0 = uf[r0];
+        subj_cc = cc_sz[r0];
+    }
+    int disconnected_islands = (n_anc >= 5 && n_cc >= 2 && (max_cc <= 2 || (subj_cc > 0 && subj_cc <= 2)));
 
     int head0_cov = (cov_mask & 1u) != 0u;
+    int head01_cov = (cov_mask & 3u) != 0u;
     int lone_taxonomic_on_cause = 0;
     if (intent_id == 1 && n_disjoint == 1 && n_vpaths > 0) {
         uint8_t ca = vpaths[0].comp_atom;
@@ -874,14 +881,15 @@ ALIX_API int alix_engine_think(
             lone_taxonomic_on_cause = 1;
         }
     }
-    int g9_incoherent_leak = disconnected_islands ||
+    int orphan_subject_rich = (n_anc >= 5 && n_cov_anc <= 2 && !head01_cov);
+    int g9_incoherent_leak = disconnected_islands || orphan_subject_rich ||
                              (n_anc >= 4 && n_disjoint == 1 && n_cov_anc <= 2 &&
                               (!head0_cov || max_span <= 1 || (n_anc >= 5 && lone_taxonomic_on_cause)));
 
-    /* Garde G10 Anti-Bigrammes Composés (V12.0) : sur une question riche (>= 4 ancres),
-     * si AUCUN chemin ne traverse au moins 2 ancres de portée (`max_span <= 1`, ex. uniquement
-     * `carbon -- dioxide` ou `magnetic -- fields`), on refuse le VERDICT (plafonné à HYPOTHESE) ! */
-    int bigram_only_cap = (n_anc >= 4 && max_span <= 1);
+    /* Garde G10 Anti-Bigrammes Composés (V12.0/V13.0) : sur une question riche (>= 4 ancres),
+     * si AUCUN chemin ne traverse au moins 2 ancres de portée (`max_span <= 1`) ET que les chemins
+     * ne forment pas une chaîne connexe d'au moins 3 ancres (`max_cc <= 2`), on plafonne à HYPOTHESE ! */
+    int bigram_only_cap = (n_anc >= 4 && max_span <= 1 && max_cc <= 2);
 
     if (unknown_named_entity || g9_incoherent_leak) {
         out_report->verdict_code   = 0;
@@ -949,6 +957,11 @@ ALIX_API int alix_engine_think(
  * ============================================================================== */
 static inline float csr_qcm_shard_w(uint8_t sh) {
     switch (sh) {
+        case 90: return 1.38f; /* V13.0 GenericsKB-Best (81k aretes propres) */
+        case 91: return 1.35f; /* V13.0 Wiki EN + Manuels + Savoirs SVO */
+        case 92: return 1.28f; /* V13.0 ATOMIC-2020 Causal & Narratif */
+        case 93: return 1.38f; /* V13.0 GenericsKB-Best (1.02M faits) */
+        case 94: return 1.38f; /* V13.0 WordNet 3.1 complet (162k aretes) */
         case 95: return 1.35f; /* V12.2 ArXiv SVO (31.6k) */
         case 96: return 1.35f; /* V12.1 Cathedrale SVO (9.3k) */
         case 6:  return 1.35f; /* Physique & Logique */
