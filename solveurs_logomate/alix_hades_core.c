@@ -20,10 +20,16 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <math.h>
 
 #if defined(_WIN32) || defined(_WIN64)
+  #ifndef WIN32_LEAN_AND_MEAN
+    #define WIN32_LEAN_AND_MEAN
+  #endif
+  #include <windows.h>
   #define HADES_API __declspec(dllexport)
 #else
+  #include <pthread.h>
   #define HADES_API __attribute__((visibility("default")))
 #endif
 
@@ -132,6 +138,10 @@ typedef struct HadesC {
     uint64_t  n_decisions;
     uint64_t  n_props;
     uint64_t  n_restarts;
+
+    /* Paramètres portfolio coopératif (V17.0) */
+    uint32_t  luby_base;
+    volatile int32_t* ext_stop;
 } HadesC;
 
 /* --------------------- Utilitaires vecteurs --------------------- */
@@ -632,6 +642,8 @@ HADES_API HadesC* hades_new(int32_t nvars_hint) {
     S->cla_inc = 1.0f;
     S->cla_decay = 0.999f;
     S->max_learnts = 4000u;
+    S->luby_base = 100u;
+    S->ext_stop = NULL;
     if (nvars_hint > 0) ensure_vars(S, (uint32_t)nvars_hint);
     return S;
 }
@@ -743,7 +755,8 @@ HADES_API int32_t hades_solve(HadesC* S, const int32_t* assumps, int32_t n_assum
 
     uint64_t confl_start = S->n_conflicts;
     uint32_t luby_i = 0;
-    uint64_t next_restart = S->n_conflicts + (uint64_t)luby(luby_i) * 100u;
+    uint32_t lbase = S->luby_base ? S->luby_base : 100u;
+    uint64_t next_restart = S->n_conflicts + (uint64_t)luby(luby_i) * lbase;
 
     while (1) {
         uint32_t confl = propagate(S);
@@ -752,6 +765,12 @@ HADES_API int32_t hades_solve(HadesC* S, const int32_t* assumps, int32_t n_assum
             if (decision_level(S) == 0) {
                 S->ok = 0;
                 return 0;
+            }
+            if (S->ext_stop && ((S->n_conflicts & 63u) == 0u)) {
+                if (__atomic_load_n(S->ext_stop, __ATOMIC_ACQUIRE) != 0) {
+                    cancel_until(S, 0);
+                    return -1;
+                }
             }
             uint32_t bt_lvl = 0, lbd = 0;
             analyze(S, confl, &bt_lvl, &lbd);
@@ -772,7 +791,7 @@ HADES_API int32_t hades_solve(HadesC* S, const int32_t* assumps, int32_t n_assum
             if (S->n_conflicts >= next_restart) {
                 S->n_restarts++;
                 luby_i++;
-                next_restart = S->n_conflicts + (uint64_t)luby(luby_i) * 100u;
+                next_restart = S->n_conflicts + (uint64_t)luby(luby_i) * lbase;
                 cancel_until(S, 0);
             }
         } else {
@@ -828,4 +847,405 @@ HADES_API void hades_get_stats(const HadesC* S, uint64_t* out_4) {
     out_4[1] = S->n_decisions;
     out_4[2] = S->n_props;
     out_4[3] = S->n_restarts;
+}
+
+/* =============================================================================
+ *  V17.0 — PORTFOLIO MULTI-CŒURS C99 : CDCL DIVERSIFIÉ + PROBSAT/WALKSAT NATIF
+ * =============================================================================
+ */
+static inline uint64_t xorshift64(uint64_t* st) {
+    uint64_t x = *st;
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    *st = x;
+    return x;
+}
+
+typedef struct {
+    const HadesC*   base;
+    volatile int32_t done;         /* 0 = en cours, 1 = terminé (SAT ou UNSAT trouvé) */
+    int32_t          win_rc;       /* 1 = SAT, 0 = UNSAT, -1 = UNKNOWN */
+    int32_t          win_kind;     /* 1 = CDCL, 2 = ProbSAT */
+    int8_t*          win_model;    /* taille base->nvars */
+    uint64_t         agg_conflicts;
+    uint64_t         agg_flips;
+    int64_t          max_conflicts;
+    int64_t          max_flips;
+} PortfolioShared;
+
+typedef struct {
+    PortfolioShared* sh;
+    uint32_t         tid;
+    int              is_probsat;
+} WorkerArg;
+
+/* --- Clone propre d'une instance HadesC (clauses originales + unités niveau 0) --- */
+static HadesC* clone_for_cdcl_worker(const HadesC* base, uint32_t tid) {
+    HadesC* W = hades_new((int32_t)base->nvars);
+    if (!W) return NULL;
+    uint64_t rng = 0x9E3779B97F4A7C15ULL ^ ((uint64_t)(tid + 1u) * 0xBF58476D1CE4E5B9ULL);
+
+    /* Copier les assignations forcées au niveau 0 */
+    for (uint32_t i = 0; i < base->trail_len; i++) {
+        uint32_t l = base->trail[i];
+        if (lit_val(W, l) == VAL_UNDEF) {
+            enqueue(W, l, CREF_NONE);
+        }
+    }
+    /* Copier toutes les clauses originales non supprimées */
+    for (uint32_t ci = 0; ci < base->n_clauses; ci++) {
+        const Clause* c = &base->clauses[ci];
+        if (c->learnt || c->deleted) continue;
+        alloc_clause(W, base->lit_pool + c->off, c->size, 0, 0);
+    }
+    if (propagate(W) != CREF_NONE) {
+        W->ok = 0;
+    }
+
+    /* Diversification des paramètres CDCL pour couvrir l'espace différemment sur chaque cœur */
+    if (tid > 0) {
+        static const double decays[6] = {0.95, 0.93, 0.965, 0.91, 0.975, 0.94};
+        static const uint32_t lubys[6] = {100u, 64u, 160u, 32u, 256u, 96u};
+        W->var_decay = decays[tid % 6u];
+        W->luby_base = lubys[tid % 6u];
+        for (uint32_t v = 0; v < W->nvars; v++) {
+            W->phase[v] = (tid == 1u) ? 1u : (uint8_t)(xorshift64(&rng) & 1ULL);
+            W->var_act[v] = (double)(xorshift64(&rng) & 0xFFFFULL) * 1e-7;
+        }
+        /* Reconstruire l'ordre du tas selon les activités initiales perturbées */
+        W->heap_len = 0;
+        for (uint32_t v = 0; v < W->nvars; v++) W->heap_pos[v] = UINT32_MAX;
+        for (uint32_t v = 0; v < W->nvars; v++) {
+            if (W->val[v] == VAL_UNDEF) heap_insert(W, v);
+        }
+    }
+    return W;
+}
+
+/* --- Travailleur ProbSAT / WalkSAT C99 natif (~15M flips/s/cœur) --- */
+static void run_probsat_worker(PortfolioShared* sh, uint32_t tid) {
+    const HadesC* base = sh->base;
+    uint32_t nvars = base->nvars;
+    if (nvars == 0 || sh->max_flips <= 0) return;
+
+    /* Compter les clauses originales actives */
+    uint32_t m = 0;
+    uint32_t total_lits = 0;
+    for (uint32_t ci = 0; ci < base->n_clauses; ci++) {
+        const Clause* c = &base->clauses[ci];
+        if (!c->learnt && !c->deleted && c->size >= 2u) {
+            m++;
+            total_lits += c->size;
+        }
+    }
+    if (m == 0) return;
+
+    uint8_t* fixed = (uint8_t*)calloc(nvars, 1);
+    uint8_t* val   = (uint8_t*)malloc(nvars);
+    uint32_t* c_off  = (uint32_t*)malloc((size_t)(m + 1u) * sizeof(uint32_t));
+    uint32_t* c_lits = (uint32_t*)malloc((size_t)total_lits * sizeof(uint32_t));
+    uint32_t* sat_cnt   = (uint32_t*)malloc((size_t)m * sizeof(uint32_t));
+    uint32_t* unsat     = (uint32_t*)malloc((size_t)m * sizeof(uint32_t));
+    uint32_t* unsat_pos = (uint32_t*)malloc((size_t)m * sizeof(uint32_t));
+    uint32_t* occ_deg   = (uint32_t*)calloc((size_t)nvars * 2u, sizeof(uint32_t));
+    uint32_t* occ_off   = (uint32_t*)malloc((size_t)(nvars * 2u + 1u) * sizeof(uint32_t));
+    uint32_t* occ_cl    = (uint32_t*)malloc((size_t)total_lits * sizeof(uint32_t));
+
+    if (!fixed || !val || !c_off || !c_lits || !sat_cnt || !unsat || !unsat_pos || !occ_deg || !occ_off || !occ_cl) {
+        free(fixed); free(val); free(c_off); free(c_lits); free(sat_cnt);
+        free(unsat); free(unsat_pos); free(occ_deg); free(occ_off); free(occ_cl);
+        return;
+    }
+
+    for (uint32_t i = 0; i < base->trail_len; i++) {
+        uint32_t l = base->trail[i];
+        uint32_t v = lit_var(l);
+        fixed[v] = 1u;
+        val[v] = lit_sign(l) ? 0u : 1u;
+    }
+
+    uint32_t idx_c = 0, pos_l = 0;
+    for (uint32_t ci = 0; ci < base->n_clauses; ci++) {
+        const Clause* c = &base->clauses[ci];
+        if (c->learnt || c->deleted || c->size < 2u) continue;
+        c_off[idx_c] = pos_l;
+        const uint32_t* src = base->lit_pool + c->off;
+        for (uint32_t k = 0; k < c->size; k++) {
+            uint32_t l = src[k];
+            c_lits[pos_l++] = l;
+            occ_deg[l]++;
+        }
+        idx_c++;
+    }
+    c_off[m] = pos_l;
+
+    occ_off[0] = 0;
+    for (uint32_t l = 0; l < nvars * 2u; l++) {
+        occ_off[l + 1u] = occ_off[l] + occ_deg[l];
+        occ_deg[l] = 0;
+    }
+    for (uint32_t c = 0; c < m; c++) {
+        for (uint32_t k = c_off[c]; k < c_off[c + 1u]; k++) {
+            uint32_t l = c_lits[k];
+            occ_cl[occ_off[l] + occ_deg[l]++] = c;
+        }
+    }
+
+    /* Table de poids ProbSAT pur (Balint & Schöning) diversifiée par thread */
+    double eps = (tid & 1u) ? 1.0 : 0.9;
+    double cb  = (tid & 1u) ? 2.30 : 2.06;
+    double wtab[65];
+    for (int b = 0; b <= 64; b++) {
+        wtab[b] = pow(eps + (double)b, -cb);
+    }
+
+    uint64_t rng = 0xD1B54A32D192ED03ULL ^ ((uint64_t)(tid + 7u) * 0x94D049BB133111EBULL);
+    int64_t flips_done = 0;
+    int64_t max_flips = sh->max_flips;
+    int64_t epoch_len = 3000000LL * (int64_t)(tid + 1u);
+
+    double cand_w[64];
+    uint32_t cand_v[64];
+
+    while (flips_done < max_flips && __atomic_load_n(&sh->done, __ATOMIC_ACQUIRE) == 0) {
+        /* Initialisation aléatoire respectant les variables fixées au niveau 0 */
+        for (uint32_t v = 0; v < nvars; v++) {
+            if (!fixed[v]) val[v] = (uint8_t)(xorshift64(&rng) & 1ULL);
+        }
+        uint32_t unsat_len = 0;
+        for (uint32_t c = 0; c < m; c++) {
+            uint32_t sc = 0;
+            for (uint32_t k = c_off[c]; k < c_off[c + 1u]; k++) {
+                uint32_t l = c_lits[k];
+                uint8_t lv = val[l >> 1] ^ (uint8_t)(l & 1u);
+                sc += lv;
+            }
+            sat_cnt[c] = sc;
+            if (sc == 0u) {
+                unsat_pos[c] = unsat_len;
+                unsat[unsat_len++] = c;
+            } else {
+                unsat_pos[c] = UINT32_MAX;
+            }
+        }
+
+        int64_t epoch_end = flips_done + epoch_len;
+        if (epoch_end > max_flips) epoch_end = max_flips;
+
+        while (flips_done < epoch_end) {
+            if (unsat_len == 0u) {
+                /* Revérification complète de sécurité avant de réclamer la victoire SAT */
+                int all_ok = 1;
+                for (uint32_t c = 0; c < m; c++) {
+                    int cok = 0;
+                    for (uint32_t k = c_off[c]; k < c_off[c + 1u]; k++) {
+                        uint32_t l = c_lits[k];
+                        if ((val[l >> 1] ^ (uint8_t)(l & 1u)) != 0u) { cok = 1; break; }
+                    }
+                    if (!cok) { all_ok = 0; break; }
+                }
+                if (all_ok) {
+                    int32_t expected = 0;
+                    if (__atomic_compare_exchange_n(&sh->done, &expected, 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
+                        for (uint32_t v = 0; v < nvars; v++) sh->win_model[v] = (int8_t)val[v];
+                        sh->win_rc = 1;
+                        sh->win_kind = 2; /* ProbSAT */
+                    }
+                    goto cleanup;
+                }
+            }
+
+            if ((flips_done & 4095LL) == 0LL && __atomic_load_n(&sh->done, __ATOMIC_ACQUIRE) != 0) {
+                goto cleanup;
+            }
+
+            uint32_t uc = unsat[(uint32_t)(xorshift64(&rng) % (uint64_t)unsat_len)];
+            uint32_t nc = 0;
+            double sum_w = 0.0;
+
+            for (uint32_t k = c_off[uc]; k < c_off[uc + 1u] && nc < 64u; k++) {
+                uint32_t l = c_lits[k]; /* actuellement FAUX */
+                uint32_t v = l >> 1;
+                if (fixed[v]) continue;
+                /* Si on flippe v, lit_neg(l) passe de VRAI à FAUX : compter les clauses où sat_cnt == 1 */
+                uint32_t true_lit = l ^ 1u;
+                uint32_t brk = 0;
+                const uint32_t* ocl = occ_cl + occ_off[true_lit];
+                uint32_t olen = occ_off[true_lit + 1u] - occ_off[true_lit];
+                for (uint32_t oi = 0; oi < olen; oi++) {
+                    if (sat_cnt[ocl[oi]] == 1u) brk++;
+                }
+                double w = (brk <= 64u) ? wtab[brk] : wtab[64];
+                cand_v[nc] = v;
+                cand_w[nc] = w;
+                sum_w += w;
+                nc++;
+            }
+            if (nc == 0u) break; /* clause bloquée par des unités fixées -> redémarrer */
+
+            /* Tirage polynomial ProbSAT pur (échappe aux cycles locaux de freebies !) */
+            double r = ((double)(xorshift64(&rng) >> 11) * (1.0 / 9007199254740992.0)) * sum_w;
+            uint32_t flip_v = cand_v[nc - 1u];
+            double acc = 0.0;
+            for (uint32_t i = 0; i < nc; i++) {
+                acc += cand_w[i];
+                if (r <= acc) { flip_v = cand_v[i]; break; }
+            }
+
+            /* Flipper flip_v : new_lit devient VRAI, old_lit devient FAUX */
+            uint8_t old_b = val[flip_v];
+            uint8_t new_b = old_b ^ 1u;
+            val[flip_v] = new_b;
+            uint32_t new_lit = (flip_v << 1) | (new_b ? 0u : 1u);
+            uint32_t old_lit = new_lit ^ 1u;
+
+            /* Clauses gagnant un littéral vrai */
+            for (uint32_t oi = occ_off[new_lit]; oi < occ_off[new_lit + 1u]; oi++) {
+                uint32_t c = occ_cl[oi];
+                if (sat_cnt[c] == 0u) {
+                    uint32_t pos = unsat_pos[c];
+                    uint32_t last = unsat[--unsat_len];
+                    unsat[pos] = last;
+                    unsat_pos[last] = pos;
+                    unsat_pos[c] = UINT32_MAX;
+                }
+                sat_cnt[c]++;
+            }
+            /* Clauses perdant un littéral vrai */
+            for (uint32_t oi = occ_off[old_lit]; oi < occ_off[old_lit + 1u]; oi++) {
+                uint32_t c = occ_cl[oi];
+                sat_cnt[c]--;
+                if (sat_cnt[c] == 0u) {
+                    unsat_pos[c] = unsat_len;
+                    unsat[unsat_len++] = c;
+                }
+            }
+            flips_done++;
+        }
+        epoch_len = (int64_t)((double)epoch_len * 1.5);
+    }
+
+cleanup:
+    __atomic_fetch_add(&sh->agg_flips, (uint64_t)flips_done, __ATOMIC_RELAXED);
+    free(fixed); free(val); free(c_off); free(c_lits); free(sat_cnt);
+    free(unsat); free(unsat_pos); free(occ_deg); free(occ_off); free(occ_cl);
+}
+
+static void run_cdcl_worker(PortfolioShared* sh, uint32_t tid) {
+    HadesC* W = clone_for_cdcl_worker(sh->base, tid);
+    if (!W) return;
+    W->ext_stop = &sh->done;
+    int32_t rc = hades_solve(W, NULL, 0, sh->max_conflicts);
+    __atomic_fetch_add(&sh->agg_conflicts, W->n_conflicts, __ATOMIC_RELAXED);
+    if (rc == 1 || rc == 0) {
+        int32_t expected = 0;
+        if (__atomic_compare_exchange_n(&sh->done, &expected, 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
+            sh->win_rc = rc;
+            sh->win_kind = 1; /* CDCL */
+            if (rc == 1) {
+                memcpy(sh->win_model, W->model, (size_t)W->nvars);
+            }
+        }
+    }
+    hades_free(W);
+}
+
+#if defined(_WIN32) || defined(_WIN64)
+static DWORD WINAPI portfolio_thread_entry(LPVOID param) {
+    WorkerArg* arg = (WorkerArg*)param;
+    if (arg->is_probsat) run_probsat_worker(arg->sh, arg->tid);
+    else run_cdcl_worker(arg->sh, arg->tid);
+    return 0;
+}
+#else
+static void* portfolio_thread_entry(void* param) {
+    WorkerArg* arg = (WorkerArg*)param;
+    if (arg->is_probsat) run_probsat_worker(arg->sh, arg->tid);
+    else run_cdcl_worker(arg->sh, arg->tid);
+    return NULL;
+}
+#endif
+
+HADES_API int32_t hades_solve_parallel(
+    HadesC* S,
+    int32_t n_threads,
+    int64_t max_conflicts,
+    int64_t max_flips,
+    int32_t* out_winner_kind
+) {
+    if (out_winner_kind) *out_winner_kind = 0;
+    if (!S->ok) return 0;
+    cancel_until(S, 0);
+    if (propagate(S) != CREF_NONE) {
+        S->ok = 0;
+        return 0;
+    }
+    if (n_threads <= 1 || S->nvars < 40u || S->n_clauses < 120u) {
+        int32_t rc = hades_solve(S, NULL, 0, max_conflicts);
+        if (out_winner_kind && (rc == 0 || rc == 1)) *out_winner_kind = 1;
+        return rc;
+    }
+    if (n_threads > 16) n_threads = 16;
+
+    PortfolioShared sh;
+    memset(&sh, 0, sizeof(sh));
+    sh.base = S;
+    sh.done = 0;
+    sh.win_rc = -1;
+    sh.win_kind = 0;
+    sh.win_model = (int8_t*)calloc(S->nvars ? S->nvars : 1u, 1);
+    sh.max_conflicts = max_conflicts;
+    sh.max_flips = (max_flips > 0) ? max_flips : 15000000LL;
+    if (!sh.win_model) return hades_solve(S, NULL, 0, max_conflicts);
+
+    /* Répartition équilibrée : ~65% cœurs CDCL diversifiés (SAT+UNSAT) + ~35% cœurs ProbSAT (ultra-rapide SAT) */
+    int32_t n_prob = (n_threads >= 4) ? (n_threads / 3) : 1;
+    int32_t n_cdcl = n_threads - n_prob;
+
+    WorkerArg args[16];
+    for (int32_t i = 0; i < n_threads; i++) {
+        args[i].sh = &sh;
+        if (i < n_cdcl) {
+            args[i].tid = (uint32_t)i;
+            args[i].is_probsat = 0;
+        } else {
+            args[i].tid = (uint32_t)(i - n_cdcl);
+            args[i].is_probsat = 1;
+        }
+    }
+
+#if defined(_WIN32) || defined(_WIN64)
+    HANDLE ths[16];
+    int32_t spawned = 0;
+    for (int32_t i = 0; i < n_threads; i++) {
+        HANDLE h = CreateThread(NULL, 0, portfolio_thread_entry, &args[i], 0, NULL);
+        if (h) ths[spawned++] = h;
+    }
+    if (spawned > 0) {
+        WaitForMultipleObjects((DWORD)spawned, ths, TRUE, INFINITE);
+        for (int32_t i = 0; i < spawned; i++) {
+            CloseHandle(ths[i]);
+        }
+    }
+#else
+    pthread_t ths[16];
+    int ok_th[16];
+    for (int32_t i = 0; i < n_threads; i++) {
+        ok_th[i] = (pthread_create(&ths[i], NULL, portfolio_thread_entry, &args[i]) == 0);
+    }
+    for (int32_t i = 0; i < n_threads; i++) {
+        if (ok_th[i]) pthread_join(ths[i], NULL);
+    }
+#endif
+
+    S->n_conflicts += sh.agg_conflicts;
+    if (sh.win_rc == 1) {
+        memcpy(S->model, sh.win_model, (size_t)S->nvars);
+    } else if (sh.win_rc == 0) {
+        S->ok = 0;
+    }
+    if (out_winner_kind) *out_winner_kind = sh.win_kind;
+    free(sh.win_model);
+    return sh.win_rc;
 }

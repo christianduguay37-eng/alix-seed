@@ -127,9 +127,9 @@ class AlixPenseeTotaleExocerveau:
             df_map=self.base.df_map,
         )
 
-        # V16.0 — Logomate : organes formels exacts (Hadès CDCL(T), Poséidon Simplexe, SymPy/Logique)
-        #          en tête de la colonne vertébrale Arborescence V15.2 (n'affecte pas la voie QCM).
-        self.logomate = AlixLogomate(arborescence=self.arborescence)
+        # V17.0 — Fusion totale zéro-silo : `self.arborescence` et `self.logomate` partagent
+        # la même colonne vertébrale unique (Compilateur NL->Formel + Mémoire SHA-256 + Hadès C99 8T + Causalité +/-).
+        self.logomate = self.arborescence.logomate
 
         self.anubis_seuil = 1.25
 
@@ -141,8 +141,18 @@ class AlixPenseeTotaleExocerveau:
             if c is not None:
                 c.close()
 
+    def penser(self, enonce: str, hypotheses: Optional[List[str]] = None) -> Dict[str, Any]:
+        """
+        Point d'entrée maître V17.0 (zéro silo) :
+        une seule porte pour les problèmes formels en langage naturel, la combinatoire C99,
+        la dynamique causale signée (+/-), l'entonnoir de Shannon et l'arbitrage QCM.
+        """
+        if hypotheses:
+            return self.penser_arborescence(enonce=enonce, hypotheses=hypotheses)
+        return self.penser_arborescence(enonce=enonce, hypotheses=None)
+
     def penser_arborescence(self, enonce: str, hypotheses: Optional[List[str]] = None) -> Dict[str, Any]:
-        """Point d'entrée souverain de Pensée en Arborescence Systémique V15.2 (Mode Ouvert OU Arbitrage, 0 token)."""
+        """Colonne unifiée V17.0 : Solveurs formels + Mémoire SHA-256 + Causalité signée + Arborescence 6 couches (0 token)."""
         with self._lock:
             mm = self.arborescence.penser(enonce=enonce, hypotheses=hypotheses, construire_arbre_complet=True)
             return {
@@ -150,6 +160,8 @@ class AlixPenseeTotaleExocerveau:
                 "arbre_texte": mm.formater_arbre_lisible(),
                 "modele_mental": mm,
                 "compilation": mm.compilation,
+                "analyse_causale": mm.analyse_causale,
+                "preuve_formelle": mm.preuve_formelle,
                 "diagnostic_entonnoir": mm.diagnostic_entonnoir,
                 "elapsed_ms": mm.elapsed_ms,
                 "tokens_used": 0,

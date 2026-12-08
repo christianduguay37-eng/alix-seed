@@ -7,6 +7,7 @@ Compatible 100 % avec l'API de `solveurs_logomate.hades_dpll_t.Solver` (mode SAT
 from __future__ import annotations
 
 import ctypes
+import os
 import platform
 from pathlib import Path
 from typing import Iterable, List, Optional, Sequence
@@ -69,6 +70,12 @@ def _load_lib():
         lib.hades_get_stats.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint64)]
         lib.hades_get_stats.restype = None
 
+        if hasattr(lib, "hades_solve_parallel"):
+            lib.hades_solve_parallel.argtypes = [
+                ctypes.c_void_p, ctypes.c_int32, ctypes.c_int64, ctypes.c_int64, ctypes.POINTER(ctypes.c_int32)
+            ]
+            lib.hades_solve_parallel.restype = ctypes.c_int32
+
         _LIB = lib
     except Exception:
         _LIB = None
@@ -100,6 +107,8 @@ class HadesC99Solver:
         self.n_decisions: int = 0
         self.n_props: int = 0
         self.n_restarts: int = 0
+        self.n_clauses_added: int = 0
+        self.last_winner_kind: str = "CDCL"
         self._pending_flat: List[int] = []
 
     def __del__(self):
@@ -137,6 +146,7 @@ class HadesC99Solver:
             self.ok = False
             return False
         buf.append(0)
+        self.n_clauses_added += 1
         return True
 
     def add_soft(self, lits: Iterable[int]) -> int:
@@ -166,23 +176,42 @@ class HadesC99Solver:
         self.n_props = int(st[2])
         self.n_restarts = int(st[3])
 
-    def solve(self, assumptions: Sequence[int] = (), max_conflicts: Optional[int] = None) -> Optional[bool]:
+    def solve(
+        self,
+        assumptions: Sequence[int] = (),
+        max_conflicts: Optional[int] = None,
+        n_threads: int = 0,
+        max_flips: int = 8_000_000,
+    ) -> Optional[bool]:
+        """
+        Résout la formule CNF :
+          - `n_threads == 0` (auto) : sur les grosses instances sans assomptions (`>= 2500` clauses),
+            déclenche automatiquement le Portfolio Multi-Cœurs C99 (CDCL diversifiés + ProbSAT natif) !
+          - `n_threads == 1` : CDCL mono-cœur déterministe.
+        """
         self.core = []
         if not self._flush_clauses():
             self._sync_stats()
             return False
-        # Assurer que C connaît toutes les variables créées via new_var()
-        if self.nvars > 0:
-            n_a = len(assumptions)
-            if n_a > 0:
-                a_arr = (ctypes.c_int32 * n_a)(*(int(x) for x in assumptions))
-            else:
-                a_arr = None
-        else:
-            n_a = 0
-            a_arr = None
+
+        n_a = len(assumptions) if self.nvars > 0 else 0
         mc = -1 if max_conflicts is None else int(max_conflicts)
-        rc = int(self._lib.hades_solve(self._h, a_arr, n_a, mc))
+
+        use_par = (
+            n_a == 0
+            and hasattr(self._lib, "hades_solve_parallel")
+            and (n_threads > 1 or (n_threads == 0 and self.n_clauses_added >= 2500))
+        )
+        if use_par:
+            nth = n_threads if n_threads > 1 else min(8, max(2, os.cpu_count() or 4))
+            wkind = ctypes.c_int32(0)
+            rc = int(self._lib.hades_solve_parallel(self._h, int(nth), mc, int(max_flips), ctypes.byref(wkind)))
+            self.last_winner_kind = "ProbSAT_C99" if wkind.value == 2 else f"CDCL_Portfolio_{nth}T"
+        else:
+            a_arr = (ctypes.c_int32 * n_a)(*(int(x) for x in assumptions)) if n_a > 0 else None
+            rc = int(self._lib.hades_solve(self._h, a_arr, n_a, mc))
+            self.last_winner_kind = "CDCL_1T"
+
         self._sync_stats()
         if rc == 1:
             if self.nvars > 0:

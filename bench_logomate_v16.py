@@ -208,8 +208,8 @@ def run_bench(avec_cerveau: bool = False) -> int:
                 "Batterie lithium-ion d'un capteur solaire extérieur à -20°C en hiver, sans changer le panneau solaire.",
             )
             check(
-                "7. Pont Logomate <-> Entonnoir V15.2 (2-tours)",
-                rv.statut == "OUVERT_V15_2:BLOQUER_ET_CLARIFIER"
+                "7. Pont Logomate <-> Entonnoir V17.0 (2-tours)",
+                rv.statut.endswith(":BLOQUER_ET_CLARIFIER")
                 and cl["decision_avant"] == "BLOQUER_ET_CLARIFIER"
                 and cl["decision_apres"] == "TRANCHER"
                 and cl["delta_ambiguite"] < -0.5,

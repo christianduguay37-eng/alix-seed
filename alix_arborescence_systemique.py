@@ -53,6 +53,11 @@ from moteur_zoom_ecosystemique import (
     run_prediction,
 )
 from cap_raisonneur_scientifique_qcm_v2 import STOP_EN, tok_sci
+from compilateur_nl_formel import (
+    AnalyseCausaleSignee,
+    analyser_causalite_signee,
+    compiler_probleme_formel_nl,
+)
 from pilier16_dictionnaire_grammaire import STOP_GLOSS, _ensure_nltk
 
 CSR_BIN_PATH = C_CORE_DIR / "alix_think_csr.bin"
@@ -520,17 +525,36 @@ class ModeleMental:
     championne: Optional[BrancheHorizontale]
     compilation: Optional[CompilationMachine] = None
     diagnostic_entonnoir: Optional[DiagnosticEntonnoir] = None
+    analyse_causale: Optional[AnalyseCausaleSignee] = None
+    preuve_formelle: Optional[Any] = None
     elapsed_ms: float = 0.0
     tokens_used: int = 0
 
     def formater_arbre_lisible(self) -> str:
-        """Restitution structurée lisible en atelier (Palier 0 + Paliers 1 à 6 + Entonnoir)."""
+        """Restitution structurée lisible en atelier (Colonne Unifiée V17.0 : Solveurs + Causalité Signée + 6 Paliers)."""
         sp = self.spatialisation
         lines = [
             "=" * 86,
-            f"  ARBORESCENCE SYSTÉMIQUE ALIX V15.2 [{self.mode}] ({self.elapsed_ms:.1f} ms | 0 token)",
+            f"  COLONNE UNIFIÉE ALIX V17.0 [{self.mode}] ({self.elapsed_ms:.1f} ms | 0 token)",
             "=" * 86,
         ]
+        if self.preuve_formelle is not None:
+            pf = self.preuve_formelle
+            lines.append("[PALIER 0B — PREUVE FORMELLE EXACTE (SOLVEUR SOUVERAIN + MÉMOIRE SHA-256)]")
+            lines.append(f"  Organe : {pf.organe} | Statut : {pf.statut} | Vérifié indépendant : {pf.verifie_independant}")
+            lines.append(f"  Verdict : {pf.resume}")
+            if isinstance(getattr(pf, "donnees", None), dict):
+                dn = pf.donnees
+                if dn.get("hit_memoire"):
+                    lines.append(f"  Mémoire des preuves : RAPPEL INSTANTANÉ SHA-256={str(dn.get('sha256', ''))[:16]}…")
+                if dn.get("invariants_absolus"):
+                    inv_s = ", ".join(f"{k}={'VRAI' if v else 'FAUX'}" for k, v in dn["invariants_absolus"].items())
+                    lines.append(f"  Invariants absolus : {inv_s}")
+                if dn.get("valeurs_entieres"):
+                    lines.append(f"  Ordonnancement entier (IDL) : {dn['valeurs_entieres']}")
+                if dn.get("solution"):
+                    lines.append(f"  Allocation optimale Simplexe : {dn['solution']}")
+            lines.append("")
         if self.compilation is not None:
             cp = self.compilation
             lines.append("[PALIER 0 — COMPILATEUR HUMAIN -> MACHINE (ENTONNOIR D'ÉLAGAGE)]")
@@ -589,6 +613,26 @@ class ModeleMental:
                     extra.append("→ " + ", ".join(nd.liens_causaux[:3]))
                 suf = f" | {' | '.join(extra)}" if extra else ""
                 lines.append(f"    • {nd.label} [{nd.couche_eco} | {nd.agentivite}]{suf}")
+
+        if self.analyse_causale is not None and self.analyse_causale.est_active:
+            ac = self.analyse_causale
+            lines.append("\n[PALIER 3B — DYNAMIQUE CAUSALE SIGNÉE (+/-) & BOUCLES DE RÉTROACTION]")
+            if ac.variations_predites:
+                vars_s = ", ".join(
+                    f"{k} {'↑ (+1)' if v > 0 else ('↓ (-1)' if v < 0 else '⚡ CONFLIT (0)')}"
+                    for k, v in ac.variations_predites.items()
+                )
+                lines.append(f"  Variations prédites : {vars_s}")
+            for ch in ac.chemins_propagation[:5]:
+                lines.append(f"    ⤳ {ch}")
+            for bc in ac.boucles_retroaction:
+                cyc_s = " -> ".join(bc.cycle)
+                lines.append(f"    ⟳ [{bc.type_boucle} | produit={'+1' if bc.produit_signes > 0 else '-1'}] {cyc_s}")
+            for ct in ac.contradictions_causales:
+                lines.append(f"    ⚠ {ct}")
+            if ac.point_de_rupture:
+                lines.append(f"  Point de rupture / levier systémique : « {ac.point_de_rupture} »")
+
         lines.append("\n[PALIERS 4-6 — PENSÉE HORIZONTALE, TIERS EXCLU & ARBITRAGE ÉCOSYSTÉMIQUE]")
         if self.branches_rejetees_tiers_exclu:
             lines.append("  Rejets Tiers Exclu (veto dur) :")
@@ -1702,6 +1746,7 @@ def evaluer_ambiguite_entonnoir(
     spatial: ContexteSpatialZoom,
     branches: List[BrancheHorizontale],
     pred_eco: Optional[Dict[str, Any]],
+    analyse_causale: Optional[AnalyseCausaleSignee] = None,
 ) -> DiagnosticEntonnoir:
     """
     Mesure mathématiquement l'ouverture de l'entonnoir probabiliste (Entropie de Shannon + sous-spécification)
@@ -1809,11 +1854,15 @@ def evaluer_ambiguite_entonnoir(
             if lang == "fr" else f"High branch entropy (H_norm={h_norm:.2f}, top-2 margin={marge_12:.3f})."
         )
 
-    # Bonus de netteté quand l'utilisateur a fourni des contraintes dures / mesures / clauses focales riches
+    # Bonus de netteté quand l'utilisateur a fourni des contraintes dures / mesures / chaînes causales explicites
     if comp.mots_contraintes:
         amb -= min(0.18, 0.08 * len(comp.mots_contraintes))
     if len(comp.mots_action_focale) >= 3 and nb_ancres >= 4:
         amb -= 0.08
+    if analyse_causale is not None:
+        nb_expl = sum(1 for a in analyse_causale.aretes if a.origine == "TEXTE_EXPLICITE")
+        if nb_expl >= 2:
+            amb -= 0.24
 
     amb = max(0.0, min(1.0, round(amb, 3)))
 
@@ -2045,6 +2094,10 @@ class AlixPenseeArborescente:
         self.pont_fr_en = PontBilingueShard97(cerveau_v4=cerveau_v4, df_map=df_map, wn_proj=self.wn)
         self._def_cache: Dict[str, str] = {}
         self._wiki_cache: Dict[str, Optional[str]] = {}
+        # V17.0 — Fusion directe : les organes formels (Hadès C99 Multi-Cœurs, Mémoire des Preuves,
+        # Poséidon Simplexe, SymPy) font partie intégrante de la même colonne vertébrale !
+        from alix_logomate import AlixLogomate
+        self.logomate = AlixLogomate(arborescence=self, cerveau_v4=cerveau_v4)
 
     def close(self) -> None:
         self.csr.close()
@@ -3096,11 +3149,87 @@ class AlixPenseeArborescente:
         )
 
         # ==============================================================
-        # BRANCHE A : MODE OUVERT (`hypotheses is None`)
+        # BRANCHE A : MODE OUVERT UNIFIÉ V17.0 (`hypotheses is None`)
         # ==============================================================
         if not hypotheses:
+            analyse_causale = analyser_causalite_signee(
+                enonce_c, csr=self.csr, pont_fr_en=self.pont_fr_en, ancres=q_spec_ranked[:5]
+            )
+            spec_formelle = compiler_probleme_formel_nl(enonce_c)
+            if spec_formelle is not None and getattr(self, "logomate", None) is not None:
+                preuve = self.logomate.executer_specification_formelle(spec_formelle)
+                arbre = self._construire_arbre_cddi(enonce_c, spatial, q_spec_ranked, comp=comp)
+                champ_f = BrancheHorizontale(
+                    id_branche="PREUVE_0",
+                    label=preuve.resume,
+                    origine=f"PREUVE_{preuve.organe}",
+                    couche_eco="PHYSIQUE",
+                    etage_pivot=spec_formelle.famille,
+                    probabilite_ecosystemique=1.0,
+                    score_pareto=1.0,
+                    justification=spec_formelle.source_compilee,
+                )
+                diag_net = DiagnosticEntonnoir(
+                    ambiguite_score=0.0,
+                    niveau_ambiguite="NET",
+                    entropie_branches_bits=0.0,
+                    entropie_normalisee=0.0,
+                    marge_top2=1.0,
+                    nb_ancres_concretes=max(1, len(q_spec_ranked)),
+                    causes_ambiguite=[],
+                    questions_de_coupe=[],
+                    decision_entonnoir="TRANCHER",
+                )
+                return ModeleMental(
+                    enonce=enonce_c,
+                    mode="OUVERT_PREUVE_FORMELLE",
+                    spatialisation=spatial,
+                    question_directrice=q_directrice,
+                    concept_commun=common_concept,
+                    contraintes_specifiques=q_spec_ranked[:10],
+                    arbre_cddi=arbre,
+                    branches=[champ_f],
+                    branches_rejetees_tiers_exclu=[],
+                    prediction_ecosystemique=None,
+                    championne=champ_f,
+                    compilation=comp,
+                    diagnostic_entonnoir=diag_net,
+                    analyse_causale=analyse_causale,
+                    preuve_formelle=preuve,
+                    elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 2),
+                    tokens_used=0,
+                )
+
             arbre = self._construire_arbre_cddi(enonce_c, spatial, q_spec_ranked, comp=comp)
             branches, rejets = self._generer_branches_ouvertes(enonce_c, spatial, arbre, q_spec_ranked, comp=comp)
+
+            # Si une boucle de rétroaction ou une cascade causale explicite est active, injecter le levier de rupture
+            if analyse_causale.point_de_rupture and (
+                analyse_causale.boucles_retroaction
+                or sum(1 for a in analyse_causale.aretes if a.origine == "TEXTE_EXPLICITE") >= 2
+            ):
+                rup = analyse_causale.point_de_rupture
+                if analyse_causale.boucles_retroaction:
+                    tb = analyse_causale.boucles_retroaction[0].type_boucle
+                    lbl_c = (
+                        f"stabiliser / couper la boucle ({tb}) sur « {rup} »"
+                        if spatial.langue == "fr" else f"break / regulate feedback loop ({tb}) at '{rup}'"
+                    )
+                else:
+                    lbl_c = (
+                        f"agir sur le nœud levier « {rup} » de la chaîne causale"
+                        if spatial.langue == "fr" else f"intervene on causal leverage node '{rup}'"
+                    )
+                branches.append(BrancheHorizontale(
+                    id_branche="B_CAUSAL_0",
+                    label=lbl_c,
+                    origine="PIVOT_BESOIN_RACINE",
+                    couche_eco=spatial.zoom_layer,
+                    etage_pivot="rupture_causale",
+                    chemin_horizontal=analyse_causale.chemins_propagation[:2],
+                    score_pareto=0.92,
+                    justification=analyse_causale.chemins_propagation[0] if analyse_causale.chemins_propagation else "Levier causal signé",
+                ))
 
             # Construire les signaux réels par couche (incluant la vraie tension Cadre MACRO/EXO vs Acteur MESO/MICRO !)
             layer_maps: Dict[str, List[float]] = {l: [0.0] * len(branches) for l in LAYERS}
@@ -3131,7 +3260,7 @@ class AlixPenseeArborescente:
             branches.sort(key=lambda b: b.score_pareto, reverse=True)
 
             # Diagnostic mathématique de l'Entonnoir (Entropie de Shannon + sous-spécification + Questions de Coupe)
-            diag_ent = evaluer_ambiguite_entonnoir(comp, spatial, branches, pred_eco)
+            diag_ent = evaluer_ambiguite_entonnoir(comp, spatial, branches, pred_eco, analyse_causale=analyse_causale)
             champ = (
                 None
                 if diag_ent.decision_entonnoir == "BLOQUER_ET_CLARIFIER"
@@ -3151,6 +3280,7 @@ class AlixPenseeArborescente:
                 championne=champ,
                 compilation=comp,
                 diagnostic_entonnoir=diag_ent,
+                analyse_causale=analyse_causale,
                 elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 2),
                 tokens_used=0,
             )
@@ -3249,6 +3379,10 @@ class AlixPenseeArborescente:
 
         survivants = [b for b in branches if not b.veto_tiers_exclu] or branches
         champ = max(survivants, key=lambda b: b.score_pareto)
+        caus_qcm = (
+            analyser_causalite_signee(enonce_c, csr=self.csr, pont_fr_en=self.pont_fr_en, ancres=q_spec_ranked[:4])
+            if construire_arbre_complet else None
+        )
 
         return ModeleMental(
             enonce=enonce_c,
@@ -3263,6 +3397,7 @@ class AlixPenseeArborescente:
             prediction_ecosystemique=pred_eco,
             championne=champ,
             compilation=comp,
+            analyse_causale=caus_qcm,
             elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 2),
             tokens_used=0,
         )

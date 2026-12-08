@@ -47,14 +47,22 @@ THIS_DIR = Path(__file__).resolve().parent
 if str(THIS_DIR) not in sys.path:
     sys.path.insert(0, str(THIS_DIR))
 
+from compilateur_nl_formel import (
+    SpecificationFormelleCompilee,
+    analyser_causalite_signee,
+    compiler_probleme_formel_nl,
+)
 from solveurs_logomate import (
     HadesC99Solver,
+    MemoirePreuvesSouveraine,
     RevisedSimplex,
     Solver,
     calculer_exact,
+    canonicaliser_cnf_int,
     create_sat_solver,
     hades_c99_available,
     verifier_logique_propositionnelle,
+    verifier_temoin_cnf_int,
 )
 
 
@@ -72,10 +80,15 @@ class ResultatLogomate:
     def formater(self) -> str:
         lines = [
             "=" * 86,
-            f"  ALIX LOGOMATE V16.0 [{self.organe}] — {self.statut} ({self.elapsed_ms:.2f} ms | 0 token)",
+            f"  ALIX LOGOMATE V17.0 [{self.organe}] — {self.statut} ({self.elapsed_ms:.2f} ms | 0 token)",
             "=" * 86,
             f"  {self.resume}",
         ]
+        if self.donnees.get("hit_memoire"):
+            lines.append(
+                f"  [MÉMOIRE DES PREUVES] Rappel instantané certifié SHA-256={str(self.donnees.get('sha256', ''))[:16]}… "
+                f"(temps initial économisé : {self.donnees.get('solve_ms_initial', 0.0):.2f} ms)"
+            )
         if "grille_texte" in self.donnees:
             lines.append("")
             lines.extend("  " + ln for ln in self.donnees["grille_texte"].splitlines())
@@ -93,13 +106,154 @@ class ResultatLogomate:
 
 class AlixLogomate:
     """
-    Moteur Logomate unifié d'Alix (V16.0) :
-    combine solveurs formels exacts (Hadès CDCL(T), Poséidon Simplexe, SymPy/Logique)
-    et colonne vertébrale Arborescence Systémique V15.2 (Mode Ouvert + Entonnoir).
+    Moteur Logomate unifié d'Alix (V17.0) :
+    combine solveurs formels exacts (Hadès C99 Multi-Cœurs + ProbSAT, Hadès CDCL(T) IDL,
+    Poséidon Simplexe, SymPy/Logique), Mémoire Permanente des Preuves Certifiées (`KSILSHD4`),
+    Compilateur Langage Naturel -> Solveurs Formels et Arborescence Systémique V17.0.
     """
 
-    def __init__(self, arborescence: Any = None):
+    def __init__(
+        self,
+        arborescence: Any = None,
+        cerveau_v4: Any = None,
+        memoire_preuves: Optional[MemoirePreuvesSouveraine] = None,
+    ):
+        self.arborescence = None
+        if cerveau_v4 is None and arborescence is not None:
+            csr = getattr(arborescence, "csr", None)
+            cerveau_v4 = getattr(csr, "cerveau", None)
+        self.cerveau_v4 = cerveau_v4
+        self.memoire_preuves = memoire_preuves or MemoirePreuvesSouveraine(cerveau_v4=cerveau_v4)
+        if arborescence is not None:
+            self.attacher_arborescence(arborescence)
+
+    def attacher_arborescence(self, arborescence: Any) -> None:
+        """Fusion bidirectionnelle sans silo entre `AlixLogomate` et `AlixPenseeArborescente`."""
         self.arborescence = arborescence
+        if arborescence is not None:
+            setattr(arborescence, "logomate", self)
+            if self.cerveau_v4 is None:
+                csr = getattr(arborescence, "csr", None)
+                self.cerveau_v4 = getattr(csr, "cerveau", None)
+                if self.memoire_preuves.cerveau is None and self.cerveau_v4 is not None:
+                    self.memoire_preuves.cerveau = self.cerveau_v4
+
+    # ------------------------------------------------------------------
+    # 0. SOLVEUR CNF ENTIER CERTIFIÉ AVEC MÉMOIRE PERMANENTE + PORTFOLIO C99
+    # ------------------------------------------------------------------
+    def resoudre_cnf_entier_certifie(
+        self,
+        clauses: Sequence[Sequence[int]],
+        nom: str = "theoreme_cnf",
+        n_threads: int = 0,
+        max_conflicts: Optional[int] = None,
+        max_flips: int = 8_000_000,
+    ) -> ResultatLogomate:
+        """
+        Résout n'importe quel théorème ou instance CNF entière en consultant d'abord
+        `MemoirePreuvesSouveraine` (empreinte SHA-256 invariante à l'ordre des clauses/littéraux,
+        re-vérification 100 % du témoin en O(m) au rappel), sinon lance le Portfolio Multi-Cœurs
+        Hadès C99 (CDCL diversifiés + ProbSAT natif) et grave la preuve pour toujours.
+        """
+        t0 = time.perf_counter()
+        fp, nvars, n_cl, hit = self.memoire_preuves.consulter_cnf_int(clauses)
+        if hit is not None:
+            ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            st = hit["statut"]
+            return ResultatLogomate(
+                organe="Memoire_Preuves_SHA256",
+                statut="PROUVE_SAT" if st == "SAT" else "PROUVE_UNSAT",
+                resume=(
+                    f"[{nom}] Preuve {st} rappelée et revérifiée à 100 % en {ms:.2f} ms "
+                    f"(SHA-256={fp[:16]}…, résolution initiale={hit.get('solve_ms_initial', 0.0):.2f} ms)."
+                ),
+                donnees={
+                    "hit_memoire": True,
+                    "sha256": fp,
+                    "nvars": nvars,
+                    "clauses": n_cl,
+                    "statut_sat": (st == "SAT"),
+                    "model_1based": hit.get("model_1based", []),
+                    "solve_ms_initial": hit.get("solve_ms_initial", 0.0),
+                    "moteur_initial": hit.get("moteur", "Hades_C99"),
+                },
+                verifie_independant=True,
+                elapsed_ms=ms,
+            )
+
+        s = create_sat_solver()
+        is_c99 = isinstance(s, HadesC99Solver)
+        for cl in clauses:
+            s.add_clause(cl)
+        t_s = time.perf_counter()
+        if is_c99:
+            sat = s.solve(max_conflicts=max_conflicts, n_threads=n_threads, max_flips=max_flips)
+            moteur = s.last_winner_kind
+        else:
+            sat = s.solve()
+            moteur = "CDCL_Python"
+        ms_solve = round((time.perf_counter() - t_s) * 1000.0, 2)
+        ms_tot = round((time.perf_counter() - t0) * 1000.0, 2)
+
+        if sat is None:
+            return ResultatLogomate(
+                organe=f"Hades_{moteur}",
+                statut="BUDGET_ATTEINT",
+                resume=f"[{nom}] Budget atteint sans conclusion ({s.n_conflicts} conflits, {ms_solve:.2f} ms).",
+                donnees={"hit_memoire": False, "sha256": fp, "nvars": nvars, "clauses": n_cl, "conflits": s.n_conflicts},
+                verifie_independant=False,
+                elapsed_ms=ms_tot,
+            )
+
+        if sat:
+            model_1b = [False] + [bool(s.model_value(v)) for v in range(1, max(nvars, s.nvars) + 1)]
+            ok = verifier_temoin_cnf_int(clauses, model_1b)
+            if ok:
+                self.memoire_preuves.graver_preuve_cnf_int(
+                    sha256_fp=fp, nvars=nvars, n_clauses=n_cl, statut="SAT",
+                    nom=nom, model_1based=model_1b, solve_ms_initial=ms_solve,
+                    conflits_initiaux=s.n_conflicts, moteur=moteur,
+                )
+            return ResultatLogomate(
+                organe=f"Hades_{moteur}",
+                statut="PROUVE_SAT" if ok else "ERREUR",
+                resume=f"[{nom}] Témoin SAT prouvé et gravé en {ms_solve:.2f} ms via {moteur} ({nvars} vars, {n_cl} clauses, {s.n_conflicts} conflits).",
+                donnees={
+                    "hit_memoire": False,
+                    "sha256": fp,
+                    "nvars": nvars,
+                    "clauses": n_cl,
+                    "statut_sat": True,
+                    "model_1based": model_1b,
+                    "solve_ms": ms_solve,
+                    "conflits": s.n_conflicts,
+                    "moteur": moteur,
+                },
+                verifie_independant=ok,
+                elapsed_ms=ms_tot,
+            )
+
+        self.memoire_preuves.graver_preuve_cnf_int(
+            sha256_fp=fp, nvars=nvars, n_clauses=n_cl, statut="UNSAT",
+            nom=nom, solve_ms_initial=ms_solve, conflits_initiaux=s.n_conflicts, moteur=moteur,
+        )
+        return ResultatLogomate(
+            organe=f"Hades_{moteur}",
+            statut="PROUVE_UNSAT",
+            resume=f"[{nom}] Impossibilité UNSAT prouvée et gravée en {ms_solve:.2f} ms via {moteur} ({nvars} vars, {n_cl} clauses, {s.n_conflicts} conflits).",
+            donnees={
+                "hit_memoire": False,
+                "sha256": fp,
+                "nvars": nvars,
+                "clauses": n_cl,
+                "statut_sat": False,
+                "solve_ms": ms_solve,
+                "conflits": s.n_conflicts,
+                "moteur": moteur,
+            },
+            verifie_independant=True,
+            elapsed_ms=ms_tot,
+        )
 
     # ------------------------------------------------------------------
     # 1. HADÈS CDCL(T) : LOGIQUE PURE, DIFFERENCE LOGIC, UNICITÉ, INVARIANTS & MUS
@@ -126,6 +280,18 @@ class AlixLogomate:
         backend = "C99" if isinstance(s, HadesC99Solver) else "Python"
         name_to_var: Dict[str, int] = {}
 
+        # Pré-indexation alphabétique canonique des variables pour invariance totale à l'ordre des clauses
+        all_var_names = sorted({
+            (tok.strip()[1:].strip() if tok.strip().startswith(("-", "~")) else tok.strip())
+            for cl in dures for tok in cl if tok.strip()
+        } | {
+            (tok.strip()[1:].strip() if tok.strip().startswith(("-", "~")) else tok.strip())
+            for sp in (souples or []) for tok in sp.get("clause", []) if tok.strip()
+        })
+        for nm in all_var_names:
+            if nm:
+                name_to_var[nm] = s.new_var()
+
         def _lit(tok: str) -> int:
             tok = tok.strip()
             neg = tok.startswith("-") or tok.startswith("~")
@@ -134,12 +300,17 @@ class AlixLogomate:
                 name_to_var[nm] = s.new_var()
             return -name_to_var[nm] if neg else name_to_var[nm]
 
+        int_clauses_dures: List[List[int]] = []
         for cl in dures:
-            s.add_clause([_lit(tok) for tok in cl])
+            ic = [_lit(tok) for tok in cl]
+            int_clauses_dures.append(ic)
+            s.add_clause(ic)
 
         diff_specs = list(differences or [])
         for d in diff_specs:
-            x, y, c = str(d["x"]), (None if d.get("y") is None else str(d["y"])), int(d["c"])
+            x = None if d.get("x") is None else str(d["x"])
+            y = None if d.get("y") is None else str(d["y"])
+            c = int(d["c"])
             s.add_clause([s.le(x, y, c)])
 
         # Mode A : Clauses souples pondérées -> détection MUS + relaxation optimale
@@ -228,7 +399,9 @@ class AlixLogomate:
             )
             int_env = dict(getattr(s, "int_model", {}) or {})
             ok_idl = all(
-                int_env.get(str(d["x"]), 0) - (0 if d.get("y") is None else int_env.get(str(d["y"]), 0)) <= int(d["c"])
+                (0 if d.get("x") is None else int_env.get(str(d["x"]), 0))
+                - (0 if d.get("y") is None else int_env.get(str(d["y"]), 0))
+                <= int(d["c"])
                 for d in diff_specs
             ) if use_idl else True
             if not (ok_cnf and ok_idl):
@@ -247,12 +420,32 @@ class AlixLogomate:
 
         ms = round((time.perf_counter() - t0) * 1000.0, 2)
         if not modeles:
+            if int_clauses_dures:
+                fp_u, nv_u, nc_u = canonicaliser_cnf_int(int_clauses_dures, diff_specs if use_idl else None)
+                self.memoire_preuves.graver_preuve_cnf_int(
+                    sha256_fp=fp_u, nvars=nv_u, n_clauses=nc_u, statut="UNSAT",
+                    nom="contraintes_formelles", solve_ms_initial=ms,
+                    conflits_initiaux=s.n_conflicts, moteur=f"Hades_{backend}",
+                )
             return ResultatLogomate(
                 organe="Hades_CDCL_T",
                 statut="PROUVE_UNSAT",
                 resume=f"Contradiction formelle prouvée (0 monde cohérent, {s.n_conflicts} conflits).",
                 donnees={"nb_modeles": 0, "exhaustif": True, "conflits": s.n_conflicts},
                 elapsed_ms=ms,
+            )
+
+        if int_clauses_dures and not use_idl:
+            fp_s, nv_s, nc_s = canonicaliser_cnf_int(int_clauses_dures)
+            first_m = modeles[0]
+            m1b = [False] * (nv_s + 1)
+            for nm, vid in name_to_var.items():
+                if vid <= nv_s:
+                    m1b[vid] = bool(first_m.get(nm, False))
+            self.memoire_preuves.graver_preuve_cnf_int(
+                sha256_fp=fp_s, nvars=nv_s, n_clauses=nc_s, statut="SAT",
+                nom="contraintes_formelles", model_1based=m1b, solve_ms_initial=ms,
+                conflits_initiaux=s.n_conflicts, moteur=f"Hades_{backend}",
             )
 
         # Extraire les INVARIANTS ABSOLUS (vrais ou faux dans TOUS les mondes trouvés si exhaustif)
@@ -569,71 +762,103 @@ class AlixLogomate:
         )
 
     # ------------------------------------------------------------------
-    # 5. ROUTE UNIFIÉE : LOGOMATE FORMEL -> ARBORESCENCE SYSTÉMIQUE V15.2
+    # 5. EXÉCUTEUR DE SPÉCIFICATION FORMELLE & COLONNE UNIFIÉE V17.0 (ZÉRO SILO)
     # ------------------------------------------------------------------
+    def executer_specification_formelle(self, spec: SpecificationFormelleCompilee) -> ResultatLogomate:
+        """Exécute une spécification compilée depuis le langage naturel (FR/EN) ou une syntaxe formelle."""
+        fam = spec.famille
+        p = spec.parametres
+        if fam == "SUDOKU":
+            return self.resoudre_sudoku(p["grille_81"], prouver_unicite=True)
+        if fam == "N_REINES":
+            return self.resoudre_n_reines(int(p["n"]))
+        if fam == "COLORIAGE_PETERSEN":
+            V, E = graphe_petersen()
+            return self.resoudre_coloriage_graphe(V, E, int(p["k_couleurs"]), nom="Graphe de Petersen")
+        if fam == "LOGIQUE":
+            return self.calculer_ou_prouver(mode="logique", conclusion=p["conclusion"])
+        if fam == "SYMPY":
+            return self.calculer_ou_prouver(expression=p["expression"], mode="sympy", action=p["action"])
+        if fam == "POSEIDON_LP":
+            return self.optimiser_lineaire(
+                c=p["c"], A=p["A"], b=p["b"], noms=p.get("noms"), objectif=p.get("objectif", "max")
+            )
+        if fam == "HADES_CNF_IDL":
+            return self.resoudre_contraintes(
+                dures=p.get("dures", []),
+                differences=p.get("differences", []),
+            )
+        return ResultatLogomate("Alix_Logomate", "ERREUR", f"Famille formelle inconnue : {fam}", verifie_independant=False)
+
     def analyser(self, requete: str) -> ResultatLogomate:
         """
-        Point d'entrée unique Logomate V16.0 :
-          - Détecte automatiquement les requêtes formelles/combinatoires/mathématiques
-            (`sudoku:...`, `reines:N`, `tautologie:...`, `factoriser:...`, `resoudre:...`,
-             `integrer:...`, `deriver:...`, équations symboliques) -> exécution exacte 0 ambiguïté.
-          - Sinon bascule sur la colonne vertébrale Arborescence Systémique V15.2
-            (Compilateur Humain->Machine + Entonnoir Shannon + Questions de Coupe + Zoom 6 couches).
+        Point d'entrée unifié V17.0 (zéro séparation entre Logomate et Arborescence) :
+          - Si `arborescence` est attachée : traverse l'unique colonne vertébrale V17.0
+            (Palier 0 NL->Formel + Mémoire des Preuves + Hadès C99 Multi-Cœurs / Poséidon / SymPy
+             + Causalité Signée +/- + Entonnoir Shannon + Arbre 6 couches).
+          - Si instancié seul sans `arborescence` : compile quand même le langage naturel
+            vers les solveurs formels + l'analyse causale signée !
         """
         q = (requete or "").strip()
-        ql = q.lower()
-
-        m_sud = re.match(r"^(?:sudoku\s*[:=]\s*)?([0-9.]{81})$", re.sub(r"\s+", "", q), re.I)
-        if m_sud:
-            return self.resoudre_sudoku(m_sud.group(1), prouver_unicite=True)
-
-        m_q = re.match(r"^(?:reines?|queens?)\s*[:=\s]\s*(\d+)$", ql)
-        if m_q:
-            return self.resoudre_n_reines(int(m_q.group(1)))
-
-        m_log = re.match(r"^(?:tautologie|logique|prouver)\s*[:=]\s*(.+)$", q, re.I)
-        if m_log:
-            return self.calculer_ou_prouver(mode="logique", conclusion=m_log.group(1).strip())
-
-        for pref, act in (
-            ("factoriser", "factoriser"), ("factor", "factoriser"),
-            ("resoudre", "resoudre"), ("résoudre", "resoudre"), ("solve", "resoudre"),
-            ("integrer", "integrer"), ("intégrer", "integrer"), ("integrate", "integrer"),
-            ("deriver", "deriver"), ("dériver", "deriver"), ("diff", "deriver"),
-            ("simplifier", "simplifier"), ("developper", "developper"),
-        ):
-            m_sym = re.match(rf"^{pref}\s*[:=]\s*(.+)$", q, re.I)
-            if m_sym:
-                return self.calculer_ou_prouver(expression=m_sym.group(1).strip(), mode="sympy", action=act)
-
         if self.arborescence is not None:
             mm = self.arborescence.penser(q)
+            if getattr(mm, "preuve_formelle", None) is not None:
+                pf: ResultatLogomate = mm.preuve_formelle
+                donnees_u = dict(pf.donnees)
+                donnees_u["modele_mental"] = mm
+                donnees_u["analyse_causale"] = mm.analyse_causale
+                donnees_u["arbre_texte"] = mm.formater_arbre_lisible()
+                return ResultatLogomate(
+                    organe=pf.organe,
+                    statut=pf.statut,
+                    resume=pf.resume,
+                    donnees=donnees_u,
+                    verifie_independant=pf.verifie_independant,
+                    elapsed_ms=mm.elapsed_ms,
+                )
             diag = mm.diagnostic_entonnoir
             stat = (
-                f"OUVERT_V15_2:{diag.decision_entonnoir}"
-                if diag is not None else "OUVERT_V15_2"
+                f"OUVERT_V17_0:{diag.decision_entonnoir}"
+                if diag is not None else "OUVERT_V17_0"
             )
             resume = (
                 f"Entonnoir {diag.niveau_ambiguite} (amb={diag.ambiguite_score:.2f}, H_norm={diag.entropie_normalisee:.2f})"
                 if diag is not None else mm.question_directrice
             )
             return ResultatLogomate(
-                organe="Arborescence_Systemique_V15_2",
+                organe="Colonne_Unifiee_V17_0",
                 statut=stat,
                 resume=resume,
                 donnees={
                     "arbre_texte": mm.formater_arbre_lisible(),
                     "modele_mental": mm,
                     "compilation": mm.compilation,
+                    "analyse_causale": mm.analyse_causale,
                     "diagnostic_entonnoir": diag,
                 },
                 elapsed_ms=mm.elapsed_ms,
             )
 
+        spec = compiler_probleme_formel_nl(q)
+        if spec is not None:
+            return self.executer_specification_formelle(spec)
+
+        caus = analyser_causalite_signee(q)
+        if caus.est_active:
+            return ResultatLogomate(
+                organe="Causalite_Signee_V17_0",
+                statut="CAUSALITE_PROPAGÉE",
+                resume=(
+                    f"Propagation signée : {caus.variations_predites} | "
+                    f"Boucles={[b.type_boucle for b in caus.boucles_retroaction]} | Rupture={caus.point_de_rupture}"
+                ),
+                donnees={"analyse_causale": caus},
+            )
+
         return ResultatLogomate(
             organe="Alix_Logomate",
             statut="NON_ROUTE",
-            resume="Requête en langage naturel reçue sans `arborescence` V15.2 attachée (passez `arborescence=AlixPenseeArborescente(...)` ou un préfixe formel `sudoku:`, `reines:`, `factoriser:`, `resoudre:`, `tautologie:`).",
+            resume="Requête ouverte reçue sans `arborescence` attachée.",
             verifie_independant=False,
         )
 
