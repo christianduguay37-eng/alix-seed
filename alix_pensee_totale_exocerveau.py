@@ -89,6 +89,7 @@ from alix_solveur_maths_exact import solve_math_qcm
 from alix_solveur_bio_exact import resoudre_bio_exact
 from alix_solveur_stats_exact import resoudre_stats_exact
 from alix_solveur_cs_exact import resoudre_cs_exact
+from alix_matrice_cddi import AlixMatriceCDDI, detect_selection_negation
 from cap_raisonneur_scientifique_qcm_v2 import STOP_EN, tok_sci
 from cap_selecteur_alix_os_total_nli import SelecteurAlixOSTotalNLI
 from cap_selecteur_non_contraste_v2 import extract_best_law_snippet
@@ -115,6 +116,12 @@ class AlixPenseeTotaleExocerveau:
             self.con_props.execute("PRAGMA cache_size=-65536;")
             self.con_props.execute("PRAGMA temp_store=MEMORY;")
         self.con_gut = sqlite3.connect(str(GUT_DB), check_same_thread=False) if GUT_DB.exists() else None
+        self.cddi = AlixMatriceCDDI(
+            con_props=self.con_props,
+            con_man=self.base.con_man,
+            con_wiki=self.base.con_wiki,
+            idf_fn=self.base._idf_weight,
+        )
 
         self.anubis_seuil = 1.25
 
@@ -592,16 +599,8 @@ class AlixPenseeTotaleExocerveau:
         n = len(texts)
         lbls = labels or [chr(65 + i) for i in range(n)]
         ql = q.lower()
-        # Détection stricte de négation de SÉLECTION (clause finale uniquement, jamais "returns false" ou "not found" dans la prémisse !)
-        _q_tail = re.split(r"(?<=[.!?])\s+", ql)[-1] if ql else ""
-        is_neg = bool(re.search(
-            r"\b(?:which\s+(?:of\s+the\s+following\s+)?(?:statement|one|option|item)?s?\s*(?:is|are|would|could|does|do)\s+not"
-            r"|all\s+of\s+the\s+following\b.*\bexcept\b"
-            r"|except\s+for\s+which|except\s*:?\s*$"
-            r"|least\s+likely|is\s+not\s+(?:true|correct|valid|a\s+property|a\s+characteristic)"
-            r"|not\s+true\s+(?:of|about|for)|is\s+false\b|is\s+incorrect\b|false\s+statement|incorrect\s+statement)\b",
-            _q_tail,
-        ))
+        # V14.0 : Détection stricte d'inversion de sélection (EXCEPT / NOT / LEAST / FALSE, 0 FP sur code CS)
+        is_neg = detect_selection_negation(q)
         is_logic_q = bool(re.search(r"\b(syllogism|premise|necessarily|deduce|logically|valid conclusion)\b", ql))
         organes: List[str] = ["Pantheon_CPU"]
 
@@ -801,7 +800,16 @@ class AlixPenseeTotaleExocerveau:
             if any(abs(v) > 0.01 for v in wiki_hyp):
                 organes.append("Pilier15_Hypothese_Jointe_BM25")
 
-        # Synthèse symbolique complète (Preuves IDF/FTS5 + Kernel Causal + QSIM + Shards + CSR V13 1.47M + Cartouche #10 + Déf Choix + Hypothèse Jointe 2.33M + ConceptNet + WordNet)
+        # 4g. V14.0 — Matrice Réflexive Bidirectionnelle CDDI (Concept <-> Dimensions <-> Déterminants <-> Indicateurs)
+        #     Plancher physique + Contraste dimensionnel 2x2/préfixes + Rôles orientés S->V->O + Exclusion explicite EXCEPT/NOT
+        cddi_bonuses = [0.0] * n
+        if domain != "wiki_fact":
+            cddi_out = self.cddi.evaluate(q, texts, q_idf=q_idf, ev_law=ev_law, is_neg=is_neg)
+            cddi_bonuses = cddi_out["scores"]
+            if cddi_out.get("active_channels"):
+                organes.extend(cddi_out["active_channels"])
+
+        # Synthèse symbolique complète (Preuves IDF/FTS5 + Kernel Causal + QSIM + Shards + CSR V13 1.43M + Cartouche #10 + Déf Choix + Hypothèse Jointe 2.33M + Matrice CDDI V14 + ConceptNet + WordNet)
         sym_vec = np.array([
             1.10 * float(k_bonuses[i])
             + 0.55 * float(qsim_bonuses[i])
@@ -813,6 +821,7 @@ class AlixPenseeTotaleExocerveau:
             + 0.95 * float(p17_hyp[i])
             + 0.65 * float(gkb_hyp[i])
             + 0.60 * float(wiki_hyp[i])
+            + 1.00 * float(cddi_bonuses[i])
             + 0.25 * float(-cn_bonuses[i] if is_neg else cn_bonuses[i])
             + float(wn_bonuses[i])
             for i in range(n)
