@@ -49,6 +49,7 @@ for _p in (str(CERVEAU_DIR), str(CORE_DIR)):
 from solveurs_logomate import HadesC99Solver, RevisedSimplex
 from expedition_frontiere_v17_3 import solve_erdos_discrepancy_c2, solve_giant_nqueens, solve_planar_4color
 from alix_familles_maths_ext import EXTRA_FAMILIES
+from alix_familles_sciences_ext import SCIENCE_FAMILIES
 from alix_terrain_jeu_maths import (
     _is_prime_det,
     play_algebra,
@@ -101,7 +102,7 @@ class InventeurMaths:
     def __init__(self, seed: int | None = None):
         self.rng = random.Random(seed)
         self.bag: list[str] = []
-        # 36 familles mathématiques variées (MSC 2020 — sac mélangé sans répétition !)
+        # 50 familles universelles (36 Maths MSC 2020 + 14 Physique/Chimie/Bio/Astro/SIR — sac sans répétition !)
         self.all_kinds = [
             "chromatique_exact", "transition_3sat", "diophantien_mod", "nqueens_adapt",
             "erdos_adapt", "planar4c_adapt", "simplex_adapt", "goldbach_adapt",
@@ -109,7 +110,7 @@ class InventeurMaths:
             "subset_sum", "carre_latin", "ramsey", "schur",
             "vdw", "pythagore_3col", "algebre_sympy",
             "restes_chinois_crt", "collatz_vol", "dijkstra_graphe",
-        ] + list(EXTRA_FAMILIES.keys())
+        ] + list(EXTRA_FAMILIES.keys()) + list(SCIENCE_FAMILIES.keys())
         # Niveaux de difficulté auto-adaptatifs sans plafond artificiel
         self.levels = {
             "chromatique_exact": 18,
@@ -318,6 +319,7 @@ def prouver_defi(defi: Dict[str, Any]) -> Tuple[str, float, bool]:
         "algebre_sympy": play_algebra,
     }
     delegates.update(EXTRA_FAMILIES)
+    delegates.update(SCIENCE_FAMILIES)
     if kind in delegates:
         _fam, d_txt, det, dt, ok = delegates[kind](rng)
         defi["desc"] = d_txt
