@@ -49,6 +49,12 @@ for _p in (str(CERVEAU_DIR), str(CERVEAU_DIR / "c_alix_core"), str(ETAGE5_DIR)):
 from essaim_schur_s6 import SchurBitmaskState, verifier_partition_schur
 from alix_frontieres_ouvertes_ext import FRONTIERES_EXT
 from alix_explorateur_ouvert import EXPLORATEURS_OUVERTS
+from alix_turbo_bridge import (
+    turbo_mols10_6cores,
+    turbo_ramsey_2col_6cores,
+    turbo_schur_6cores,
+    turbo_vdw_6cores,
+)
 
 STATE_FILE = CERVEAU_DIR / "etat_chasseur_inedit.json"
 STOP_FILE = CERVEAU_DIR / "STOP_CHASSEUR_INEDIT"
@@ -249,43 +255,9 @@ def step_schur_s6(state: Dict[str, Any], rng: random.Random) -> Tuple[str, str, 
                 col2[N - x] = col2[x]
             st = SchurBitmaskState(N, k, col=col2)
 
-    # Descente rapide bitmask + recuit simule (intensite auto-amplifiee pres de E=0!)
-    best_local_E = st.total_conflicts
-    best_local_col = list(st.col)
-    n_iters = 12000 if best_local_E <= 20 else 5000
-    temp = 0.55
-    for step in range(n_iters):
-        if st.total_conflicts == 0:
-            break
-        # Choisir x (70% biais sur positions en conflit)
-        x = rng.randint(1, N)
-        old_c = st.col[x]
-        c_old = st.conflicts_for(x, old_c)
-        if c_old == 0 and rng.random() < 0.85:
-            continue
-        best_c = old_c
-        best_delta = 10**9
-        for g in range(k):
-            if g == old_c:
-                continue
-            d = st.conflicts_for(x, g) - c_old
-            if d < best_delta or (d == best_delta and rng.random() < 0.5):
-                best_delta = d
-                best_c = g
-        if best_delta <= 0 or rng.random() < math.exp(-best_delta / max(temp, 0.05)):
-            # Appliquer mise a jour bitmask exacte
-            bit_x = 1 << x
-            bit_rx = 1 << (N - x)
-            st.M[old_c] &= ~bit_x
-            st.R[old_c] &= ~bit_rx
-            st.M[best_c] |= bit_x
-            st.R[best_c] |= bit_rx
-            st.col[x] = best_c
-            st.total_conflicts += best_delta
-            if st.total_conflicts < best_local_E:
-                best_local_E = st.total_conflicts
-                best_local_col = list(st.col)
-        temp *= 0.9994
+    # 6 COEURS C99 AVX2/POPCNT PARALLELES (2 400 000 iterations/cycle!)
+    best_local_E, best_local_col = turbo_schur_6cores(st.col, N, k, weak=0, iters_per_core=400000, rng=rng)
+    lucifer_tag = "C99_6coeurs_chiral"
 
     # Chirurgie LNS CaDiCaL 1.9.5 sans plafond fixe : elargit fenetre & budget pres de E=0!
     lns_note = ""
@@ -398,39 +370,8 @@ def step_vdw_open(state: Dict[str, Any], rng: random.Random) -> Tuple[str, str, 
     best_col = list(col)
     best_E = cur_E
 
-    mode = "recuit_stigmergique"
-    if vd.get("stagnation", 0) >= 4:
-        mode = "lucifer_kick_ap"
-        vd["stagnation"] = 0
-        for idx in rng.sample(range(N), 14):
-            col[idx] = (col[idx] + rng.randint(1, r_col - 1)) % r_col
-        cur_E = _vdw_verify(col, k_ap)
-
-    temp = 0.6
-    for _ in range(1200):
-        if cur_E == 0:
-            break
-        idx = rng.randrange(N)
-        old_c = col[idx]
-        c_old = _vdw_pos_conflicts(col, k_ap, idx, old_c)
-        if c_old == 0 and rng.random() < 0.85:
-            continue
-        best_c = old_c
-        best_d = 10**9
-        for g in range(r_col):
-            if g == old_c:
-                continue
-            d = _vdw_pos_conflicts(col, k_ap, idx, g) - c_old
-            if d < best_d or (d == best_d and rng.random() < 0.5):
-                best_d = d
-                best_c = g
-        if best_d <= 0 or rng.random() < math.exp(-best_d / max(temp, 0.05)):
-            col[idx] = best_c
-            cur_E += best_d
-            if cur_E < best_E:
-                best_E = cur_E
-                best_col = list(col)
-        temp *= 0.998
+    mode = "C99_6coeurs_vdw"
+    best_E, best_col = turbo_vdw_6cores(col, N, k_ap, r_col, iters_per_core=150000, rng=rng)
 
     # Verification exacte independante
     exact_E = _vdw_verify(best_col, k_ap)
@@ -529,36 +470,8 @@ def step_ramsey_4_6(state: Dict[str, Any], rng: random.Random) -> Tuple[str, str
     best_E = cur_E
     best_adj = list(adj)
 
-    mode = "bitmask_tabou"
-    if rm.get("stagnation", 0) >= 4:
-        mode = "lucifer_flip_aretes"
-        rm["stagnation"] = 0
-        for _ in range(8):
-            u, v = rng.sample(range(N), 2)
-            adj[u] ^= 1 << v
-            adj[v] ^= 1 << u
-        k4, i6 = _ramsey_count_4_6(adj, N)
-        cur_E = k4 + i6
-
-    temp = 1.2
-    for _ in range(180):
-        if cur_E == 0:
-            break
-        u, v = rng.sample(range(N), 2)
-        adj[u] ^= 1 << v
-        adj[v] ^= 1 << u
-        nk4, ni6 = _ramsey_count_4_6(adj, N)
-        new_E = nk4 + ni6
-        d = new_E - cur_E
-        if d <= 0 or rng.random() < math.exp(-d / max(temp, 0.1)):
-            cur_E = new_E
-            if cur_E < best_E:
-                best_E = cur_E
-                best_adj = list(adj)
-        else:
-            adj[u] ^= 1 << v
-            adj[v] ^= 1 << u
-        temp *= 0.985
+    mode = "C99_6coeurs_r46"
+    best_E, best_adj = turbo_ramsey_2col_6cores(adj, N, 4, 6, iters_per_core=4000, rng=rng)
 
     vk4, vi6 = _ramsey_count_4_6(best_adj, N)
     exact_E = vk4 + vi6
@@ -627,37 +540,8 @@ def step_mols10(state: Dict[str, Any], rng: random.Random) -> Tuple[str, str, st
     best_E = cur_E
     best_sq = [[list(r) for r in m] for m in (L1, L2, L3)]
 
-    mode = "swaps_lignes_recuit"
-    if mo.get("stagnation", 0) >= 4:
-        mode = "lucifer_permutation"
-        mo["stagnation"] = 0
-        mats = (L1, L2, L3)
-        for _ in range(10):
-            m = rng.choice(mats)
-            r = rng.randrange(n)
-            c1, c2 = rng.sample(range(n), 2)
-            m[r][c1], m[r][c2] = m[r][c2], m[r][c1]
-        cur_E = _mols_energy(L1, L2, L3)
-
-    mats = (L1, L2, L3)
-    temp = 0.8
-    for _ in range(3500):
-        if cur_E == 0:
-            break
-        m = mats[rng.randrange(3)]
-        r = rng.randrange(n)
-        c1, c2 = rng.sample(range(n), 2)
-        m[r][c1], m[r][c2] = m[r][c2], m[r][c1]
-        new_E = _mols_energy(L1, L2, L3)
-        d = new_E - cur_E
-        if d <= 0 or rng.random() < math.exp(-d / max(temp, 0.08)):
-            cur_E = new_E
-            if cur_E < best_E:
-                best_E = cur_E
-                best_sq = [[list(r) for r in mat] for mat in (L1, L2, L3)]
-        else:
-            m[r][c1], m[r][c2] = m[r][c2], m[r][c1]
-        temp *= 0.998
+    mode = "C99_6coeurs_mols10"
+    best_E, best_sq = turbo_mols10_6cores([L1, L2, L3], iters_per_core=150000, rng=rng)
 
     exact_E = _mols_energy(best_sq[0], best_sq[1], best_sq[2])
     improved = exact_E < mo["best_E"]

@@ -21,6 +21,7 @@ import random
 from typing import Any, Callable, Dict, List, Tuple
 
 from pysat.solvers import Solver
+from alix_turbo_bridge import turbo_ising_6cores
 
 
 # ==============================================================================
@@ -116,23 +117,8 @@ def step_ising_spinglass(state: Dict[str, Any], rng: random.Random, save_disc: C
     init_E = cur_E
     best_E, best_sp = cur_E, list(spins)
 
-    # Recuit simule + flip cluster Lucifer
-    temp = 2.0
-    for _ in range(2500):
-        i = rng.randrange(N)
-        r, c = divmod(i, L)
-        il = r * L + ((c - 1) % L)
-        ir = r * L + ((c + 1) % L)
-        iu = ((r - 1) % L) * L + c
-        idn = ((r + 1) % L) * L + c
-        h_loc = J_h[i] * spins[ir] + J_h[il] * spins[il] + J_v[i] * spins[idn] + J_v[iu] * spins[iu]
-        dE = 2 * spins[i] * h_loc
-        if dE <= 0 or rng.random() < math.exp(-dE / max(temp, 0.05)):
-            spins[i] = -spins[i]
-            cur_E += dE
-            if cur_E < best_E:
-                best_E, best_sp = cur_E, list(spins)
-        temp *= 0.9985
+    # 6 COEURS C99 AVX2 PARALLELES (1 800 000 flips/cycle!)
+    best_E, best_sp = turbo_ising_6cores(spins, J_h, J_v, L, iters_per_core=300000, rng=rng)
 
     improved = best_E < ig["best_E"]
     if improved:

@@ -1,0 +1,202 @@
+# -*- coding: utf-8 -*-
+"""
+alix_turbo_bridge.py — Pont C99 AVX2/POPCNT multi-coeurs (6 coeurs paralleles sans GIL).
+Lance 6 repliques paralleles (Essaim TH114 / Parallel Tempering) dans alix_chasseur_turbo.dll
+et retourne le meilleur etat exact trouve.
+"""
+from __future__ import annotations
+
+import ctypes
+import random
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import List, Tuple
+
+DLL_PATH = Path(__file__).resolve().parent / "alix_chasseur_turbo.dll"
+_DLL = ctypes.CDLL(str(DLL_PATH))
+
+# Signatures C99 exactes
+_DLL.c_schur_sa.argtypes = [
+    ctypes.POINTER(ctypes.c_int), ctypes.c_int, ctypes.c_int,
+    ctypes.c_int, ctypes.c_uint64, ctypes.c_int, ctypes.c_double, ctypes.c_double,
+]
+_DLL.c_schur_sa.restype = ctypes.c_int
+
+_DLL.c_vdw_sa.argtypes = [
+    ctypes.POINTER(ctypes.c_int), ctypes.c_int, ctypes.c_int,
+    ctypes.c_int, ctypes.c_int, ctypes.c_uint64,
+]
+_DLL.c_vdw_sa.restype = ctypes.c_int
+
+_DLL.c_ramsey_3333_sa.argtypes = [
+    ctypes.POINTER(ctypes.c_int), ctypes.c_int, ctypes.c_int,
+    ctypes.c_int, ctypes.c_uint64,
+]
+_DLL.c_ramsey_3333_sa.restype = ctypes.c_int
+
+_DLL.c_ramsey_2col_sa.argtypes = [
+    ctypes.POINTER(ctypes.c_uint64), ctypes.c_int, ctypes.c_int,
+    ctypes.c_int, ctypes.c_int, ctypes.c_uint64,
+]
+_DLL.c_ramsey_2col_sa.restype = ctypes.c_int
+
+_DLL.c_mols10_sa.argtypes = [
+    ctypes.POINTER(ctypes.c_int), ctypes.c_int, ctypes.c_uint64,
+]
+_DLL.c_mols10_sa.restype = ctypes.c_int
+
+_DLL.c_ising_sa.argtypes = [
+    ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int),
+    ctypes.c_int, ctypes.c_int, ctypes.c_uint64,
+]
+_DLL.c_ising_sa.restype = ctypes.c_int
+
+N_WORKERS = 6
+_POOL = ThreadPoolExecutor(max_workers=N_WORKERS)
+
+
+def turbo_schur_6cores(col: List[int], N: int, k: int, weak: int = 0, iters_per_core: int = 350000, rng: random.Random | None = None) -> Tuple[int, List[int]]:
+    """6 coeurs C99 paralleles avec temperatures echelonnees + perturbations chirales sur 4 repliques."""
+    r = rng or random.Random()
+    temps = [(0.45, 0.03), (0.60, 0.03), (0.80, 0.04), (1.05, 0.04), (1.35, 0.05), (0.55, 0.02)]
+
+    def _worker(wid: int) -> Tuple[int, List[int]]:
+        local_col = list(col)
+        # Diversification chirale / kick sur les coeurs 2..5 pour explorer 6 vallees en meme temps!
+        if wid == 2:
+            # Brisure chirale miroir gauche/droite
+            piv = r.randint(N // 3, (2 * N) // 3)
+            sh = r.randint(1, k - 1)
+            for x in range(piv, min(N + 1, piv + 24)):
+                local_col[x] = (local_col[N + 1 - x] + sh) % k
+        elif wid == 3:
+            # Croisement enantiomere miroir
+            a_w = r.randint(1, N - 30)
+            for x in range(a_w, a_w + 26):
+                if r.random() < 0.65:
+                    local_col[x] = col[N + 1 - x]
+        elif wid == 4:
+            # Kick petits entiers verrouilles
+            for x in r.sample(range(1, min(95, N + 1)), 14):
+                local_col[x] = (local_col[x] + r.randint(1, k - 1)) % k
+        elif wid == 5:
+            # Symetrie decalee C(x) = C(N - x)
+            for x in r.sample(range(1, N // 2), 20):
+                local_col[N - x] = local_col[x]
+
+        arr = (ctypes.c_int * (N + 1))(*local_col)
+        seed = r.getrandbits(63) | 1
+        t0, t1 = temps[wid]
+        e = _DLL.c_schur_sa(arr, N, k, iters_per_core, seed, weak, t0, t1)
+        return e, [arr[i] for i in range(N + 1)]
+
+    results = list(_POOL.map(_worker, range(N_WORKERS)))
+    results.sort(key=lambda x: x[0])
+    return results[0]
+
+
+def turbo_vdw_6cores(col: List[int], N: int, k_ap: int, r_col: int, iters_per_core: int = 120000, rng: random.Random | None = None) -> Tuple[int, List[int]]:
+    r = rng or random.Random()
+
+    def _worker(wid: int) -> Tuple[int, List[int]]:
+        local_col = list(col)
+        if wid >= 2:
+            for idx in r.sample(range(N), 8 + wid * 2):
+                local_col[idx] = (local_col[idx] + r.randint(1, r_col - 1)) % r_col
+        arr = (ctypes.c_int * N)(*local_col)
+        seed = r.getrandbits(63) | 1
+        e = _DLL.c_vdw_sa(arr, N, k_ap, r_col, iters_per_core, seed)
+        return e, [arr[i] for i in range(N)]
+
+    results = list(_POOL.map(_worker, range(N_WORKERS)))
+    results.sort(key=lambda x: x[0])
+    return results[0]
+
+
+def turbo_ramsey_3333_6cores(edges: List[List[int]], N: int, k: int = 4, iters_per_core: int = 250000, rng: random.Random | None = None) -> Tuple[int, List[List[int]]]:
+    r = rng or random.Random()
+    flat = [edges[i][j] for i in range(N) for j in range(N)]
+
+    def _worker(wid: int) -> Tuple[int, List[int]]:
+        loc = list(flat)
+        if wid >= 2:
+            for _ in range(6 + wid * 3):
+                u, v = r.sample(range(N), 2)
+                nc = (loc[u * N + v] + r.randint(1, k - 1)) % k
+                loc[u * N + v] = loc[v * N + u] = nc
+        arr = (ctypes.c_int * (N * N))(*loc)
+        seed = r.getrandbits(63) | 1
+        e = _DLL.c_ramsey_3333_sa(arr, N, k, iters_per_core, seed)
+        return e, [arr[i] for i in range(N * N)]
+
+    results = list(_POOL.map(_worker, range(N_WORKERS)))
+    results.sort(key=lambda x: x[0])
+    best_e, best_flat = results[0]
+    mat = [best_flat[i * N : (i + 1) * N] for i in range(N)]
+    return best_e, mat
+
+
+def turbo_ramsey_2col_6cores(adj: List[int], N: int, s: int, t: int, iters_per_core: int = 3000, rng: random.Random | None = None) -> Tuple[int, List[int]]:
+    r = rng or random.Random()
+
+    def _worker(wid: int) -> Tuple[int, List[int]]:
+        loc = list(adj)
+        if wid >= 2:
+            for _ in range(4 + wid * 2):
+                u, v = r.sample(range(N), 2)
+                loc[u] ^= (1 << v)
+                loc[v] ^= (1 << u)
+        arr = (ctypes.c_uint64 * N)(*loc)
+        seed = r.getrandbits(63) | 1
+        e = _DLL.c_ramsey_2col_sa(arr, N, s, t, iters_per_core, seed)
+        return e, [int(arr[i]) for i in range(N)]
+
+    results = list(_POOL.map(_worker, range(N_WORKERS)))
+    results.sort(key=lambda x: x[0])
+    return results[0]
+
+
+def turbo_mols10_6cores(sq: List[List[List[int]]], iters_per_core: int = 120000, rng: random.Random | None = None) -> Tuple[int, List[List[List[int]]]]:
+    r = rng or random.Random()
+    flat = [sq[m][row][col] for m in range(3) for row in range(10) for col in range(10)]
+
+    def _worker(wid: int) -> Tuple[int, List[int]]:
+        loc = list(flat)
+        if wid >= 2:
+            for _ in range(4 + wid * 2):
+                m = r.randrange(3)
+                row = r.randrange(10)
+                c1, c2 = r.sample(range(10), 2)
+                i1, i2 = m * 100 + row * 10 + c1, m * 100 + row * 10 + c2
+                loc[i1], loc[i2] = loc[i2], loc[i1]
+        arr = (ctypes.c_int * 300)(*loc)
+        seed = r.getrandbits(63) | 1
+        e = _DLL.c_mols10_sa(arr, iters_per_core, seed)
+        return e, [arr[i] for i in range(300)]
+
+    results = list(_POOL.map(_worker, range(N_WORKERS)))
+    results.sort(key=lambda x: x[0])
+    best_e, best_flat = results[0]
+    out = [[[best_flat[m * 100 + row * 10 + col] for col in range(10)] for row in range(10)] for m in range(3)]
+    return best_e, out
+
+
+def turbo_ising_6cores(spins: List[int], J_h: List[int], J_v: List[int], L: int, iters_per_core: int = 300000, rng: random.Random | None = None) -> Tuple[int, List[int]]:
+    r = rng or random.Random()
+    N = L * L
+    jh_arr = (ctypes.c_int * N)(*J_h)
+    jv_arr = (ctypes.c_int * N)(*J_v)
+
+    def _worker(wid: int) -> Tuple[int, List[int]]:
+        loc = list(spins)
+        if wid >= 2:
+            for idx in r.sample(range(N), 4 + wid * 2):
+                loc[idx] = -loc[idx]
+        arr = (ctypes.c_int * N)(*loc)
+        seed = r.getrandbits(63) | 1
+        e = _DLL.c_ising_sa(arr, jh_arr, jv_arr, L, iters_per_core, seed)
+        return e, [arr[i] for i in range(N)]
+
+    results = list(_POOL.map(_worker, range(N_WORKERS)))
+    results.sort(key=lambda x: x[0])
+    return results[0]

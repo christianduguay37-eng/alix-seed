@@ -17,6 +17,13 @@ import math
 import random
 from typing import Any, Callable, Dict, List, Tuple
 
+from alix_turbo_bridge import (
+    turbo_ramsey_2col_6cores,
+    turbo_ramsey_3333_6cores,
+    turbo_schur_6cores,
+    turbo_vdw_6cores,
+)
+
 
 # ==============================================================================
 # 1. VAN DER WAERDEN W(3, 5) OUVERT MONDIAL (Borne 169 -> Cible N=170)
@@ -55,36 +62,8 @@ def step_vdw_3_5(state: Dict[str, Any], rng: random.Random, save_disc: Callable)
     init_E = cur_E
     best_E, best_col = cur_E, list(col)
 
-    mode = "recuit_ap3"
-    if vd.get("stagnation", 0) >= 3:
-        mode = "lucifer_kick_w35"
-        vd["stagnation"] = 0
-        for idx in rng.sample(range(N), 12):
-            col[idx] = (col[idx] + rng.randint(1, r_col - 1)) % r_col
-        cur_E = count_ap3(col)
-
-    temp = 0.5
-    for _ in range(2500):
-        if cur_E == 0:
-            break
-        idx = rng.randrange(N)
-        old_c = col[idx]
-        c_old = pos_conf(col, idx, old_c)
-        if c_old == 0 and rng.random() < 0.85:
-            continue
-        best_c, best_d = old_c, 10**9
-        for g in range(r_col):
-            if g == old_c:
-                continue
-            d = pos_conf(col, idx, g) - c_old
-            if d < best_d or (d == best_d and rng.random() < 0.5):
-                best_d, best_c = d, g
-        if best_d <= 0 or rng.random() < math.exp(-best_d / max(temp, 0.05)):
-            col[idx] = best_c
-            cur_E += best_d
-            if cur_E < best_E:
-                best_E, best_col = cur_E, list(col)
-        temp *= 0.9988
+    mode = "C99_6coeurs_w35"
+    best_E, best_col = turbo_vdw_6cores(col, N, 3, r_col, iters_per_core=180000, rng=rng)
 
     exact_E = count_ap3(best_col)
     improved = exact_E < vd["best_E"]
@@ -154,30 +133,8 @@ def step_ramsey_5_5(state: Dict[str, Any], rng: random.Random, save_disc: Callab
     init_E = cur_E
     best_E, best_adj = cur_E, list(adj)
 
-    mode = "paley_tabou_r55"
-    if rm.get("stagnation", 0) >= 3:
-        mode = "lucifer_bris_paley"
-        rm["stagnation"] = 0
-        for _ in range(6):
-            u, v = rng.sample(range(N), 2)
-            adj[u] ^= 1 << v; adj[v] ^= 1 << u
-        cur_E = energy(adj)
-
-    temp = 1.5
-    for _ in range(120):
-        if cur_E == 0:
-            break
-        u, v = rng.sample(range(N), 2)
-        adj[u] ^= 1 << v; adj[v] ^= 1 << u
-        new_E = energy(adj)
-        d = new_E - cur_E
-        if d <= 0 or rng.random() < math.exp(-d / max(temp, 0.1)):
-            cur_E = new_E
-            if cur_E < best_E:
-                best_E, best_adj = cur_E, list(adj)
-        else:
-            adj[u] ^= 1 << v; adj[v] ^= 1 << u
-        temp *= 0.98
+    mode = "C99_6coeurs_r55"
+    best_E, best_adj = turbo_ramsey_2col_6cores(adj, N, 5, 5, iters_per_core=4000, rng=rng)
 
     exact_E = energy(best_adj)
     improved = exact_E < rm["best_E"]
@@ -247,45 +204,8 @@ def step_ramsey_3333(state: Dict[str, Any], rng: random.Random, save_disc: Calla
     best_E = cur_E
     best_edges = [list(row) for row in edges]
 
-    mode = "bitmask_4col_K51"
-    if r4.get("stagnation", 0) >= 3:
-        mode = "lucifer_kick_r3333"
-        r4["stagnation"] = 0
-        for _ in range(12):
-            u, v = rng.sample(range(N), 2)
-            oc = edges[u][v]
-            nc = (oc + rng.randint(1, k - 1)) % k
-            masks[oc][u] ^= 1 << v; masks[oc][v] ^= 1 << u
-            masks[nc][u] ^= 1 << v; masks[nc][v] ^= 1 << u
-            edges[u][v] = edges[v][u] = nc
-        cur_E = total_triangles()
-
-    temp = 0.65
-    for _ in range(2500):
-        if cur_E == 0:
-            break
-        u, v = rng.sample(range(N), 2)
-        oc = edges[u][v]
-        # Nombre de triangles utilisant (u,v) en couleur c = (masks[c][u] & masks[c][v]).bit_count()
-        c_old = (masks[oc][u] & masks[oc][v]).bit_count()
-        if c_old == 0 and rng.random() < 0.85:
-            continue
-        best_c, best_d = oc, 10**9
-        for g in range(k):
-            if g == oc:
-                continue
-            d = (masks[g][u] & masks[g][v]).bit_count() - c_old
-            if d < best_d or (d == best_d and rng.random() < 0.5):
-                best_d, best_c = d, g
-        if best_d <= 0 or rng.random() < math.exp(-best_d / max(temp, 0.05)):
-            masks[oc][u] ^= 1 << v; masks[oc][v] ^= 1 << u
-            masks[best_c][u] ^= 1 << v; masks[best_c][v] ^= 1 << u
-            edges[u][v] = edges[v][u] = best_c
-            cur_E += best_d
-            if cur_E < best_E:
-                best_E = cur_E
-                best_edges = [list(row) for row in edges]
-        temp *= 0.9988
+    mode = "C99_6coeurs_r3333"
+    best_E, best_edges = turbo_ramsey_3333_6cores(edges, N, k=4, iters_per_core=300000, rng=rng)
 
     # Re-verifier exactement depuis best_edges
     masks = [[0] * N for _ in range(k)]
@@ -370,42 +290,8 @@ def step_weak_schur_6(state: Dict[str, Any], rng: random.Random, save_disc: Call
     init_E = cur_E
     best_E, best_col = cur_E, list(col)
 
-    mode = "bitmask_weak_schur"
-    if ws.get("stagnation", 0) >= 3:
-        mode = "lucifer_kick_ws6"
-        ws["stagnation"] = 0
-        for x in rng.sample(range(1, min(120, N + 1)), 14):
-            oc = col[x]
-            nc = (oc + rng.randint(1, k - 1)) % k
-            M[oc] ^= 1 << x; R[oc] ^= 1 << (N - x)
-            M[nc] ^= 1 << x; R[nc] ^= 1 << (N - x)
-            col[x] = nc
-        cur_E = total_weak_conflicts()
-
-    temp = 0.55
-    for _ in range(3500):
-        if cur_E == 0:
-            break
-        x = rng.randint(1, N)
-        oc = col[x]
-        c_old = weak_conf_for(x, oc)
-        if c_old == 0 and rng.random() < 0.85:
-            continue
-        best_c, best_d = oc, 10**9
-        for g in range(k):
-            if g == oc:
-                continue
-            d = weak_conf_for(x, g) - c_old
-            if d < best_d or (d == best_d and rng.random() < 0.5):
-                best_d, best_c = d, g
-        if best_d <= 0 or rng.random() < math.exp(-best_d / max(temp, 0.05)):
-            M[oc] ^= 1 << x; R[oc] ^= 1 << (N - x)
-            M[best_c] ^= 1 << x; R[best_c] ^= 1 << (N - x)
-            col[x] = best_c
-            cur_E += best_d
-            if cur_E < best_E:
-                best_E, best_col = cur_E, list(col)
-        temp *= 0.9992
+    mode = "C99_6coeurs_ws6"
+    best_E, best_col = turbo_schur_6cores(col, N, k, weak=1, iters_per_core=400000, rng=rng)
 
     # Verification exacte independante (a < b, a+b <= N)
     ver_conf = 0
