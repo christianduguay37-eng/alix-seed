@@ -18,11 +18,12 @@ from datetime import datetime
 from pathlib import Path
 
 REPO_DIR = Path(r"C:\Alix\Cerveau_Alix_V4")
-STATE_FILE = REPO_DIR / "etat_double_boucle_maths.json"
-JOURNAL_SRC = Path(r"C:\Alix\SAUVEGARDE_ALIX\Cerveau Alix\Journal_Double_Boucle_Maths_Alix.md")
-JOURNAL_DIR_SRC = Path(r"C:\Alix\SAUVEGARDE_ALIX\Cerveau Alix\Journaux_Double_Boucle")
-JOURNAL_DST = REPO_DIR / "journal_double_boucle_maths.md"
-JOURNAL_DIR_DST = REPO_DIR / "journaux_double_boucle"
+STATE_FILE = REPO_DIR / "etat_chasseur_inedit.json"
+JOURNAL_SRC = Path(r"C:\Alix\SAUVEGARDE_ALIX\Cerveau Alix\Journal_Chasseur_Inedit_Alix.md")
+JOURNAL_DIR_SRC = Path(r"C:\Alix\SAUVEGARDE_ALIX\Cerveau Alix\Journaux_Chasseur_Inedit")
+JOURNAL_DST = REPO_DIR / "journal_chasseur_inedit.md"
+JOURNAL_DIR_DST = REPO_DIR / "journaux_chasseur_inedit"
+DECOUVERTES_DIR = REPO_DIR / "decouvertes_inedites"
 STOP_FILE = REPO_DIR / "STOP_AUTOSYNC_GITHUB"
 
 
@@ -54,16 +55,17 @@ def sync_once() -> None:
 
     to_add = []
     if STATE_FILE.exists():
-        to_add.append("etat_double_boucle_maths.json")
+        to_add.append("etat_chasseur_inedit.json")
     if JOURNAL_DST.exists():
-        to_add.append("journal_double_boucle_maths.md")
+        to_add.append("journal_chasseur_inedit.md")
     if JOURNAL_DIR_SRC.exists():
         JOURNAL_DIR_DST.mkdir(parents=True, exist_ok=True)
-        for jf in JOURNAL_DIR_SRC.glob("Journal_Double_Boucle_*.md"):
-            # Ne jamais pousser un fichier > 80 Mo par securite GitHub
+        for jf in JOURNAL_DIR_SRC.glob("Chasseur_Inedit_*.md"):
             if jf.stat().st_size < 80 * 1024 * 1024:
                 shutil.copy2(jf, JOURNAL_DIR_DST / jf.name)
-        to_add.append("journaux_double_boucle")
+        to_add.append("journaux_chasseur_inedit")
+    if DECOUVERTES_DIR.exists():
+        to_add.append("decouvertes_inedites")
 
     if not to_add:
         print(f"[{now}] Rien a synchroniser.", flush=True)
@@ -75,16 +77,16 @@ def sync_once() -> None:
         print(f"[{now}] Aucun changement depuis le dernier push.", flush=True)
         return
 
-    total = "?"
-    nb_fam = "?"
+    cycles = "?"
+    s6_best = "?"
     try:
         st = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-        total = f"{st.get('total_prouves', 0):,}"
-        nb_fam = str(len(st.get("par_famille", {})))
+        cycles = f"{st.get('cycles', 0):,}"
+        s6_best = str(st.get("schur_s6", {}).get("best_E", "?"))
     except Exception:
         pass
 
-    msg = f"Auto-sync Double Boucle: #{total} preuves verifiees ({nb_fam} familles)"
+    msg = f"Auto-sync Chasseur Inedit: cycle #{cycles} (Schur S6 best_E={s6_best})"
     c = run_git("commit", "-m", msg)
     if c.returncode != 0:
         print(f"[{now}] Commit ignore/erreur: {c.stderr.strip() or c.stdout.strip()}", flush=True)
