@@ -100,27 +100,29 @@ class InventeurMaths:
         }
 
     def feedback(self, kind: str, ok: bool, dt_ms: float) -> None:
-        """Auto-calibration de la difficulté selon la vitesse du Prouveur."""
+        """Auto-calibration SANS PLAFOND ARTIFICIEL : grimpe jusqu'à la vraie frontière physique."""
         if kind not in self.levels:
             return
         cur = self.levels[kind]
-        if ok and dt_ms < 120.0:
-            # Trop facile -> on monte la barre !
-            if kind == "chromatique_exact": self.levels[kind] = min(32, cur + 2)
-            elif kind == "transition_3sat": self.levels[kind] = min(190, cur + 10)
-            elif kind == "diophantien_mod": self.levels[kind] = min(5000, cur + 250)
-            elif kind == "nqueens_adapt":   self.levels[kind] = min(260, cur + 20)
-            elif kind == "erdos_adapt":     self.levels[kind] = min(800, cur + 40)
-            elif kind == "planar4c_adapt":  self.levels[kind] = min(45000, cur + 5000)
-            elif kind == "simplex_adapt":   self.levels[kind] = min(18, cur + 1)
-            elif kind == "goldbach_adapt":  self.levels[kind] = min(100_000_000, int(cur * 1.4))
-        elif (not ok) or dt_ms > 4000.0:
-            # Trop lourd -> on redescend légèrement pour rester agile
+        if ok and dt_ms < 500.0:
+            # Encore rapide (< 500 ms) -> on continue de grimper sans plafond artificiel !
+            if kind == "chromatique_exact": self.levels[kind] = cur + 2
+            elif kind == "transition_3sat": self.levels[kind] = cur + 15
+            elif kind == "diophantien_mod": self.levels[kind] = int(cur * 1.5) + 500
+            elif kind == "nqueens_adapt":   self.levels[kind] = cur + 25
+            elif kind == "erdos_adapt":     self.levels[kind] = min(1160, cur + 40)  # 1160 = limite mathématique absolue C=2
+            elif kind == "planar4c_adapt":  self.levels[kind] = cur + 10000
+            elif kind == "simplex_adapt":   self.levels[kind] = cur + 2
+            elif kind == "goldbach_adapt":  self.levels[kind] = int(cur * 1.8)
+        elif (not ok) or dt_ms > 6000.0:
+            # Frontière atteinte -> on recule d'un cran pour osciller pile sur la limite réelle
             if kind == "chromatique_exact": self.levels[kind] = max(12, cur - 2)
             elif kind == "transition_3sat": self.levels[kind] = max(80, cur - 15)
-            elif kind == "nqueens_adapt":   self.levels[kind] = max(60, cur - 20)
-            elif kind == "erdos_adapt":     self.levels[kind] = max(300, cur - 50)
-            elif kind == "planar4c_adapt":  self.levels[kind] = max(8000, cur - 5000)
+            elif kind == "diophantien_mod": self.levels[kind] = max(500, int(cur * 0.7))
+            elif kind == "nqueens_adapt":   self.levels[kind] = max(60, cur - 25)
+            elif kind == "erdos_adapt":     self.levels[kind] = max(300, cur - 40)
+            elif kind == "planar4c_adapt":  self.levels[kind] = max(10000, cur - 10000)
+            elif kind == "simplex_adapt":   self.levels[kind] = max(6, cur - 2)
 
     def inventer_defi(self) -> Dict[str, Any]:
         kinds = [k for k in self.levels.keys() if k != self.last_kind]
