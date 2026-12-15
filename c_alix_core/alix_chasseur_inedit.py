@@ -228,11 +228,12 @@ def step_schur_s6(state: Dict[str, Any], rng: random.Random) -> Tuple[str, str, 
                 col2[N - x] = col2[x]
             st = SchurBitmaskState(N, k, col=col2)
 
-    # Descente rapide bitmask + recuit simule (4 000 iterations ~ 0.4s)
+    # Descente rapide bitmask + recuit simule (intensite auto-amplifiee pres de E=0!)
     best_local_E = st.total_conflicts
     best_local_col = list(st.col)
+    n_iters = 12000 if best_local_E <= 20 else 5000
     temp = 0.55
-    for step in range(4000):
+    for step in range(n_iters):
         if st.total_conflicts == 0:
             break
         # Choisir x (70% biais sur positions en conflit)
@@ -265,18 +266,19 @@ def step_schur_s6(state: Dict[str, Any], rng: random.Random) -> Tuple[str, str, 
                 best_local_col = list(st.col)
         temp *= 0.9994
 
-    # Chirurgie LNS CaDiCaL 1.9.5 si E <= 25 (tente de fermer E -> 0 exactement!)
+    # Chirurgie LNS CaDiCaL 1.9.5 sans plafond fixe : elargit fenetre & budget pres de E=0!
     lns_note = ""
-    if 0 < best_local_E <= 25:
+    if 0 < best_local_E <= 30:
         st_b = SchurBitmaskState(N, k, col=best_local_col)
         conf_pos = [x for x in range(1, N + 1) if st_b.conflicts_for(x, st_b.col[x]) > 0]
-        if len(conf_pos) <= 45:
-            # Elargir le voisinage autour des variables en conflit jusqu'a ~55 vars
+        if len(conf_pos) <= 75:
+            win_size = rng.choice([65, 85, 110]) if best_local_E <= 18 else 65
+            budget = 120000 if best_local_E <= 15 else 50000
             pool = list(conf_pos)
             extras = [x for x in range(1, N + 1) if x not in set(pool)]
             rng.shuffle(extras)
-            pool.extend(extras[: max(0, 55 - len(pool))])
-            res_col = _schur_lns_cadical(best_local_col, k, pool, conf_budget=25000)
+            pool.extend(extras[: max(0, win_size - len(pool))])
+            res_col = _schur_lns_cadical(best_local_col, k, pool, conf_budget=budget)
             if res_col is not None:
                 ok_v, c_v = verifier_partition_schur(res_col, k)
                 if ok_v and c_v == 0:
@@ -549,6 +551,9 @@ def step_ramsey_4_6(state: Dict[str, Any], rng: random.Random) -> Tuple[str, str
 
     if exact_E == 0:
         p = save_discovery(f"RAMSEY_R4_6_N{N}", {"N": N, "K4": 0, "I6": 0, "adj_bitmasks": best_adj})
+        rm["N"] = N + 1
+        rm["best_E"] = 10**9
+        rm["adj"] = None
         return f"Ramsey R(4,6) N={N}", mode, f"DECOUVERTE HISTORIQUE E=0! ({p.name})", "DECOUVERTE!"
 
     return (
@@ -615,7 +620,7 @@ def step_mols10(state: Dict[str, Any], rng: random.Random) -> Tuple[str, str, st
 
     mats = (L1, L2, L3)
     temp = 0.8
-    for _ in range(1500):
+    for _ in range(3500):
         if cur_E == 0:
             break
         m = mats[rng.randrange(3)]

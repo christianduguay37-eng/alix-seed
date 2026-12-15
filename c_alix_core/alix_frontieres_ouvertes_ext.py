@@ -189,8 +189,11 @@ def step_ramsey_5_5(state: Dict[str, Any], rng: random.Random, save_disc: Callab
         rm["stagnation"] = rm.get("stagnation", 0) + 1
 
     if exact_E == 0:
-        p = save_disc("RAMSEY_R5_5_N43", {"N": 43, "adj_bitmasks": best_adj})
-        return "Ramsey R(5,5) N=43", mode, f"DECOUVERTE HISTORIQUE E=0! ({p.name})", "DECOUVERTE!"
+        p = save_disc(f"RAMSEY_R5_5_N{N}", {"N": N, "adj_bitmasks": best_adj})
+        rm["N"] = N + 1
+        rm["best_E"] = 10**9
+        rm["adj"] = None
+        return f"Ramsey R(5,5) N={N}", mode, f"DECOUVERTE HISTORIQUE E=0! ({p.name})", "DECOUVERTE!"
 
     return "Ramsey R(5,5) N=43", mode, f"E={exact_E} (best={rm['best_E']}, Δ={exact_E-init_E:+d})", ("NOUVEAU RECORD E" if improved else "PROGRESSION")
 
@@ -472,12 +475,13 @@ def step_turan_c4_open(state: Dict[str, Any], rng: random.Random, save_disc: Cal
 # 6. CONJECTUREUR DIOPHANTIEN AUTONOME (Invente des equations inedites + Lucifer)
 # ==============================================================================
 def step_conjectureur_diophantien(state: Dict[str, Any], rng: random.Random, save_disc: Callable) -> Tuple[str, str, str, str]:
-    cd = state.setdefault("conjectures_dioph", {"inventees": 0, "falsifiees": 0, "survivantes": 0})
-    a, b, c = rng.randint(1, 9), rng.randint(1, 9), rng.randint(1, 9)
-    d = rng.choice([-5, -3, -2, -1, 1, 2, 3, 5])
-    p, q, r = rng.randint(3, 5), rng.randint(3, 5), rng.randint(3, 5)
+    cd = state.setdefault("conjectures_dioph", {"inventees": 0, "falsifiees": 0, "survivantes": 0, "B": 65})
+    a, b, c = rng.randint(1, 13), rng.randint(1, 13), rng.randint(1, 13)
+    d = rng.choice([-7, -5, -3, -2, -1, 1, 2, 3, 5, 7])
+    p, q, r = rng.randint(3, 7), rng.randint(3, 7), rng.randint(3, 7)
 
-    B = 60
+    B = cd.get("B", 65)
+    cd["B"] = min(250, B + 2)  # Monte progressivement la portee de falsification!
     rhs_map = {c * pow(z, r) + d: z for z in range(1, B + 1)}
     sol = None
     for x in range(1, B + 1):
