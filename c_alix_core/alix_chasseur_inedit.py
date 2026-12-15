@@ -48,6 +48,7 @@ for _p in (str(CERVEAU_DIR), str(CERVEAU_DIR / "c_alix_core"), str(ETAGE5_DIR)):
 
 from essaim_schur_s6 import SchurBitmaskState, verifier_partition_schur
 from alix_frontieres_ouvertes_ext import FRONTIERES_EXT
+from alix_explorateur_ouvert import EXPLORATEURS_OUVERTS
 
 STATE_FILE = CERVEAU_DIR / "etat_chasseur_inedit.json"
 STOP_FILE = CERVEAU_DIR / "STOP_CHASSEUR_INEDIT"
@@ -213,22 +214,34 @@ def step_schur_s6(state: Dict[str, Any], rng: random.Random) -> Tuple[str, str, 
     st = SchurBitmaskState(N, k, col=col)
     init_E = st.total_conflicts
 
-    # Transgression Lucifer si stagnation >= 4 cycles
+    # Transgression Lucifer + Chiralite sans plafond (croisement enantiomere miroir gauche/droite!)
     lucifer_tag = sc.get("mode", "libre")
-    if sc.get("stagnation", 0) >= 4:
-        lucifer_tag = rng.choice(["lucifer_kick_petits", "lucifer_sym_decalee", "lucifer_lns_cadical"])
+    if sc.get("stagnation", 0) >= 3:
+        lucifer_tag = rng.choice(["chiralite_miroir_L_R", "chiralite_enantiomere", "lucifer_kick_petits", "lucifer_sym_decalee"])
         sc["mode"] = lucifer_tag
         sc["stagnation"] = 0
-        if lucifer_tag == "lucifer_kick_petits":
+        if lucifer_tag == "chiralite_miroir_L_R":
+            # Brisure chirale : on garde la moitie gauche intacte et on inverse/decale la chiralite de la moitie droite
+            col2 = list(st.col)
+            pivot = rng.randint(N // 3, (2 * N) // 3)
+            shift = rng.randint(1, k - 1)
+            for x in range(pivot, min(N + 1, pivot + 24)):
+                col2[x] = (col2[N + 1 - x] + shift) % k
+            st = SchurBitmaskState(N, k, col=col2)
+        elif lucifer_tag == "chiralite_enantiomere":
+            # Croisement avec l'enantiomere miroir C_mirror(x) = C(N+1-x) sur une fenetre aleatoire
+            col2 = list(st.col)
+            a_w = rng.randint(1, N - 30)
+            for x in range(a_w, a_w + 25):
+                if rng.random() < 0.65:
+                    col2[x] = st.col[N + 1 - x]
+            st = SchurBitmaskState(N, k, col=col2)
+        elif lucifer_tag == "lucifer_kick_petits":
             # Brise les minima vitreux en perturbant les petits entiers verrouilles (piege #3 du registre!)
+            col2 = list(st.col)
             for x in rng.sample(range(1, min(90, N + 1)), 12):
-                old_c = st.col[x]
-                new_c = (old_c + rng.randint(1, k - 1)) % k
-                st.move(x, new_c) if hasattr(st, "move") else None
-                if not hasattr(st, "move"):
-                    col2 = list(st.col)
-                    col2[x] = new_c
-                    st = SchurBitmaskState(N, k, col=col2)
+                col2[x] = (col2[x] + rng.randint(1, k - 1)) % k
+            st = SchurBitmaskState(N, k, col=col2)
         elif lucifer_tag == "lucifer_sym_decalee":
             # Symetrie decalee C(x) = C(N - x) sur un bloc (piste #2 du registre!)
             col2 = list(st.col)
@@ -844,7 +857,7 @@ def main() -> None:
         ("vdw_4_3", lambda st, r: step_vdw_open(st, r)),
         ("ramsey_4_6", lambda st, r: step_ramsey_4_6(st, r)),
         ("mols_10", lambda st, r: step_mols10(st, r)),
-    ] + [(k, (lambda f: (lambda st, r: f(st, r, save_discovery)))(fn)) for k, fn in FRONTIERES_EXT]
+    ] + [(k, (lambda f: (lambda st, r: f(st, r, save_discovery)))(fn)) for k, fn in (FRONTIERES_EXT + EXPLORATEURS_OUVERTS)]
 
     bag: List[int] = []
 
