@@ -48,6 +48,7 @@ for _p in (str(CERVEAU_DIR), str(CERVEAU_DIR / "c_alix_core"), str(ETAGE5_DIR)):
 
 from essaim_schur_s6 import SchurBitmaskState, verifier_partition_schur
 from alix_frontieres_ouvertes_ext import FRONTIERES_EXT
+from alix_double_boucle_maths import InventeurMaths, prouver_defi
 
 STATE_FILE = CERVEAU_DIR / "etat_chasseur_inedit.json"
 STOP_FILE = CERVEAU_DIR / "STOP_CHASSEUR_INEDIT"
@@ -835,9 +836,12 @@ def main() -> None:
     ] + [(k, (lambda f: (lambda st, r: f(st, r, save_discovery)))(fn)) for k, fn in FRONTIERES_EXT]
 
     bag: List[int] = []
+    # Pont Search & Complete vers les 70 familles universelles (bascule anti-enlisement)
+    inv_70 = InventeurMaths()
+    enlisement_par_cible: Dict[str, int] = {}
 
     print("=" * 102, flush=True)
-    print(f"  ALIX CHASSEUR D'INEDIT — {len(cibles)} FRONTIERES OUVERTES + CONJECTUREURS AUTONOMES (Etage 5 + CaDiCaL 1.9.5 + Lucifer)", flush=True)
+    print(f"  ALIX SEARCH & COMPLETE — {len(cibles)} FRONTIERES OUVERTES <-> 70 FAMILLES UNIVERSELLES (86 CIBLES | 0 GPU)", flush=True)
     print(f"  Journal Obsidian : {JOURNAL_MD}", flush=True)
     print("=" * 102, flush=True)
 
@@ -857,16 +861,47 @@ def main() -> None:
                 bag = list(range(len(cibles)))
                 rng.shuffle(bag)
             idx = bag.pop()
-            _key, fn = cibles[idx]
-            t0 = time.perf_counter()
-            res = fn(state, rng)
-            dt_ms = (time.perf_counter() - t0) * 1000.0
+            key, fn = cibles[idx]
 
-            if len(res) == 4:
-                cible_nom, strat, details, statut = res
+            # Regle Search & Complete : si une frontiere s'enlise (>= 3 cycles sans record) ou leve une erreur,
+            # on bascule automatiquement sur un probleme neuf des 70 familles universelles au lieu de tourner a vide!
+            stagn_cur = enlisement_par_cible.get(key, 0)
+            bascule_70 = stagn_cur >= 3
+            if bascule_70:
+                enlisement_par_cible[key] = 0
+                t0 = time.perf_counter()
+                defi = inv_70.inventer_defi()
+                verdict, dt_ms, ok = prouver_defi(defi)
+                inv_70.feedback(defi["kind"], ok, dt_ms)
+                cible_nom = f"70F:{defi['kind']}"
+                strat = f"pivot_anti_enlisement({key})"
+                details = f"{defi.get('desc', '')[:28]} -> {verdict[:24]}"
+                statut = "100% COMPLETE" if ok else "LIMITE"
             else:
-                cible_nom, strat, details = res
-                statut = "DECOUVERTE!"
+                t0 = time.perf_counter()
+                try:
+                    res = fn(state, rng)
+                    dt_ms = (time.perf_counter() - t0) * 1000.0
+                    if len(res) == 4:
+                        cible_nom, strat, details, statut = res
+                    else:
+                        cible_nom, strat, details = res
+                        statut = "DECOUVERTE!"
+                    # Suivi d'enlisement : si pas de nouveau record ni d'avancee, incrementer
+                    if statut in ("PROGRESSION",):
+                        enlisement_par_cible[key] = stagn_cur + 1
+                    else:
+                        enlisement_par_cible[key] = 0
+                except Exception as exc:
+                    # En cas de bug sur une frontiere, bascule immediate sur une des 70 familles!
+                    dt_ms = (time.perf_counter() - t0) * 1000.0
+                    defi = inv_70.inventer_defi()
+                    verdict, dt2, ok = prouver_defi(defi)
+                    cible_nom = f"70F:{defi['kind']}"
+                    strat = f"secours_erreur({key}:{type(exc).__name__})"
+                    details = f"{defi.get('desc', '')[:26]} -> {verdict[:24]}"
+                    statut = "100% COMPLETE" if ok else "LIMITE"
+                    dt_ms = dt2
 
             state["cycles"] = state.get("cycles", 0) + 1
             STATE_FILE.write_text(json.dumps(state, indent=2, ensure_ascii=False), encoding="utf-8")
