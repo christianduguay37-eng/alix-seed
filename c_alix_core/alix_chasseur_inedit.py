@@ -47,6 +47,7 @@ for _p in (str(CERVEAU_DIR), str(CERVEAU_DIR / "c_alix_core"), str(ETAGE5_DIR)):
         sys.path.insert(0, _p)
 
 from essaim_schur_s6 import SchurBitmaskState, verifier_partition_schur
+from alix_frontieres_ouvertes_ext import FRONTIERES_EXT
 
 STATE_FILE = CERVEAU_DIR / "etat_chasseur_inedit.json"
 STOP_FILE = CERVEAU_DIR / "STOP_CHASSEUR_INEDIT"
@@ -825,16 +826,18 @@ def main() -> None:
 
     rng = random.Random()
     cibles = [
-        ("schur_s6", step_schur_s6),
-        ("vdw_4_3", step_vdw_open),
-        ("ramsey_4_6", step_ramsey_4_6),
-        ("mols_10", step_mols10),
-        ("brocard", step_brocard_open),
-        ("erdos_straus", step_erdos_straus_open),
-    ]
+        ("schur_s6", lambda st, r: step_schur_s6(st, r)),
+        ("vdw_4_3", lambda st, r: step_vdw_open(st, r)),
+        ("ramsey_4_6", lambda st, r: step_ramsey_4_6(st, r)),
+        ("mols_10", lambda st, r: step_mols10(st, r)),
+        ("brocard", lambda st, r: step_brocard_open(st, r)),
+        ("erdos_straus", lambda st, r: step_erdos_straus_open(st, r)),
+    ] + [(k, (lambda f: (lambda st, r: f(st, r, save_discovery)))(fn)) for k, fn in FRONTIERES_EXT]
+
+    bag: List[int] = []
 
     print("=" * 102, flush=True)
-    print("  ALIX CHASSEUR D'INEDIT — 6 FRONTIERES OUVERTES MONDIALES (Etage 5 + CaDiCaL 1.9.5 + Lucifer | 0 GPU)", flush=True)
+    print(f"  ALIX CHASSEUR D'INEDIT — {len(cibles)} FRONTIERES OUVERTES + CONJECTUREURS AUTONOMES (Etage 5 + CaDiCaL 1.9.5 + Lucifer)", flush=True)
     print(f"  Journal Obsidian : {JOURNAL_MD}", flush=True)
     print("=" * 102, flush=True)
 
@@ -850,7 +853,10 @@ def main() -> None:
                 time.sleep(10)
                 continue
 
-            idx = state.get("cycles", 0) % len(cibles)
+            if not bag:
+                bag = list(range(len(cibles)))
+                rng.shuffle(bag)
+            idx = bag.pop()
             _key, fn = cibles[idx]
             t0 = time.perf_counter()
             res = fn(state, rng)
