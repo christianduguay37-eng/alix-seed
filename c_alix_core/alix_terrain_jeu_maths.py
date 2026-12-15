@@ -242,21 +242,20 @@ def play_pythagore(rng: random.Random):
 def play_simplex(rng: random.Random):
     n_vars = rng.randint(4, 10)
     n_cons = rng.randint(4, 10)
-    c = [float(rng.randint(1, 25)) for _ in range(n_vars)]
-    A = [[float(rng.randint(0, 9)) for _ in range(n_vars)] for _ in range(n_cons)]
-    b = [float(rng.randint(20, 120)) for _ in range(n_cons)]
+    c = [-float(rng.randint(1, 25)) for _ in range(n_vars)]
+    A = [[float(rng.randint(1, 9)) for _ in range(n_vars)] for _ in range(n_cons)]
+    b = [float(rng.randint(25, 120)) for _ in range(n_cons)]
     t0 = time.perf_counter()
-    res = RevisedSimplex().resoudre(c, A, b)
+    res = RevisedSimplex(A, b, c).resoudre()
     dt = (time.perf_counter() - t0) * 1000.0
-    ok = res.get("statut") == "OPTIMAL"
-    opt = res.get("optimum", 0.0)
+    ok = str(res.get("statut", "")).lower() == "optimal"
+    opt = -float(res.get("objective", 0.0))
     return "Simplexe LP", f"Polytope {n_vars}v x {n_cons}c", f"Optimum={opt:.2f} ({res.get('iterations', 0)} it)", dt, ok
 
 
 # --- Famille 10 : Algèbre Symbolique Exacte (Polynômes / Factorisation) ---
 def play_algebra(rng: random.Random):
     r1, r2, r3 = rng.randint(-9, 9), rng.randint(-9, 9), rng.randint(-9, 9)
-    # Construire (x - r1)(x - r2)(x - r3) développé et demander à Alix de le factoriser/résoudre !
     a = -(r1 + r2 + r3)
     b = r1 * r2 + r2 * r3 + r3 * r1
     c = -(r1 * r2 * r3)
@@ -270,6 +269,283 @@ def play_algebra(rng: random.Random):
     return "Algèbre SymPy", f"Cubique racines {expected}", res_s[:48], dt, ok
 
 
+# --- Famille 11 : Règles de Golomb / Ensembles de Sidon (distances toutes distinctes!) ---
+def play_golomb(rng: random.Random):
+    # (k marques, longueur L connue réalisable : G(5)=11, G(6)=17, G(7)=25, G(8)=34)
+    k_marks, L = rng.choice([(5, 11), (6, 17), (7, 25), (7, 27), (8, 36)])
+    s = HadesC99Solver(L + 2)
+    # x[i] = marque présente à la position i (0..L), avec 0 et L fixés à True
+    x = [s.new_var() for _ in range(L + 1)]
+    s.add_clause([x[0]])
+    s.add_clause([x[L]])
+    # Interdire 2 paires distinctes de même distance d : ~(x[a] & x[a+d] & x[b] & x[b+d])
+    for d in range(1, L):
+        starts = list(range(0, L - d + 1))
+        for i in range(len(starts)):
+            a = starts[i]
+            for j in range(i + 1, len(starts)):
+                b = starts[j]
+                if a + d == b:
+                    s.add_clause([-x[a], -x[b], -x[b + d]])
+                else:
+                    s.add_clause([-x[a], -x[a + d], -x[b], -x[b + d]])
+    # Exactement k_marks marques via compteur séquentiel (au moins k_marks)
+    # dp[i][j] = au moins j marques parmi x[0..i]
+    dp = [[0] * (k_marks + 1) for _ in range(L + 1)]
+    for i in range(L + 1):
+        for j in range(1, min(i + 1, k_marks) + 1):
+            dp[i][j] = s.new_var()
+            if i == 0:
+                s.add_clause([-dp[0][1], x[0]])
+                s.add_clause([-x[0], dp[0][1]])
+            else:
+                if j <= i:
+                    # dp[i][j] <= dp[i-1][j] | (x[i] & dp[i-1][j-1])
+                    if j == 1:
+                        s.add_clause([-dp[i][1], dp[i - 1][1], x[i]])
+                    else:
+                        s.add_clause([-dp[i][j], dp[i - 1][j], x[i]])
+                        s.add_clause([-dp[i][j], dp[i - 1][j], dp[i - 1][j - 1]])
+                else:
+                    # j == i + 1 : tous vrais
+                    s.add_clause([-dp[i][j], x[i]])
+                    if j > 1:
+                        s.add_clause([-dp[i][j], dp[i - 1][j - 1]])
+    s.add_clause([dp[L][k_marks]])
+
+    t0 = time.perf_counter()
+    sat = bool(s.solve(max_conflicts=120_000))
+    dt = (time.perf_counter() - t0) * 1000.0
+    ver = False
+    marks = []
+    if sat:
+        marks = [i for i in range(L + 1) if s.model_value(x[i])]
+        dists = [marks[j] - marks[i] for i in range(len(marks)) for j in range(i + 1, len(marks))]
+        ver = (len(marks) >= k_marks and len(dists) == len(set(dists)))
+    s.close()
+    return "Règle de Golomb", f"{k_marks} marques sur [0..{L}]", f"marques={marks[:6]}{'…' if len(marks)>6 else ''}", dt, sat and ver
+
+
+# --- Famille 12 : Couverture Exacte (Exact Cover NP-Complet) via Hadès C99 ---
+def play_exact_cover(rng: random.Random):
+    u_size = rng.choice([24, 32, 40, 48])
+    n_sets = u_size * 2
+    # Planter une partition exacte garantie + ajouter des leurres aléatoires
+    elems = list(range(u_size))
+    rng.shuffle(elems)
+    sets = []
+    idx = 0
+    while idx < u_size:
+        sz = min(rng.randint(3, 5), u_size - idx)
+        sets.append(tuple(sorted(elems[idx:idx + sz])))
+        idx += sz
+    while len(sets) < n_sets:
+        sz = rng.randint(3, 5)
+        sets.append(tuple(sorted(rng.sample(range(u_size), sz))))
+    rng.shuffle(sets)
+
+    s = HadesC99Solver(len(sets))
+    sv = [s.new_var() for _ in range(len(sets))]
+    by_elem = [[] for _ in range(u_size)]
+    for si, st in enumerate(sets):
+        for e in st:
+            by_elem[e].append(sv[si])
+    for e in range(u_size):
+        # Chaque élément couvert par AU MOINS 1 et AU PLUS 1 ensemble
+        s.add_clause(by_elem[e])
+        for i in range(len(by_elem[e])):
+            for j in range(i + 1, len(by_elem[e])):
+                s.add_clause([-by_elem[e][i], -by_elem[e][j]])
+
+    t0 = time.perf_counter()
+    sat = bool(s.solve(max_conflicts=80_000))
+    dt = (time.perf_counter() - t0) * 1000.0
+    ver = False
+    chosen = []
+    if sat:
+        chosen = [sets[i] for i in range(len(sets)) if s.model_value(sv[i])]
+        flat = [e for st in chosen for e in st]
+        ver = (len(flat) == u_size and len(set(flat)) == u_size)
+    s.close()
+    return "Exact Cover", f"Univers {u_size}, {len(sets)} sets", f"Partition de {len(chosen)} blocs exacts", dt, sat and ver
+
+
+# --- Famille 13 : Conjecture de Goldbach (2n = p1 + p2, nombres premiers géants) ---
+def _is_prime_det(n: int) -> bool:
+    if n < 2:
+        return False
+    for p in (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37):
+        if n == p:
+            return True
+        if n % p == 0:
+            return False
+    d, r = n - 1, 0
+    while d % 2 == 0:
+        d //= 2
+        r += 1
+    for a in (2, 3, 5, 7, 11, 13, 17):
+        if a >= n:
+            continue
+        x = pow(a, d, n)
+        if x == 1 or x == n - 1:
+            continue
+        for _ in range(r - 1):
+            x = (x * x) % n
+            if x == n - 1:
+                break
+        else:
+            return False
+    return True
+
+
+def play_goldbach(rng: random.Random):
+    n = rng.randint(500_000, 50_000_000) * 2
+    t0 = time.perf_counter()
+    p1 = p2 = 0
+    for cand in range(3, n // 2 + 1, 2):
+        if _is_prime_det(cand) and _is_prime_det(n - cand):
+            p1, p2 = cand, n - cand
+            break
+    dt = (time.perf_counter() - t0) * 1000.0
+    ver = (p1 > 0 and p1 + p2 == n and _is_prime_det(p1) and _is_prime_det(p2))
+    return "Goldbach", f"2n = {n:,}", f"{p1:,} + {p2:,}", dt, ver
+
+
+# --- Famille 14 : Sudoku 9x9 Extrême permuté aléatoirement (espace 2^729) ---
+def play_sudoku_extreme(rng: random.Random):
+    base = "800000000003600000070090200050007000000045700000100030001000068008500010090000400"
+    # Permuter aléatoirement les chiffres 1..9 (crée un nouveau Sudoku isomorphe aussi dur qu'Inkala!)
+    digits = list("123456789")
+    rng.shuffle(digits)
+    mp = {str(i + 1): digits[i] for i in range(9)}
+    mp["0"] = "0"
+    grid_s = "".join(mp[ch] for ch in base)
+
+    s = HadesC99Solver(729)
+    def vid(r, c, d): return (r * 9 + c) * 9 + d + 1
+    for r in range(9):
+        for c in range(9):
+            ch = grid_s[r * 9 + c]
+            if ch != "0":
+                s.add_clause([vid(r, c, int(ch) - 1)])
+            s.add_clause([vid(r, c, d) for d in range(9)])
+            for d1 in range(9):
+                for d2 in range(d1 + 1, 9):
+                    s.add_clause([-vid(r, c, d1), -vid(r, c, d2)])
+    for r in range(9):
+        for d in range(9):
+            for c1 in range(9):
+                for c2 in range(c1 + 1, 9):
+                    s.add_clause([-vid(r, c1, d), -vid(r, c2, d)])
+    for c in range(9):
+        for d in range(9):
+            for r1 in range(9):
+                for r2 in range(r1 + 1, 9):
+                    s.add_clause([-vid(r1, c, d), -vid(r2, c, d)])
+    for br in range(0, 9, 3):
+        for bc in range(0, 9, 3):
+            cells = [(br + dr, bc + dc) for dr in range(3) for dc in range(3)]
+            for d in range(9):
+                for i in range(9):
+                    for j in range(i + 1, 9):
+                        s.add_clause([-vid(cells[i][0], cells[i][1], d), -vid(cells[j][0], cells[j][1], d)])
+
+    t0 = time.perf_counter()
+    sat = bool(s.solve(max_conflicts=80_000))
+    dt = (time.perf_counter() - t0) * 1000.0
+    ver = False
+    if sat:
+        g = [[next((d + 1 for d in range(9) if s.model_value(vid(r, c, d))), 0) for c in range(9)] for r in range(9)]
+        ok_r = all(set(row) == set(range(1, 10)) for row in g)
+        ok_c = all({g[r][c] for r in range(9)} == set(range(1, 10)) for c in range(9))
+        ver = ok_r and ok_c
+    s.close()
+    return "Sudoku Inkala", f"Grille permutée (1->{mp['1']})", "729 vars, 9x9 exact", dt, sat and ver
+
+
+# --- Famille 15 : Tour du Cavalier (Knight's Tour) sur échiquier 5x5 / 6x6 ---
+def play_knights_tour(rng: random.Random):
+    n = rng.choice([5, 6])
+    N = n * n
+    moves = [(-2,-1),(-2,1),(-1,-2),(-1,2),(1,-2),(1,2),(2,-1),(2,1)]
+    adj = {}
+    for r in range(n):
+        for c in range(n):
+            u = r * n + c
+            adj[u] = [(r + dr) * n + (c + dc) for dr, dc in moves if 0 <= r + dr < n and 0 <= c + dc < n]
+
+    s = HadesC99Solver(N * N)
+    # x(t, u) = cavalier à la case u au temps t (0..N-1)
+    def vid(t, u): return t * N + u + 1
+    # Départ aléatoire valide (sur 5x5 : case de parité paire r+c pair obligatoire!)
+    starts = [r * n + c for r in range(n) for c in range(n) if (n % 2 == 0) or ((r + c) % 2 == 0)]
+    st_u = rng.choice(starts)
+    s.add_clause([vid(0, st_u)])
+
+    for t in range(N):
+        s.add_clause([vid(t, u) for u in range(N)])
+        for u1 in range(N):
+            for u2 in range(u1 + 1, N):
+                s.add_clause([-vid(t, u1), -vid(t, u2)])
+    for u in range(N):
+        s.add_clause([vid(t, u) for t in range(N)])
+        for t1 in range(N):
+            for t2 in range(t1 + 1, N):
+                s.add_clause([-vid(t1, u), -vid(t2, u)])
+    for t in range(N - 1):
+        for u in range(N):
+            s.add_clause([-vid(t, u)] + [vid(t + 1, v) for v in adj[u]])
+
+    t0 = time.perf_counter()
+    sat = bool(s.solve(max_conflicts=120_000))
+    dt = (time.perf_counter() - t0) * 1000.0
+    ver = False
+    if sat:
+        path = [next((u for u in range(N) if s.model_value(vid(t, u))), -1) for t in range(N)]
+        ver = (len(set(path)) == N and -1 not in path and all(path[t + 1] in adj[path[t]] for t in range(N - 1)))
+    s.close()
+    return "Tour Cavalier", f"Échiquier {n}x{n} (départ {st_u})", f"{N} cases hamiltoniennes", dt, sat and ver
+
+
+# --- Famille 16 : Subset Sum NP-Complet (somme exacte vers cible) ---
+def play_subset_sum(rng: random.Random):
+    k = rng.randint(24, 34)
+    nums = [rng.randint(10, 9999) for _ in range(k)]
+    chosen_idx = rng.sample(range(k), rng.randint(6, k // 2))
+    target = sum(nums[i] for i in chosen_idx)
+    t0 = time.perf_counter()
+    # Meet-in-the-middle exact en O(2^(k/2)) — ultra-rapide et déterministe !
+    mid = k // 2
+    left = {0: 0}
+    for i in range(mid):
+        v = nums[i]
+        bit = 1 << i
+        left.update({s + v: m | bit for s, m in list(left.items()) if s + v <= target})
+    sol_mask = None
+    right = {0: 0}
+    for i in range(mid, k):
+        v = nums[i]
+        bit = 1 << (i - mid)
+        for s, m in list(right.items()):
+            ns = s + v
+            if ns <= target:
+                nm = m | bit
+                right[ns] = nm
+                if (target - ns) in left:
+                    sol_mask = (left[target - ns], nm)
+                    break
+        if sol_mask is not None:
+            break
+    dt = (time.perf_counter() - t0) * 1000.0
+    ver = False
+    picked = []
+    if sol_mask is not None:
+        lm, rm = sol_mask
+        picked = [nums[i] for i in range(mid) if lm & (1 << i)] + [nums[mid + i] for i in range(k - mid) if rm & (1 << i)]
+        ver = (sum(picked) == target)
+    return "Subset Sum", f"{k} entiers -> cible {target:,}", f"{len(picked)} termes exacts", dt, ver
+
+
 PLAYGROUND = [
     play_erdos,
     play_nqueens,
@@ -281,6 +557,12 @@ PLAYGROUND = [
     play_pythagore,
     play_simplex,
     play_algebra,
+    play_golomb,
+    play_exact_cover,
+    play_goldbach,
+    play_sudoku_extreme,
+    play_knights_tour,
+    play_subset_sum,
 ]
 
 
@@ -304,7 +586,7 @@ def main():
             pass
 
     print("=" * 94)
-    print(f"  ALIX TERRAIN DE JEU MATHEMATIQUE CONTINU (10 FAMILLES | C99 PUR | 0 GPU | 0 TOKEN)")
+    print(f"  ALIX TERRAIN DE JEU MATHEMATIQUE CONTINU (16 FAMILLES | C99 PUR | 0 GPU | 0 TOKEN)")
     print(f"  Journal Obsidian : {JOURNAL_MD}")
     print("=" * 94, flush=True)
 
