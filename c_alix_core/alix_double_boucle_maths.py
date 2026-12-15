@@ -48,7 +48,20 @@ for _p in (str(CERVEAU_DIR), str(CORE_DIR)):
 
 from solveurs_logomate import HadesC99Solver, RevisedSimplex
 from expedition_frontiere_v17_3 import solve_erdos_discrepancy_c2, solve_giant_nqueens, solve_planar_4color
-from alix_terrain_jeu_maths import _is_prime_det
+from alix_terrain_jeu_maths import (
+    _is_prime_det,
+    play_algebra,
+    play_exact_cover,
+    play_golomb,
+    play_knights_tour,
+    play_latin_square,
+    play_pythagore,
+    play_ramsey,
+    play_schur,
+    play_subset_sum,
+    play_sudoku_extreme,
+    play_vdw,
+)
 
 STATE_FILE = CERVEAU_DIR / "etat_double_boucle_maths.json"
 QUEUE_LOG = CERVEAU_DIR / "file_defis_maths.jsonl"
@@ -86,17 +99,26 @@ def append_journal(line: str) -> None:
 class InventeurMaths:
     def __init__(self, seed: int | None = None):
         self.rng = random.Random(seed)
-        self.last_kind = ""
-        # Niveaux de difficulté auto-adaptatifs (ajustés par le feedback de la Boucle B)
+        self.bag: list[str] = []
+        # 19 familles mathématiques variées (sac mélangé sans répétition : jamais 2× la même sur 19 tours !)
+        self.all_kinds = [
+            "chromatique_exact", "transition_3sat", "diophantien_mod", "nqueens_adapt",
+            "erdos_adapt", "planar4c_adapt", "simplex_adapt", "goldbach_adapt",
+            "golomb", "exact_cover", "sudoku_inkala", "tour_cavalier",
+            "subset_sum", "carre_latin", "ramsey", "schur",
+            "vdw", "pythagore_3col", "algebre_sympy",
+            "restes_chinois_crt", "collatz_vol", "dijkstra_graphe",
+        ]
+        # Niveaux de difficulté auto-adaptatifs sans plafond artificiel
         self.levels = {
-            "chromatique_exact": 18,    # nombre de sommets du graphe aléatoire G(n, p)
-            "transition_3sat": 110,     # nombre de variables à la transition de phase r=4.26
-            "diophantien_mod": 500,     # module premier p pour a*x^2 + b*y^2 = c (mod p)
-            "nqueens_adapt": 90,        # N-Reines adaptatif
-            "erdos_adapt": 400,         # Discrepance d'Erdős C=2 adaptatif
-            "planar4c_adapt": 12000,    # Carte planaire adaptative
-            "simplex_adapt": 8,         # Dimension du polytope LP
-            "goldbach_adapt": 2_000_000,# Échelle Goldbach
+            "chromatique_exact": 18,
+            "transition_3sat": 110,
+            "diophantien_mod": 500,
+            "nqueens_adapt": 90,
+            "erdos_adapt": 400,
+            "planar4c_adapt": 12000,
+            "simplex_adapt": 8,
+            "goldbach_adapt": 2_000_000,
         }
 
     def feedback(self, kind: str, ok: bool, dt_ms: float) -> None:
@@ -125,24 +147,26 @@ class InventeurMaths:
             elif kind == "simplex_adapt":   self.levels[kind] = max(6, cur - 2)
 
     def inventer_defi(self) -> Dict[str, Any]:
-        kinds = [k for k in self.levels.keys() if k != self.last_kind]
-        kind = self.rng.choice(kinds)
-        self.last_kind = kind
-        lvl = self.levels[kind]
+        # Sac mélangé sans répétition : traverse les 22 familles différentes avant de recommencer !
+        if not self.bag:
+            self.bag = list(self.all_kinds)
+            self.rng.shuffle(self.bag)
+        kind = self.bag.pop()
+        lvl = self.levels.get(kind, 0)
+        sd = self.rng.randint(1, 999999)
 
         if kind == "chromatique_exact":
             p = round(self.rng.uniform(0.28, 0.55), 2)
-            return {"kind": kind, "n": lvl, "p": p, "seed": self.rng.randint(1, 999999),
+            return {"kind": kind, "n": lvl, "p": p, "seed": sd,
                     "desc": f"Nombre chromatique exact χ(G({lvl}, {p}))"}
 
         if kind == "transition_3sat":
             ratio = round(self.rng.uniform(3.95, 4.45), 2)
             m = int(lvl * ratio)
-            return {"kind": kind, "n": lvl, "m": m, "ratio": ratio, "seed": self.rng.randint(1, 999999),
+            return {"kind": kind, "n": lvl, "m": m, "ratio": ratio, "seed": sd,
                     "desc": f"3-SAT critique {lvl}v / {m}cl (r={ratio})"}
 
         if kind == "diophantien_mod":
-            # Choisir un nombre premier p >= lvl et inventer a*x^2 + b*y^2 ≡ c (mod p)
             p = lvl | 1
             while not _is_prime_det(p):
                 p += 2
@@ -159,16 +183,16 @@ class InventeurMaths:
             return {"kind": kind, "n": lvl, "desc": f"Discrepance Erdős C=2 (N={lvl})"}
 
         if kind == "planar4c_adapt":
-            return {"kind": kind, "n": lvl, "seed": self.rng.randint(1, 999999),
-                    "desc": f"4-Couleurs carte {lvl:,} pays"}
+            return {"kind": kind, "n": lvl, "seed": sd, "desc": f"4-Couleurs carte {lvl:,} pays"}
 
         if kind == "simplex_adapt":
-            return {"kind": kind, "d": lvl, "seed": self.rng.randint(1, 999999),
-                    "desc": f"Simplexe LP polytope {lvl}D"}
+            return {"kind": kind, "d": lvl, "seed": sd, "desc": f"Simplexe LP polytope {lvl}D"}
 
-        # goldbach_adapt
-        n2 = self.rng.randint(lvl // 2, lvl) * 2
-        return {"kind": kind, "n": n2, "desc": f"Goldbach 2n = {n2:,}"}
+        if kind == "goldbach_adapt":
+            n2 = self.rng.randint(max(100, lvl // 2), max(200, lvl)) * 2
+            return {"kind": kind, "n": n2, "desc": f"Goldbach 2n = {n2:,}"}
+
+        return {"kind": kind, "seed": sd, "desc": f"Défi {kind} (seed={sd})"}
 
 
 # ==============================================================================
@@ -277,6 +301,86 @@ def prouver_defi(defi: Dict[str, Any]) -> Tuple[str, float, bool]:
         dt = (time.perf_counter() - t0) * 1000.0
         ver = p1 > 0 and p1 + p2 == n and _is_prime_det(p1) and _is_prime_det(p2)
         return f"{p1:,} + {p2:,}", dt, ver
+
+    rng = random.Random(defi.get("seed", 42))
+    delegates = {
+        "golomb": play_golomb,
+        "exact_cover": play_exact_cover,
+        "sudoku_inkala": play_sudoku_extreme,
+        "tour_cavalier": play_knights_tour,
+        "subset_sum": play_subset_sum,
+        "carre_latin": play_latin_square,
+        "ramsey": play_ramsey,
+        "schur": play_schur,
+        "vdw": play_vdw,
+        "pythagore_3col": play_pythagore,
+        "algebre_sympy": play_algebra,
+    }
+    if kind in delegates:
+        _fam, d_txt, det, dt, ok = delegates[kind](rng)
+        defi["desc"] = d_txt
+        return det, dt, ok
+
+    if kind == "restes_chinois_crt":
+        # Système de 5 congruences simultanées (Théorème des Restes Chinois)
+        primes = rng.sample([101, 103, 107, 109, 113, 127, 131, 137, 139, 149, 151, 157, 163], 5)
+        rems = [rng.randint(0, p - 1) for p in primes]
+        t0 = time.perf_counter()
+        M = 1
+        for p in primes: M *= p
+        x = 0
+        for p, r in zip(primes, rems):
+            Mi = M // p
+            x = (x + r * Mi * pow(Mi, -1, p)) % M
+        dt = (time.perf_counter() - t0) * 1000.0
+        ok = all(x % p == r for p, r in zip(primes, rems))
+        defi["desc"] = f"CRT 5 modules {primes}"
+        return f"x = {x:,} (mod {M:,})", dt, ok
+
+    if kind == "collatz_vol":
+        # Cherche le plus long temps de vol Collatz sur une fenêtre de 5000 entiers géants
+        base = rng.randint(10_000_000, 999_000_000)
+        t0 = time.perf_counter()
+        best_n, best_steps, max_peak = base, 0, 0
+        for cand in range(base, base + 4000):
+            v, st, pk = cand, 0, cand
+            while v > 1:
+                v = (v >> 1) if (v & 1) == 0 else (3 * v + 1)
+                if v > pk: pk = v
+                st += 1
+            if st > best_steps:
+                best_n, best_steps, max_peak = cand, st, pk
+        dt = (time.perf_counter() - t0) * 1000.0
+        defi["desc"] = f"Collatz fenêtre [{base:,}..+4k]"
+        return f"Record n={best_n:,} ({best_steps} pas, pic={max_peak:,})", dt, best_steps > 0
+
+    if kind == "dijkstra_graphe":
+        # Plus court chemin exact Dijkstra sur graphe pondéré aléatoire de 2000 nœuds / 12000 arêtes
+        import heapq
+        nv = 2000
+        adj = [[] for _ in range(nv)]
+        for u in range(nv):
+            for _ in range(6):
+                v = rng.randrange(nv)
+                if v != u:
+                    w = rng.randint(1, 100)
+                    adj[u].append((v, w))
+                    adj[v].append((u, w))
+        t0 = time.perf_counter()
+        dist = [10**9] * nv
+        dist[0] = 0
+        pq = [(0, 0)]
+        while pq:
+            d, u = heapq.heappop(pq)
+            if d > dist[u]: continue
+            for v, w in adj[u]:
+                if d + w < dist[v]:
+                    dist[v] = d + w
+                    heapq.heappush(pq, (dist[v], v))
+        dt = (time.perf_counter() - t0) * 1000.0
+        ok = dist[nv - 1] < 10**9
+        defi["desc"] = f"Dijkstra graphe 2000n / ~24k arêtes"
+        return f"dist(0->{nv-1}) = {dist[nv-1]}", dt, ok
 
     return "INCONNU", 0.0, False
 
