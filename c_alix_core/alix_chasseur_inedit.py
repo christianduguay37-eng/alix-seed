@@ -49,6 +49,7 @@ for _p in (str(CERVEAU_DIR), str(CERVEAU_DIR / "c_alix_core"), str(ETAGE5_DIR)):
 from essaim_schur_s6 import SchurBitmaskState, verifier_partition_schur
 from alix_frontieres_ouvertes_ext import FRONTIERES_EXT
 from alix_explorateur_ouvert import EXPLORATEURS_OUVERTS
+from alix_chantiers_utiles import CHANTIERS_UTILES
 from alix_turbo_bridge import (
     turbo_mols10_6cores,
     turbo_ramsey_2col_6cores,
@@ -741,7 +742,7 @@ def main() -> None:
         ("vdw_4_3", lambda st, r: step_vdw_open(st, r)),
         ("ramsey_4_6", lambda st, r: step_ramsey_4_6(st, r)),
         ("mols_10", lambda st, r: step_mols10(st, r)),
-    ] + [(k, (lambda f: (lambda st, r: f(st, r, save_discovery)))(fn)) for k, fn in (FRONTIERES_EXT + EXPLORATEURS_OUVERTS)]
+    ] + [(k, (lambda f: (lambda st, r: f(st, r, save_discovery)))(fn)) for k, fn in (FRONTIERES_EXT + EXPLORATEURS_OUVERTS + CHANTIERS_UTILES)]
 
     bag: List[int] = []
 
