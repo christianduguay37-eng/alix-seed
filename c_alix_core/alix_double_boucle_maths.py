@@ -70,6 +70,8 @@ STATE_FILE = CERVEAU_DIR / "etat_double_boucle_maths.json"
 QUEUE_LOG = CERVEAU_DIR / "file_defis_maths.jsonl"
 STOP_FILE = CERVEAU_DIR / "STOP_DOUBLE_BOUCLE_MATHS"
 JOURNAL_MD = Path(r"C:\Alix\SAUVEGARDE_ALIX\Cerveau Alix\Journal_Double_Boucle_Maths_Alix.md")
+JOURNAL_DIR = Path(r"C:\Alix\SAUVEGARDE_ALIX\Cerveau Alix\Journaux_Double_Boucle")
+_RECENT_LINES: list[str] = []
 
 
 def acquire_singleton():
@@ -84,16 +86,32 @@ def acquire_singleton():
 
 
 def append_journal(line: str) -> None:
-    JOURNAL_MD.parent.mkdir(parents=True, exist_ok=True)
-    if not JOURNAL_MD.exists():
-        JOURNAL_MD.write_text(
-            "# ♾️⚡ Double Boucle Mathématique (Inventeur × Prouveur) — Alix Hadès C99\n\n"
+    """Rotation quotidienne infinie : 1 fichier/jour (~4 Mo max) + index Obsidian leger (50 dernieres preuves)."""
+    today = datetime.now().strftime("%Y-%m-%d")
+    JOURNAL_DIR.mkdir(parents=True, exist_ok=True)
+    daily_md = JOURNAL_DIR / f"Journal_Double_Boucle_{today}.md"
+    if not daily_md.exists():
+        daily_md.write_text(
+            f"# ♾️⚡ Double Boucle Universelle Alix (70 familles) — {today}\n\n"
             "| Heure | # | Famille Inventée | Défi Généré | Verdict Prouveur | Temps | Vérif |\n"
             "|---|---|---|---|---|---|---|\n",
             encoding="utf-8",
         )
-    with open(JOURNAL_MD, "a", encoding="utf-8") as f:
+    with open(daily_md, "a", encoding="utf-8") as f:
         f.write(line + "\n")
+
+    # Index Obsidian toujours leger (< 15 Ko) : les 50 dernieres preuves en direct
+    _RECENT_LINES.append(line)
+    if len(_RECENT_LINES) > 50:
+        del _RECENT_LINES[:-50]
+    header = (
+        "# ♾️⚡ Double Boucle Universelle (70 Familles) — Tableau de Bord Live\n\n"
+        f"> Rotation quotidienne active : archive complète du jour dans `Journaux_Double_Boucle/Journal_Double_Boucle_{today}.md`\n\n"
+        "| Heure | # | Famille Inventée | Défi Généré | Verdict Prouveur | Temps | Vérif |\n"
+        "|---|---|---|---|---|---|---|\n"
+    )
+    JOURNAL_MD.parent.mkdir(parents=True, exist_ok=True)
+    JOURNAL_MD.write_text(header + "\n".join(_RECENT_LINES) + "\n", encoding="utf-8")
 
 
 # ==============================================================================
@@ -429,6 +447,8 @@ def main():
                 defi = inv.inventer_defi()
                 stats["total_inventes"] += 1
             try:
+                if QUEUE_LOG.exists() and QUEUE_LOG.stat().st_size > 5 * 1024 * 1024:
+                    QUEUE_LOG.unlink(missing_ok=True)
                 with open(QUEUE_LOG, "a", encoding="utf-8") as fq:
                     fq.write(json.dumps(defi, ensure_ascii=False) + "\n")
             except Exception:
