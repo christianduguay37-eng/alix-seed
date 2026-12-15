@@ -56,6 +56,7 @@ from alix_turbo_bridge import (
     turbo_schur_6cores,
     turbo_vdw_6cores,
 )
+from alix_beliers_lns import belier_vdw_lns
 
 STATE_FILE = CERVEAU_DIR / "etat_chasseur_inedit.json"
 STOP_FILE = CERVEAU_DIR / "STOP_CHASSEUR_INEDIT"
@@ -373,6 +374,11 @@ def step_vdw_open(state: Dict[str, Any], rng: random.Random) -> Tuple[str, str, 
 
     mode = "C99_6coeurs_vdw"
     best_E, best_col = turbo_vdw_6cores(col, N, k_ap, r_col, iters_per_core=150000, rng=rng)
+    if 0 < best_E <= 95:
+        res_lns = belier_vdw_lns(best_col, k_ap, r_col, rng, win_size=70, conf_budget=50000)
+        if res_lns is not None:
+            best_col = res_lns
+            mode += "+LNS"
 
     # Verification exacte independante
     exact_E = _vdw_verify(best_col, k_ap)

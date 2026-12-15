@@ -76,13 +76,12 @@ def turbo_schur_6cores(col: List[int], N: int, k: int, weak: int = 0, iters_per_
                 if r.random() < 0.65:
                     local_col[x] = col[N + 1 - x]
         elif wid == 4:
-            # Kick petits entiers verrouilles
-            for x in r.sample(range(1, min(95, N + 1)), 14):
-                local_col[x] = (local_col[x] + r.randint(1, k - 1)) % k
+            # Rupture vitreuse massive (detruit 35% de la structure pour sauter hors du minimum vitreux!)
+            for x in r.sample(range(1, N + 1), max(20, int(N * 0.35))):
+                local_col[x] = r.randrange(k)
         elif wid == 5:
-            # Symetrie decalee C(x) = C(N - x)
-            for x in r.sample(range(1, N // 2), 20):
-                local_col[N - x] = local_col[x]
+            # Big Bang neuf : nouvelle vallee vierge depuis zero en C99 (evite l'impasse vitreuse!)
+            local_col = [0] + [r.randrange(k) for _ in range(N)]
 
         arr = (ctypes.c_int * (N + 1))(*local_col)
         seed = r.getrandbits(63) | 1
@@ -100,9 +99,16 @@ def turbo_vdw_6cores(col: List[int], N: int, k_ap: int, r_col: int, iters_per_co
 
     def _worker(wid: int) -> Tuple[int, List[int]]:
         local_col = list(col)
-        if wid >= 2:
-            for idx in r.sample(range(N), 8 + wid * 2):
+        if wid in (2, 3):
+            for idx in r.sample(range(N), 10 + wid * 4):
                 local_col[idx] = (local_col[idx] + r.randint(1, r_col - 1)) % r_col
+        elif wid == 4:
+            # Rupture vitreuse 35%
+            for idx in r.sample(range(N), max(15, int(N * 0.35))):
+                local_col[idx] = r.randrange(r_col)
+        elif wid == 5:
+            # Big Bang neuf : nouvelle vallee vierge en C99!
+            local_col = [r.randrange(r_col) for _ in range(N)]
         arr = (ctypes.c_int * N)(*local_col)
         seed = r.getrandbits(63) | 1
         e = _DLL.c_vdw_sa(arr, N, k_ap, r_col, iters_per_core, seed)
@@ -119,11 +125,23 @@ def turbo_ramsey_3333_6cores(edges: List[List[int]], N: int, k: int = 4, iters_p
 
     def _worker(wid: int) -> Tuple[int, List[int]]:
         loc = list(flat)
-        if wid >= 2:
-            for _ in range(6 + wid * 3):
+        if wid in (2, 3):
+            for _ in range(10 + wid * 6):
                 u, v = r.sample(range(N), 2)
                 nc = (loc[u * N + v] + r.randint(1, k - 1)) % k
                 loc[u * N + v] = loc[v * N + u] = nc
+        elif wid == 4:
+            # Rupture vitreuse 30% des aretes
+            for _ in range((N * (N - 1)) // 6):
+                u, v = r.sample(range(N), 2)
+                nc = r.randrange(k)
+                loc[u * N + v] = loc[v * N + u] = nc
+        elif wid == 5:
+            # Big Bang neuf sur K_N
+            for i in range(N):
+                for j in range(i + 1, N):
+                    nc = r.randrange(k)
+                    loc[i * N + j] = loc[j * N + i] = nc
         arr = (ctypes.c_int * (N * N))(*loc)
         seed = r.getrandbits(63) | 1
         e = _DLL.c_ramsey_3333_sa(arr, N, k, iters_per_core, seed)

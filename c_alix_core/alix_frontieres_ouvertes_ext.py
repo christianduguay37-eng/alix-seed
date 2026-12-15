@@ -23,6 +23,11 @@ from alix_turbo_bridge import (
     turbo_schur_6cores,
     turbo_vdw_6cores,
 )
+from alix_beliers_lns import (
+    belier_ramsey_3333_lns,
+    belier_vdw_lns,
+    belier_weak_schur_lns,
+)
 
 
 # ==============================================================================
@@ -64,6 +69,11 @@ def step_vdw_3_5(state: Dict[str, Any], rng: random.Random, save_disc: Callable)
 
     mode = "C99_6coeurs_w35"
     best_E, best_col = turbo_vdw_6cores(col, N, 3, r_col, iters_per_core=180000, rng=rng)
+    if 0 < best_E <= 40:
+        res_lns = belier_vdw_lns(best_col, 3, r_col, rng, win_size=65, conf_budget=50000)
+        if res_lns is not None:
+            best_col = res_lns
+            mode += "+LNS"
 
     exact_E = count_ap3(best_col)
     improved = exact_E < vd["best_E"]
@@ -206,6 +216,11 @@ def step_ramsey_3333(state: Dict[str, Any], rng: random.Random, save_disc: Calla
 
     mode = "C99_6coeurs_r3333"
     best_E, best_edges = turbo_ramsey_3333_6cores(edges, N, k=4, iters_per_core=300000, rng=rng)
+    if 0 < best_E <= 50:
+        res_lns = belier_ramsey_3333_lns(best_edges, N, 4, rng, win_edges=95, conf_budget=50000)
+        if res_lns is not None:
+            best_edges = res_lns
+            mode += "+LNS"
 
     # Re-verifier exactement depuis best_edges
     masks = [[0] * N for _ in range(k)]
@@ -292,6 +307,11 @@ def step_weak_schur_6(state: Dict[str, Any], rng: random.Random, save_disc: Call
 
     mode = "C99_6coeurs_ws6"
     best_E, best_col = turbo_schur_6cores(col, N, k, weak=1, iters_per_core=400000, rng=rng)
+    if 0 < best_E <= 25:
+        res_lns = belier_weak_schur_lns(best_col, k, rng, win_size=105, conf_budget=60000)
+        if res_lns is not None:
+            best_col = res_lns
+            mode += "+LNS"
 
     # Verification exacte independante (a < b, a+b <= N)
     ver_conf = 0
