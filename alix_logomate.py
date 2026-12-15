@@ -775,6 +775,45 @@ class AlixLogomate:
         if fam == "COLORIAGE_PETERSEN":
             V, E = graphe_petersen()
             return self.resoudre_coloriage_graphe(V, E, int(p["k_couleurs"]), nom="Graphe de Petersen")
+        if fam == "COLORIAGE_KN":
+            n_v = int(p["n"])
+            V = list(range(n_v))
+            E = [(i, j) for i in range(n_v) for j in range(i + 1, n_v)]
+            return self.resoudre_coloriage_graphe(V, E, int(p["k_couleurs"]), nom=f"Graphe complet K_{n_v}")
+        if fam == "RAMSEY_KN":
+            t0 = time.perf_counter()
+            n_v, r_c, s_c = int(p["n"]), int(p["r"]), int(p["s"])
+            edges = [(i, j) for i in range(n_v) for j in range(i + 1, n_v)]
+            e_id = {e: k + 1 for k, e in enumerate(edges)}
+            clauses = []
+            for clq in itertools.combinations(range(n_v), r_c):
+                es = [e_id[(clq[a], clq[b])] for a in range(r_c) for b in range(a + 1, r_c)]
+                clauses.append(es)
+            for clq in itertools.combinations(range(n_v), s_c):
+                es = [-e_id[(clq[a], clq[b])] for a in range(s_c) for b in range(a + 1, s_c)]
+                clauses.append(es)
+            res = self.resoudre_cnf_entier_certifie(
+                clauses=clauses, nom=f"Ramsey_R({r_c},{s_c})_K{n_v}"
+            )
+            res.elapsed_ms = (time.perf_counter() - t0) * 1000.0
+            return res
+        if fam == "UNITE_SI":
+            t0 = time.perf_counter()
+            rep = calculer_exact(
+                expression=str(p["expression"]),
+                action="unites",
+                vers_unite=str(p["vers_unite"]),
+            )
+            dt = (time.perf_counter() - t0) * 1000.0
+            ok = bool(rep.get("ok")) or (bool(rep.get("resultat")) and not rep.get("erreur"))
+            return ResultatLogomate(
+                organe="Analyseur_Dimensionnel_SI",
+                statut="PROUVE_VALIDE" if ok else "INCOMPATIBLE_SI",
+                resume=str(rep.get("resultat") or rep.get("erreur") or rep),
+                donnees=rep,
+                verifie_independant=True,
+                elapsed_ms=dt,
+            )
         if fam == "LOGIQUE":
             return self.calculer_ou_prouver(mode="logique", conclusion=p["conclusion"])
         if fam == "SYMPY":

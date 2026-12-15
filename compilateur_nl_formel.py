@@ -685,19 +685,38 @@ def _try_compile_cnf_idl(txt: str) -> Optional[SpecificationFormelleCompilee]:
             else:
                 diffs.append({"x": b, "y": a, "c": -k})
 
-    # 2. Ordre strict sans durée chiffrée : « T1 précède T2 » / « T1 doit finir avant T2 »
+    # 2. Ordre strict avec ou sans durée entre parenthèses : « A doit finir avant B (3h) », « B avant C (4h) », « T1 précède T2 »
     for m in re.finditer(
         r"\b([A-Za-z][A-Za-z0-9_]{0,15})\b\s+"
-        r"(?:précède|precede|doit\s+(?:finir|passer|venir|tourner)\s+avant|must\s+(?:precede|finish\s+before))\s+"
-        r"\b([A-Za-z][A-Za-z0-9_]{0,15})\b",
+        r"(?:précède|precede|(?:doit\s+(?:finir|passer|venir|tourner)\s+)?avant|must\s+(?:precede|finish\s+before)|before)\s+"
+        r"\b([A-Za-z][A-Za-z0-9_]{0,15})\b(?:\s*\((\d+)\s*(?:h|heures?|hours?|min|j|s)?\))?",
         txt,
         re.I,
     ):
         a, b = m.group(1), m.group(2)
-        if _valid_var_tok(a) and _valid_var_tok(b):
+        k = int(m.group(3)) if m.group(3) else 1
+        if _valid_var_tok(a) and _valid_var_tok(b) and a != b:
             idl_vars.update((a, b))
             has_nonneg_time = True
-            diffs.append({"x": a, "y": b, "c": -1})
+            diffs.append({"x": a, "y": b, "c": -k})
+
+    # 2b. Implications & faits booléens explicites : « A -> B », « C -> non A », « A est vrai »
+    for m in re.finditer(
+        r"\b([A-Za-z][A-Za-z0-9_]{0,15})\b\s*(?:->|=>|implique)\s*(non\s+|~|!)?\b([A-Za-z][A-Za-z0-9_]{0,15})\b",
+        txt,
+        re.I,
+    ):
+        a, neg_b, b = m.group(1), bool(m.group(2)), m.group(3)
+        if _valid_var_tok(a) and _valid_var_tok(b):
+            dures.append([f"-{a}", f"-{b}" if neg_b else b])
+    for m in re.finditer(
+        r"\b([A-Za-z][A-Za-z0-9_]{0,15})\b\s+est\s+(vrai|true|faux|false)\b",
+        txt,
+        re.I,
+    ):
+        a, val = m.group(1), m.group(2).lower()
+        if _valid_var_tok(a):
+            dures.append([a if val in ("vrai", "true") else f"-{a}"])
 
     # 3. Inégalités de différences explicites : `T1 + 3 <= T2`, `T1 - T2 <= -3`, `T3 <= 8`, `T1 >= 1`
     for m in re.finditer(
@@ -897,14 +916,53 @@ def compiler_probleme_formel_nl(requete: str) -> Optional[SpecificationFormelleC
             f"{k_col}-coloriage du graphe de Petersen",
         )
 
-    # 4. Logique propositionnelle / Tautologies (préfixe OU phrase libre)
+    # 3b. Coloriage de graphe complet K_n ou Ramsey R(r,s) sur K_n en phrase libre -> Hadès C99
+    m_kn_ram = re.search(r"\bK[_]?(\d+)\b", q)
+    if m_kn_ram and any(w in ql for w in ("arête", "arete", "edge", "triangle", "clique", "ramsey", "monochromatique")):
+        n_v = int(m_kn_ram.group(1))
+        r_c = 3 if "triangle" in ql else 4
+        m_cl = re.search(r"clique\s+K[_]?(\d+)", q, re.I)
+        if m_cl:
+            r_c = int(m_cl.group(1))
+        if 3 <= n_v <= 45:
+            return SpecificationFormelleCompilee(
+                "RAMSEY_KN",
+                {"n": n_v, "r": r_c, "s": r_c},
+                f"Ramsey R({r_c},{r_c}) sur K_{n_v} (2 couleurs)",
+            )
+    if m_kn_ram and any(w in ql for w in ("color", "couleur", "chromatique")):
+        n_v = int(m_kn_ram.group(1))
+        m_k = re.search(r"\b(\d+)\s*[-\s]?(?:couleurs?|colors?)\b", ql)
+        k_col = int(m_k.group(1)) if m_k else max(2, n_v - 1)
+        if 2 <= n_v <= 30:
+            return SpecificationFormelleCompilee(
+                "COLORIAGE_KN",
+                {"n": n_v, "k_couleurs": k_col},
+                f"{k_col}-coloriage du graphe complet K_{n_v}",
+            )
+
+    # 3c. Conversions d'unités SI & analyse dimensionnelle : « Convertis 72 km/h en m/s »
+    m_unit = re.match(r"^(?:convertis?|convertir|convert)\s+(.+?)\s+(?:en|to|in)\s+([A-Za-z0-9/\^\*\-\s°]+)\??$", q, re.I)
+    if m_unit:
+        return SpecificationFormelleCompilee(
+            "UNITE_SI",
+            {"expression": m_unit.group(1).strip(), "vers_unite": m_unit.group(2).strip().rstrip("?. ")},
+            f"Conversion SI : {m_unit.group(1).strip()} -> {m_unit.group(2).strip()}",
+        )
+
+    # 4. Logique propositionnelle / Tautologies (préfixe OU phrase libre FR/EN)
     m_log = re.match(
-        r"^(?:tautologie|logique|prouver|prouve\s+(?:la\s+tautologie|la\s+formule)|prove\s+(?:the\s+tautology)?)\s*[:=]?\s*(.+)$",
+        r"^(?:tautologie|logique|prouver|prouve\s+(?:que|la\s+tautologie|la\s+formule)|est[-\s]ce\s+que|prove\s+(?:that|the\s+tautology)?)\s*[:=]?\s*(.+)$",
         q,
         re.I,
     )
     if m_log and any(op in m_log.group(1) for op in ("->", "<->", "&", "|", "~", "=>")):
-        expr_l = m_log.group(1).strip().rstrip("?. ")
+        expr_l = re.sub(r"\s+est\s+une\s+tautologie\b.*$", "", m_log.group(1), flags=re.I)
+        expr_l = re.sub(r"\s+is\s+a\s+tautology\b.*$", "", expr_l, flags=re.I)
+        expr_l = re.sub(r"\bet\b", "&", expr_l, flags=re.I)
+        expr_l = re.sub(r"\bou\b", "|", expr_l, flags=re.I)
+        expr_l = re.sub(r"\bnon\s+", "~", expr_l, flags=re.I)
+        expr_l = expr_l.strip().rstrip("?. ")
         return SpecificationFormelleCompilee("LOGIQUE", {"conclusion": expr_l}, f"Tautologie propositionnelle : {expr_l}")
 
     # 5. Calcul symbolique SymPy (préfixes OU phrases naturelles : « Factorise n^4 + 1024 », « Résous x^2 - 5*x + 6 = 0 »)
