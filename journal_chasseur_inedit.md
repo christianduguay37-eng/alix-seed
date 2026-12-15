@@ -4,63 +4,63 @@
 
 | Heure | Frontière Ouverte | Stratégie / Lucifer | Résultat Mesuré | Statut |
 |---|---|---|---|---|
-| 05:39:17 | **Quant Solovay-Kitaev** | synthese_H_T_S | err=0.10608 (len=22, TTHXSTHSTHSSXX…) (4 ms) | EXPLORATION |
-| 05:39:18 | **Ramsey R(5,5) N=43** | paley_tabou_r55 | E=213 (best=213, Δ=+0) (94 ms) | PROGRESSION |
-| 05:39:18 | **Astro 3-Corps (ouvert)** | leapfrog_symplectique | Survie=261 pas (record=5980, tot=2518) (4 ms) | EXPLORATION |
-| 05:39:18 | **Codes A(17,6) ouvert** | sphere_packing_bin | |C|=60 mots (record=86, cible=341) (9 ms) | EXPLORATION |
-| 05:39:18 | **Chimie Énergie G(20)** | spectre_jacobi_extremal | E(G)=43.753 (83 arêtes, record=48.962) (7 ms) | EXPLORATION |
-| 05:39:18 | **VdW W(3,5) N=170** | recuit_ap3 | E=54 (best=41, Δ=+0) (64 ms) | PROGRESSION |
-| 05:39:18 | **PQC LWE Seuil Rupture** | q=3329, n=53, m=56 | Rupture critique détectée à bruit B=250 (16 ms) | TRANSITION MESUREE |
-| 05:39:19 | **Turán ex(37,C4)** | extremal_sans_C4 | E=94 arêtes sans C4 (record=100) (1 ms) | PROGRESSION |
-| 05:39:19 | **Ramsey R(4,6) N=36** | bitmask_tabou | E=68 (K4=57,I6=11 | best=68, Δ=+0) (104 ms) | PROGRESSION |
-| 05:39:19 | **WeakSchur WS(6) N=647** | bitmask_weak_schur | E=62 (best=62, Δ=+0) (13 ms) | PROGRESSION |
-| 05:39:19 | **3-MOLS(10)** | swaps_lignes_recuit | E=51 conflits (best=51, Δ=+0) (162 ms) | PROGRESSION |
-| 05:39:20 | **Ramsey R(3,3,3,3) N=51** | bitmask_4col_K51 | E=105 triangles (best=105, Δ=+0) (5 ms) | PROGRESSION |
-| 05:39:20 | **VdW W(4,3) N=293** | recuit_stigmergique | E=131 (best=118, Δ=-3) (125 ms) | PROGRESSION |
-| 05:39:20 | **Bio Chaos 3-Espèces** | lyapunov_LV_3D | λ=-0.086 (record=+0.356, tot=2519) (3 ms) | EXPLORATION |
-| 05:39:20 | **WeakSchur WS(6) N=647** | lucifer_kick_ws6 | E=62 (best=62, Δ=+0) (16 ms) | PROGRESSION |
-| 05:39:20 | **Ising Spin-Glass 8x8** | recuit_frustre_NP | E=-86 (record=-86, Δ=+0) (2 ms) | EXPLORATION |
-| 05:39:21 | **4-SAT Transition** | α=9.51, n=58, m=551 | UNSAT (8,022 conflits CaDiCaL) (89 ms) | PHASE CARTOGRAPHIEE |
-| 05:39:21 | **Astro 3-Corps (ouvert)** | leapfrog_symplectique | Survie=84 pas (record=5980, tot=2519) (0 ms) | EXPLORATION |
-| 05:39:21 | **Turán ex(37,C4)** | extremal_sans_C4 | E=95 arêtes sans C4 (record=100) (0 ms) | PROGRESSION |
-| 05:39:21 | **Codes A(17,6) ouvert** | sphere_packing_bin | |C|=84 mots (record=86, cible=341) (4 ms) | EXPLORATION |
-| 05:39:21 | **Conjectureur Dioph** | invention+falsif_Lucifer | 5x^3+12y^5=10z^4-1 -> SURVIT [1..250] (tot=2445) (10 ms) | CONJECTURE SURVIVANTE |
-| 05:39:21 | **Chimie Énergie G(20)** | spectre_jacobi_extremal | E(G)=47.400 (110 arêtes, record=48.962) (2 ms) | EXPLORATION |
-| 05:39:22 | **PQC LWE Seuil Rupture** | q=3329, n=43, m=64 | Rupture critique détectée à bruit B=0 (8 ms) | TRANSITION MESUREE |
-| 05:39:22 | **Ramsey R(4,6) N=36** | bitmask_tabou | E=68 (K4=57,I6=11 | best=68, Δ=+0) (104 ms) | PROGRESSION |
-| 05:39:22 | **Schur S(6) N=538** | chiralite_enantiomere + LNS(110v) UNSAT/lim | E=14 (best=12, Δ=+0) (53 ms) | PROGRESSION |
-| 05:39:22 | **VdW W(3,5) N=170** | lucifer_kick_w35 | E=54 (best=41, Δ=+0) (55 ms) | PROGRESSION |
-| 05:39:22 | **Quant Solovay-Kitaev** | synthese_H_T_S | err=0.10608 (len=22, TTHXSTHSTHSSXX…) (5 ms) | EXPLORATION |
-| 05:39:23 | **Ramsey R(5,5) N=43** | paley_tabou_r55 | E=213 (best=213, Δ=+0) (95 ms) | PROGRESSION |
-| 05:39:23 | **WeakSchur WS(6) N=647** | bitmask_weak_schur | E=62 (best=62, Δ=+0) (12 ms) | PROGRESSION |
-| 05:39:23 | **Astro 3-Corps (ouvert)** | leapfrog_symplectique | Survie=82 pas (record=5980, tot=2520) (0 ms) | EXPLORATION |
-| 05:39:23 | **Quant Solovay-Kitaev** | synthese_H_T_S | err=0.10608 (len=22, TTHXSTHSTHSSXX…) (4 ms) | EXPLORATION |
-| 05:39:23 | **Conjectureur Dioph** | invention+falsif_Lucifer | 13x^3+8y^4=9z^4+3 -> SURVIT [1..250] (tot=2446) (7 ms) | CONJECTURE SURVIVANTE |
-| 05:39:23 | **Chimie Énergie G(20)** | spectre_jacobi_extremal | E(G)=46.245 (121 arêtes, record=48.962) (2 ms) | EXPLORATION |
-| 05:39:24 | **Bio Chaos 3-Espèces** | lyapunov_LV_3D | λ=-0.403 (record=+0.356, tot=2520) (2 ms) | EXPLORATION |
-| 05:39:24 | **Codes A(17,6) ouvert** | sphere_packing_bin | |C|=65 mots (record=86, cible=341) (3 ms) | EXPLORATION |
-| 05:39:24 | **Ramsey R(5,5) N=43** | lucifer_bris_paley | E=213 (best=213, Δ=+0) (97 ms) | PROGRESSION |
-| 05:39:24 | **PQC LWE Seuil Rupture** | q=3329, n=29, m=60 | Rupture critique détectée à bruit B=250 (4 ms) | TRANSITION MESUREE |
-| 05:39:24 | **Turán ex(37,C4)** | extremal_sans_C4 | E=98 arêtes sans C4 (record=100) (0 ms) | PROGRESSION |
-| 05:39:25 | **Ramsey R(4,6) N=36** | lucifer_flip_aretes | E=68 (K4=57,I6=11 | best=68, Δ=+0) (105 ms) | PROGRESSION |
-| 05:39:25 | **Schur S(6) N=538** | chiralite_enantiomere + LNS(85v) UNSAT/lim | E=14 (best=12, Δ=+0) (47 ms) | PROGRESSION |
-| 05:39:25 | **VdW W(4,3) N=293** | lucifer_kick_ap | E=131 (best=118, Δ=+0) (117 ms) | PROGRESSION |
-| 05:39:25 | **Ramsey R(3,3,3,3) N=51** | lucifer_kick_r3333 | E=105 triangles (best=105, Δ=+0) (6 ms) | PROGRESSION |
-| 05:39:25 | **3-SAT Transition** | α=4.15, n=163, m=676 | SAT (2,197 conflits CaDiCaL) (25 ms) | PHASE CARTOGRAPHIEE |
-| 05:39:26 | **VdW W(3,5) N=170** | recuit_ap3 | E=55 (best=41, Δ=+0) (52 ms) | PROGRESSION |
-| 05:39:26 | **3-MOLS(10)** | swaps_lignes_recuit | E=51 conflits (best=51, Δ=+0) (158 ms) | PROGRESSION |
-| 05:39:26 | **Ising Spin-Glass 8x8** | recuit_frustre_NP | E=-86 (record=-86, Δ=+0) (2 ms) | EXPLORATION |
-| 05:39:26 | **3-SAT Transition** | α=4.25, n=133, m=564 | SAT (635 conflits CaDiCaL) (9 ms) | PHASE CARTOGRAPHIEE |
-| 05:39:26 | **VdW W(3,5) N=170** | recuit_ap3 | E=56 (best=41, Δ=+0) (52 ms) | PROGRESSION |
-| 05:39:27 | **Turán ex(37,C4)** | extremal_sans_C4 | E=95 arêtes sans C4 (record=100) (0 ms) | PROGRESSION |
-| 05:39:27 | **Chimie Énergie G(20)** | spectre_jacobi_extremal | E(G)=45.823 (114 arêtes, record=48.962) (3 ms) | EXPLORATION |
-| 05:39:27 | **Ramsey R(4,6) N=36** | bitmask_tabou | E=68 (K4=57,I6=11 | best=68, Δ=+0) (106 ms) | PROGRESSION |
-| 05:39:27 | **VdW W(4,3) N=293** | recuit_stigmergique | E=127 (best=118, Δ=-7) (115 ms) | PROGRESSION |
-| 05:39:27 | **Quant Solovay-Kitaev** | synthese_H_T_S | err=0.10608 (len=22, TTHXSTHSTHSSXX…) (6 ms) | EXPLORATION |
-| 05:39:28 | **Codes A(17,6) ouvert** | sphere_packing_bin | |C|=62 mots (record=86, cible=341) (5 ms) | EXPLORATION |
-| 05:39:28 | **PQC LWE Seuil Rupture** | q=3329, n=36, m=49 | Rupture critique détectée à bruit B=0 (4 ms) | TRANSITION MESUREE |
-| 05:39:28 | **Ising Spin-Glass 8x8** | recuit_frustre_NP | E=-86 (record=-86, Δ=+0) (2 ms) | EXPLORATION |
-| 05:39:28 | **Bio Chaos 3-Espèces** | lyapunov_LV_3D | λ=-0.004 (record=+0.356, tot=2521) (2 ms) | EXPLORATION |
-| 05:39:28 | **Ramsey R(3,3,3,3) N=51** | bitmask_4col_K51 | E=105 triangles (best=105, Δ=+0) (5 ms) | PROGRESSION |
-| 05:39:28 | **Conjectureur Dioph** | invention+falsif_Lucifer | 3x^5+9y^6=6z^4-2 -> SURVIT [1..250] (tot=2447) (7 ms) | CONJECTURE SURVIVANTE |
-| 05:39:29 | **Astro 3-Corps (ouvert)** | leapfrog_symplectique | Survie=30 pas (record=5980, tot=2521) (0 ms) | EXPLORATION |
+| 06:09:21 | **PQC LWE Seuil Rupture** | q=3329, n=33, m=33 | Rupture critique détectée à bruit B=250 (4 ms) | TRANSITION MESUREE |
+| 06:09:21 | **Bio Chaos 3-Espèces** | lyapunov_LV_3D | λ=+0.084 (record=+0.374, tot=3000) (3 ms) | EXPLORATION |
+| 06:09:21 | **Ramsey R(3,3,3,3) N=51** | lucifer_kick_r3333 | E=105 triangles (best=105, Δ=+0) (6 ms) | PROGRESSION |
+| 06:09:21 | **Schur S(6) N=538** | lucifer_sym_decalee + LNS(65v) UNSAT/lim | E=14 (best=12, Δ=+0) (42 ms) | PROGRESSION |
+| 06:09:21 | **VdW W(3,5) N=170** | recuit_ap3 | E=43 (best=41, Δ=+0) (46 ms) | PROGRESSION |
+| 06:09:22 | **Ramsey R(5,5) N=43** | lucifer_bris_paley | E=209 (best=209, Δ=+0) (95 ms) | PROGRESSION |
+| 06:09:22 | **VdW W(4,3) N=293** | lucifer_kick_ap | E=125 (best=118, Δ=+0) (113 ms) | PROGRESSION |
+| 06:09:22 | **4-SAT Transition** | α=10.15, n=65, m=659 | SAT (9,788 conflits CaDiCaL) (106 ms) | PHASE CARTOGRAPHIEE |
+| 06:09:22 | **Turán ex(37,C4)** | extremal_sans_C4 | E=94 arêtes sans C4 (record=100) (0 ms) | PROGRESSION |
+| 06:09:22 | **Chimie Énergie G(20)** | spectre_jacobi_extremal | E(G)=44.922 (97 arêtes, record=48.962) (2 ms) | EXPLORATION |
+| 06:09:23 | **Ramsey R(4,6) N=36** | lucifer_flip_aretes | E=68 (K4=57,I6=11 | best=68, Δ=+0) (101 ms) | PROGRESSION |
+| 06:09:23 | **Quant Solovay-Kitaev** | synthese_H_T_S | err=0.10608 (len=22, TTHXSTHSTHSSXX…) (4 ms) | EXPLORATION |
+| 06:09:23 | **3-MOLS(10)** | swaps_lignes_recuit | E=51 conflits (best=51, Δ=+0) (166 ms) | PROGRESSION |
+| 06:09:23 | **Codes A(17,6) ouvert** | sphere_packing_bin | |C|=59 mots (record=86, cible=341) (5 ms) | EXPLORATION |
+| 06:09:23 | **Astro 3-Corps (ouvert)** | leapfrog_symplectique | Survie=40 pas (record=6480, tot=3000) (0 ms) | EXPLORATION |
+| 06:09:24 | **WeakSchur WS(6) N=647** | bitmask_weak_schur | E=62 (best=62, Δ=+0) (12 ms) | PROGRESSION |
+| 06:09:24 | **Ising Spin-Glass 8x8** | recuit_frustre_NP | E=-86 (record=-86, Δ=+0) (2 ms) | EXPLORATION |
+| 06:09:24 | **3-MOLS(10)** | lucifer_permutation | E=51 conflits (best=51, Δ=+0) (170 ms) | PROGRESSION |
+| 06:09:24 | **Codes A(17,6) ouvert** | sphere_packing_bin | |C|=58 mots (record=86, cible=341) (4 ms) | EXPLORATION |
+| 06:09:24 | **Schur S(6) N=538** | lucifer_sym_decalee + LNS(85v) UNSAT/lim | E=14 (best=12, Δ=+0) (31 ms) | PROGRESSION |
+| 06:09:25 | **Turán ex(37,C4)** | extremal_sans_C4 | E=97 arêtes sans C4 (record=100) (0 ms) | PROGRESSION |
+| 06:09:25 | **Bio Chaos 3-Espèces** | lyapunov_LV_3D | λ=-0.499 (record=+0.374, tot=3001) (2 ms) | EXPLORATION |
+| 06:09:25 | **Ising Spin-Glass 8x8** | recuit_frustre_NP | E=-86 (record=-86, Δ=+0) (2 ms) | EXPLORATION |
+| 06:09:25 | **Conjectureur Dioph** | invention+falsif_Lucifer | 13x^5+8y^7=10z^7-7 -> SURVIT [1..250] (tot=2882) (9 ms) | CONJECTURE SURVIVANTE |
+| 06:09:25 | **VdW W(4,3) N=293** | recuit_stigmergique | E=126 (best=118, Δ=-6) (120 ms) | PROGRESSION |
+| 06:09:26 | **PQC LWE Seuil Rupture** | q=3329, n=47, m=35 | Rupture critique détectée à bruit B=250 (5 ms) | TRANSITION MESUREE |
+| 06:09:26 | **Ramsey R(3,3,3,3) N=51** | bitmask_4col_K51 | E=105 triangles (best=105, Δ=+0) (6 ms) | PROGRESSION |
+| 06:09:26 | **Ramsey R(5,5) N=43** | paley_tabou_r55 | E=209 (best=209, Δ=+0) (99 ms) | PROGRESSION |
+| 06:09:26 | **Chimie Énergie G(20)** | spectre_jacobi_extremal | E(G)=40.699 (73 arêtes, record=48.962) (2 ms) | EXPLORATION |
+| 06:09:26 | **VdW W(3,5) N=170** | recuit_ap3 | E=43 (best=41, Δ=+0) (49 ms) | PROGRESSION |
+| 06:09:26 | **Astro 3-Corps (ouvert)** | leapfrog_symplectique | Survie=303 pas (record=6480, tot=3001) (1 ms) | EXPLORATION |
+| 06:09:27 | **4-SAT Transition** | α=10.28, n=73, m=750 | UNSAT (30,850 conflits CaDiCaL) (410 ms) | PHASE CARTOGRAPHIEE |
+| 06:09:27 | **WeakSchur WS(6) N=647** | bitmask_weak_schur | E=62 (best=62, Δ=+0) (12 ms) | PROGRESSION |
+| 06:09:27 | **Quant Solovay-Kitaev** | synthese_H_T_S | err=0.10608 (len=22, TTHXSTHSTHSSXX…) (4 ms) | EXPLORATION |
+| 06:09:28 | **Ramsey R(4,6) N=36** | bitmask_tabou | E=68 (K4=57,I6=11 | best=68, Δ=+0) (105 ms) | PROGRESSION |
+| 06:09:28 | **Schur S(6) N=538** | lucifer_sym_decalee + LNS(65v) UNSAT/lim | E=14 (best=12, Δ=+0) (39 ms) | PROGRESSION |
+| 06:09:28 | **Chimie Énergie G(20)** | spectre_jacobi_extremal | E(G)=45.874 (100 arêtes, record=48.962) (2 ms) | EXPLORATION |
+| 06:09:28 | **Conjectureur Dioph** | invention+falsif_Lucifer | 11x^3+5y^4=8z^5+2 -> SURVIT [1..250] (tot=2883) (11 ms) | CONJECTURE SURVIVANTE |
+| 06:09:28 | **Ramsey R(4,6) N=36** | bitmask_tabou | E=68 (K4=57,I6=11 | best=68, Δ=+0) (129 ms) | PROGRESSION |
+| 06:09:29 | **Quant Solovay-Kitaev** | synthese_H_T_S | err=0.10608 (len=22, TTHXSTHSTHSSXX…) (7 ms) | EXPLORATION |
+| 06:09:29 | **Codes A(17,6) ouvert** | sphere_packing_bin | |C|=58 mots (record=86, cible=341) (3 ms) | EXPLORATION |
+| 06:09:29 | **Bio Chaos 3-Espèces** | lyapunov_LV_3D | λ=-0.245 (record=+0.374, tot=3002) (2 ms) | EXPLORATION |
+| 06:09:29 | **WeakSchur WS(6) N=647** | lucifer_kick_ws6 | E=62 (best=62, Δ=+0) (14 ms) | PROGRESSION |
+| 06:09:29 | **VdW W(3,5) N=170** | lucifer_kick_w35 | E=43 (best=41, Δ=+0) (51 ms) | PROGRESSION |
+| 06:09:30 | **4-SAT Transition** | α=9.64, n=77, m=742 | SAT (21,010 conflits CaDiCaL) (295 ms) | PHASE CARTOGRAPHIEE |
+| 06:09:30 | **VdW W(4,3) N=293** | recuit_stigmergique | E=125 (best=118, Δ=-1) (119 ms) | PROGRESSION |
+| 06:09:30 | **3-MOLS(10)** | swaps_lignes_recuit | E=51 conflits (best=51, Δ=+0) (176 ms) | PROGRESSION |
+| 06:09:31 | **Ramsey R(5,5) N=43** | paley_tabou_r55 | E=209 (best=209, Δ=+0) (105 ms) | PROGRESSION |
+| 06:09:31 | **Ramsey R(3,3,3,3) N=51** | bitmask_4col_K51 | E=105 triangles (best=105, Δ=+0) (13 ms) | PROGRESSION |
+| 06:09:31 | **Astro 3-Corps (ouvert)** | leapfrog_symplectique | Survie=58 pas (record=6480, tot=3002) (0 ms) | EXPLORATION |
+| 06:09:31 | **Turán ex(37,C4)** | extremal_sans_C4 | E=98 arêtes sans C4 (record=100) (1 ms) | PROGRESSION |
+| 06:09:31 | **PQC LWE Seuil Rupture** | q=3329, n=33, m=50 | Rupture critique détectée à bruit B=250 (9 ms) | TRANSITION MESUREE |
+| 06:09:31 | **Ising Spin-Glass 8x8** | recuit_frustre_NP | E=-86 (record=-86, Δ=+0) (2 ms) | EXPLORATION |
+| 06:09:32 | **Ramsey R(4,6) N=36** | bitmask_tabou | E=68 (K4=57,I6=11 | best=68, Δ=+0) (136 ms) | PROGRESSION |
+| 06:09:32 | **3-MOLS(10)** | swaps_lignes_recuit | E=51 conflits (best=51, Δ=+0) (178 ms) | PROGRESSION |
+| 06:09:32 | **Codes A(17,6) ouvert** | sphere_packing_bin | |C|=65 mots (record=86, cible=341) (3 ms) | EXPLORATION |
+| 06:09:32 | **Ising Spin-Glass 8x8** | recuit_frustre_NP | E=-86 (record=-86, Δ=+0) (2 ms) | EXPLORATION |
+| 06:09:33 | **3-SAT Transition** | α=4.29, n=215, m=923 | SAT (23,765 conflits CaDiCaL) (408 ms) | PHASE CARTOGRAPHIEE |
+| 06:09:33 | **Chimie Énergie G(20)** | spectre_jacobi_extremal | E(G)=47.292 (118 arêtes, record=48.962) (2 ms) | EXPLORATION |
+| 06:09:33 | **Ramsey R(3,3,3,3) N=51** | lucifer_kick_r3333 | E=105 triangles (best=105, Δ=+0) (6 ms) | PROGRESSION |
