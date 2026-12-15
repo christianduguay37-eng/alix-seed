@@ -73,30 +73,38 @@ def log_journal(cible: str, action: str, resultat: str, statut: str) -> None:
     today = datetime.now().strftime("%Y-%m-%d")
     line = f"| {now_hms} | **{cible}** | {action} | {resultat} | {statut} |"
 
-    JOURNAL_DIR.mkdir(parents=True, exist_ok=True)
-    daily = JOURNAL_DIR / f"Chasseur_Inedit_{today}.md"
-    if not daily.exists():
-        daily.write_text(
-            f"# 🔭🔥 Journal du Chasseur d'Inédit Alix (Frontières Ouvertes) — {today}\n\n"
-            "| Heure | Frontière Ouverte | Stratégie / Lucifer | Résultat Mesuré | Statut |\n"
-            "|---|---|---|---|---|\n",
-            encoding="utf-8",
-        )
-    with open(daily, "a", encoding="utf-8") as f:
-        f.write(line + "\n")
+    try:
+        JOURNAL_DIR.mkdir(parents=True, exist_ok=True)
+        daily = JOURNAL_DIR / f"Chasseur_Inedit_{today}.md"
+        if not daily.exists():
+            daily.write_text(
+                f"# 🔭🔥 Journal du Chasseur d'Inédit Alix (Frontières Ouvertes) — {today}\n\n"
+                "| Heure | Frontière Ouverte | Stratégie / Lucifer | Résultat Mesuré | Statut |\n"
+                "|---|---|---|---|---|\n",
+                encoding="utf-8",
+            )
+        with open(daily, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except OSError:
+        pass
 
     _RECENT_LOGS.append(line)
     if len(_RECENT_LOGS) > 60:
         del _RECENT_LOGS[:-60]
-    header = (
-        "# 🔭🔥 Alix Chasseur d'Inédit — Frontières Ouvertes Mondiales (0 GPU / 0 Token)\n\n"
-        f"> Rotation quotidienne active (`Journaux_Chasseur_Inedit/Chasseur_Inedit_{today}.md`) — "
-        "Zéro exercice scolaire : uniquement des problèmes ouverts réels + vérification exacte indépendante.\n\n"
-        "| Heure | Frontière Ouverte | Stratégie / Lucifer | Résultat Mesuré | Statut |\n"
-        "|---|---|---|---|---|\n"
-    )
-    JOURNAL_MD.parent.mkdir(parents=True, exist_ok=True)
-    JOURNAL_MD.write_text(header + "\n".join(_RECENT_LOGS) + "\n", encoding="utf-8")
+
+    # Mettre a jour le tableau de bord Obsidian sans jamais planter sur lock Windows/Obsidian
+    try:
+        header = (
+            "# 🔭🔥 Alix Chasseur d'Inédit — Frontières Ouvertes Mondiales (0 GPU / 0 Token)\n\n"
+            f"> Rotation quotidienne active (`Journaux_Chasseur_Inedit/Chasseur_Inedit_{today}.md`) — "
+            "Zéro exercice scolaire : uniquement des problèmes ouverts réels + vérification exacte indépendante.\n\n"
+            "| Heure | Frontière Ouverte | Stratégie / Lucifer | Résultat Mesuré | Statut |\n"
+            "|---|---|---|---|---|\n"
+        )
+        JOURNAL_MD.parent.mkdir(parents=True, exist_ok=True)
+        JOURNAL_MD.write_text(header + "\n".join(_RECENT_LOGS) + "\n", encoding="utf-8")
+    except OSError:
+        pass
 
 
 def save_discovery(tag: str, payload: Dict[str, Any]) -> Path:
@@ -877,7 +885,10 @@ def main() -> None:
                 cible_nom, strat, details, statut = key, "skip_erreur", f"{type(exc).__name__}: {exc}", "SKIP"
 
             state["cycles"] = state.get("cycles", 0) + 1
-            STATE_FILE.write_text(json.dumps(state, indent=2, ensure_ascii=False), encoding="utf-8")
+            try:
+                STATE_FILE.write_text(json.dumps(state, indent=2, ensure_ascii=False), encoding="utf-8")
+            except OSError:
+                pass
 
             now = datetime.now().strftime("%H:%M:%S")
             cyc = state["cycles"]
