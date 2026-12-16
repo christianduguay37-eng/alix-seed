@@ -1,0 +1,29 @@
+{
+  "train_rows": 14400,
+  "eval_rows": 900,
+  "train_mb": 18.38,
+  "eval_mb": 1.15,
+  "validation_rejected": 0,
+  "exec_checked": 7340,
+  "exec_failed": 0,
+  "elapsed_s": 2.99,
+  "missing_canonical_symbols": {},
+  "coverage_counts": {
+    "dom": 18,
+    "reg": 4,
+    "sil": 7,
+    "stric": 6,
+    "puce": 3,
+    "intent": 3,
+    "ops": 14,
+    "csr": 14,
+    "shards": 19,
+    "bases": 10,
+    "couche": 6,
+    "horizon": 5,
+    "echelle": 5,
+    "cle": 5,
+    "mc": 3,
+    "t9_dom": 8
+  }
+}

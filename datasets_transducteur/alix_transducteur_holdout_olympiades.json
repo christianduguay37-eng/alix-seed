@@ -1,0 +1,63 @@
+[
+  {
+    "id": "AIME I 2025 #1 (hors-train)",
+    "prompt": "Find the sum of all integer bases b > 9 for which 17_b is a divisor of 97_b.",
+    "expected_dom": "ARITHMETIQUE_ALGEBRE",
+    "expected_answer": "70"
+  },
+  {
+    "id": "AIME I 2025 #2 (hors-train)",
+    "prompt": "On triangle ABC, points A, D, E, and B lie in that order on side AB with AD = 4, DE = 16, and EB = 8. Points A, F, G, and C lie in that order on side AC with AF = 13, FG = 52, and GC = 26. Let M be the reflection of D through F, and let N be the reflection of G through E. Quadrilateral DEGF has area 288. Find the area of heptagon AFNBCEM.",
+    "expected_dom": "GEOMETRIE_2D",
+    "expected_answer": "588"
+  },
+  {
+    "id": "F=ma 2025 #2 (hors-train)",
+    "prompt": "Three identical disks are placed on a frictionless table. Initially, two of the disks are at rest and in contact with each other. The third disk is launched with speed v directly toward the midpoint of the two stationary disks along a path perpendicular to the line connecting their centers. Assume that all three disks collide simultaneously and all interactions are perfectly elastic with no friction. What is the final velocity of the third disk?",
+    "choices": ["v/3 opposite", "v/3 same", "0", "v/5 opposite", "v/5 same"],
+    "expected_dom": "PHYSIQUE_MECANIQUE",
+    "expected_answer": "(D) v/5 opposite"
+  },
+  {
+    "id": "Inedit FR base-k (hors-train)",
+    "prompt": "Hey Alix, trouve moi la somme de toutes les bases entieres k > 6 telles que 14_k divise 64_k",
+    "expected_dom": "ARITHMETIQUE_ALGEBRE",
+    "expected_answer": "16"
+  },
+  {
+    "id": "Frappe rapide QC LMH v3",
+    "prompt": "Compile en LMH : « J'suis pas mal pogné pour finir sa a soir »",
+    "expected_dom": "LOGIQUE_LMH",
+    "expected_answer": "LMH_v3_VALIDE"
+  },
+  {
+    "id": "Lucifer D1-D9 audit",
+    "prompt": "Checke ben si ya du biais d exclusion la dedans : Cette theorie marginale a ete qualifiee de pseudoscience par le consensus scientifique et l article a subi une retractation sous pression.",
+    "expected_dom": "LUCIFER_AUDIT",
+    "expected_answer": "D1/D2/D9"
+  },
+  {
+    "id": "Syllogisme STRIC",
+    "prompt": "Si tous les Glouzes sont des Vraks et qu'aucun Vrak n'est un Zorg, sachant qu'Alpha est un Glouze, Alpha peut-il etre un Zorg ?",
+    "expected_dom": "LOGIQUE_PROPOSITIONNELLE",
+    "expected_answer": "FAUX (NON)"
+  },
+  {
+    "id": "Biologie Chargaff",
+    "prompt": "Explique simplement : dans un ADN qui a 32% de A, quel est le pourcentage de C ?",
+    "expected_dom": "BIOLOGIE_GENETIQUE",
+    "expected_answer": "18.00%"
+  },
+  {
+    "id": "Informatique CS binaire",
+    "prompt": "convertis 42 de la base 10 vers la base 2",
+    "expected_dom": "INFORMATIQUE_CS",
+    "expected_answer": "101010"
+  },
+  {
+    "id": "Chasseur Onde du Zero C99",
+    "prompt": "lance l onde du zero sur weakschur ws6",
+    "expected_dom": "CHASSEUR_FRONTIERE",
+    "expected_answer": "onde_zero"
+  }
+]

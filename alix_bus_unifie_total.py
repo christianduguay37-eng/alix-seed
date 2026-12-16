@@ -108,9 +108,11 @@ SOLVEURS_KERNEL = [
     ("memoire_preuves_v17", "solveurs_logomate.memoire_preuves"),
     ("double_boucle_70f", "alix_double_boucle_maths"),
     ("logomate_v16", "alix_logomate"),
-    # SOUDURE V25.0–V26.0 — Langage Unifié Alix-IR + Traducteur Sémantique Pur sur NPU Intel Lunar Lake
+    # SOUDURE V25.0–V27.0 — Langage Unifié Alix-IR + Trame KSIL×KAIROS×ALIX-IR v2.0 + Transducteur NPU
     ("langage_alix_ir", "alix_langage_ir"),
+    ("trame_unifiee_v2", "alix_trame_unifiee"),
     ("traducteur_npu_phi4", "alix_traducteur_npu_phi4"),
+    ("transducteur_npu_v2", "alix_transducteur_npu"),
 ]
 
 BASES_SAVOIR = {
@@ -549,8 +551,23 @@ class AlixBusUnifieTotal:
                 "raw": res,
             }
 
-        # N. Préfixe `npu:` / `traduire:` / `resoudre:` -> Traducteur Sémantique Phi-4-mini (NPU) -> Alix-IR -> Moteur Déterministe Alix
-        if re.match(r"^(?:npu|traduire|resoudre)\s*:", ql):
+        # M2. Préfixe `trame:` -> Exécution directe d'une Trame Unifiée KSIL×KAIROS×ALIX-IR v2.0 JSON (0 LLM, 18 domaines)
+        if re.match(r"^(?:trame|ksil_ir)\s*:", ql):
+            body = q.split(":", 1)[1].strip()
+            tm = self.get_module("trame_unifiee_v2")
+            res = tm.executer_trame_v2(json.loads(body))
+            meta = res.get("meta_kairos_ksil") or {}
+            return {
+                "mode": f"BUS_TRAME_V2_{res.get('domaine', 'IR')}",
+                "status": "VALIDE" if res.get("ok") else "ERREUR_EXECUTION_TRAME",
+                "elapsed_ms": res.get("exec_ms", round((time.perf_counter() - t0) * 1000.0, 2)),
+                "tokens_used": 0,
+                "answer": f"⚜️ [TRAME KSIL×KAIROS | {meta.get('registre','?')} | {meta.get('puce_ksil','?')}] RESULT = {res.get('result')} ({res.get('exec_ms')} ms)",
+                "raw": res,
+            }
+
+        # N. Préfixe `npu:` / `traduire:` / `resoudre:` / `transduire:` -> Transducteur NPU (Qwen2.5-3B Colab ou repli Phi-4-mini)
+        if re.match(r"^(?:npu|traduire|resoudre|transduire)\s*:", ql):
             body = q.split(":", 1)[1].strip()
             res = self.resoudre_ouvert_npu(body)
             return {
@@ -558,18 +575,18 @@ class AlixBusUnifieTotal:
                 "status": res.get("status", "ERREUR_TRADUCTION"),
                 "elapsed_ms": res.get("total_ms", round((time.perf_counter() - t0) * 1000.0, 2)),
                 "tokens_used": 0,
-                "answer": f"🧠⚡ [PHI-4-MINI {res.get('device')} -> ALIX-IR -> ALIX] RESULT = {res.get('result')} ({res.get('translate_ms')} ms)",
+                "answer": f"🧠⚡ [{res.get('backend','NPU')} | {res.get('device')}] RESULT = {res.get('result')} ({res.get('translate_ms')} ms)",
                 "raw": res,
             }
 
         return None
 
     # ------------------------------------------------------------------
-    # 3b. TRADUCTEUR FORMEL PUR SUR NPU + EXÉCUTION DÉTERMINISTE ALIX (V25.0)
+    # 3b. TRANSDUCTEUR NPU UNIFIÉ (QWEN2.5-3B COLAB -> REPLI PHI-4-MINI)
     # ------------------------------------------------------------------
     def resoudre_ouvert_npu(self, problem: str, choices: Optional[List[str]] = None) -> Dict[str, Any]:
-        mod = self.get_module("traducteur_npu_phi4")
-        return mod.traduire_et_resoudre_npu(problem=problem, choices=choices)
+        mod = self.get_module("transducteur_npu_v2")
+        return mod.transduire_et_executer(problem=problem, choices=choices)
 
     # ------------------------------------------------------------------
     # 4. RÉSOLUTION QCM TOTALE (EXOCERVEAU ENTIER : PANTHÉON + KERNEL + 17 PILIERS + 8 SHARDS — 0 NEURONAL)

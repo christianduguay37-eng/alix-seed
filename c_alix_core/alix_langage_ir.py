@@ -512,35 +512,30 @@ def _solve_physique_mecanique(faits: Dict[str, Any], objectif: Dict[str, Any]) -
             v_raw = moving[0].get("vitesse_initiale", "v")
 
             m, M, R_p, R_r, v = sp.symbols("m M R_p R_r v", positive=True)
+            v_str = str(v_raw).strip()
+            v_sym = sp.Symbol(v_str, positive=True) if re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", v_str) else None
             # Masse & rayon : identiques si même symbole ou valeur
             m_p = sp.sympify(str(m_proj_raw), locals={"m": m, "M": M})
             m_r = sp.sympify(str(m_rest_raw), locals={"m": m, "M": M})
             r_p = sp.sympify(str(r_proj_raw), locals={"R": R_p, "r": R_p})
             r_r = sp.sympify(str(r_rest_raw), locals={"R": R_p if str(r_rest_raw) == str(r_proj_raw) else R_r, "r": R_p if str(r_rest_raw) == str(r_proj_raw) else R_r})
-            v0 = sp.sympify(str(v_raw), locals={"v": v})
+            v0 = v_sym if v_sym is not None else sp.sympify(v_str, locals={"v": v})
 
             # Géométrie exacte au moment de la collision simultanée :
-            # Les 2 disques au repos sont en contact (centres à (-r_r, 0) et (+r_r, 0), distance 2*r_r).
-            # Le disque projectile touche simultanément les 2 : distance entre centres = r_p + r_r.
-            # Donc sin(theta) = r_r / (r_p + r_r) où theta est l'angle entre la normale de contact et l'axe d'incidence!
             sin_th = sp.simplify(r_r / (r_p + r_r))
             cos_th = sp.simplify(sp.sqrt(1 - sin_th ** 2))
             proof_steps.append(f"Geometrie contact 2D : sin(theta) = {sin_th}, cos(theta) = {cos_th}")
 
-            # Sans friction : impulsion J purement le long de chaque normale de contact (symetrique sur les 2 cibles).
-            # Chaque disque au repos recoit vitesse u = J / m_r le long de sa normale.
-            # Par conservation de qdm selon l'axe d'incidence : m_p * v_final + 2 * m_r * u * cos_th = m_p * v0
-            # Par conservation d'energie cinetique (elastique) : 1/2 m_p v_final^2 + 2 * (1/2 m_r u^2) = 1/2 m_p v0^2
-            u, vf = sp.symbols("u vf", real=True)
-            eq_p = sp.Eq(m_p * vf + 2 * m_r * u * cos_th, m_p * v0)
+            # Symboles internes dédiés (aucune collision possible même si v0 s'appelle 'u' ou 'vf'!)
+            u_tgt, v_fin = sp.symbols("_u_tgt _v_fin", real=True)
+            eq_p = sp.Eq(m_p * v_fin + 2 * m_r * u_tgt * cos_th, m_p * v0)
             if elastique:
-                eq_e = sp.Eq(m_p * vf ** 2 + 2 * m_r * u ** 2, m_p * v0 ** 2)
-                sols = sp.solve([eq_p, eq_e], [vf, u], dict=True)
-                # Écarter la solution triviale pré-collision (u = 0, vf = v0)
-                non_trivial = [s for s in sols if sp.simplify(s[u]) != 0]
+                eq_e = sp.Eq(m_p * v_fin ** 2 + 2 * m_r * u_tgt ** 2, m_p * v0 ** 2)
+                sols = sp.solve([eq_p, eq_e], [v_fin, u_tgt], dict=True)
+                non_trivial = [s for s in sols if sp.simplify(s[u_tgt]) != 0]
                 if non_trivial:
-                    vf_sol = sp.simplify(non_trivial[0][vf])
-                    u_sol = sp.simplify(non_trivial[0][u])
+                    vf_sol = sp.simplify(non_trivial[0][v_fin])
+                    u_sol = sp.simplify(non_trivial[0][u_tgt])
                     proof_steps.append(f"Conservation qdm + energie -> vf = {vf_sol}, u_cibles = {u_sol}")
                     direction_txt = "opposite" if sp.simplify(vf_sol / v0).is_negative else ("same" if sp.simplify(vf_sol / v0).is_positive else "zero")
                     mag = sp.simplify(abs(vf_sol))
