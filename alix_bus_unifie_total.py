@@ -108,7 +108,8 @@ SOLVEURS_KERNEL = [
     ("memoire_preuves_v17", "solveurs_logomate.memoire_preuves"),
     ("double_boucle_70f", "alix_double_boucle_maths"),
     ("logomate_v16", "alix_logomate"),
-    # SOUDURE V25.0 — Traducteur Formel pur sur NPU Intel Lunar Lake (Phi-4-mini INT4 -> Alix Déterministe)
+    # SOUDURE V25.0–V26.0 — Langage Unifié Alix-IR + Traducteur Sémantique Pur sur NPU Intel Lunar Lake
+    ("langage_alix_ir", "alix_langage_ir"),
     ("traducteur_npu_phi4", "alix_traducteur_npu_phi4"),
 ]
 
@@ -534,16 +535,30 @@ class AlixBusUnifieTotal:
                 "raw": bilan,
             }
 
-        # M. Préfixe `npu:` / `traduire:` / `resoudre:` -> Traducteur Formel Phi-4-mini (NPU) + Exécution Déterministe Alix
+        # M. Préfixe `ir:` -> Exécution directe d'une fiche déclarative Alix-IR JSON (0 LLM, 0 token)
+        if re.match(r"^(?:ir|alix_ir)\s*:", ql):
+            body = q.split(":", 1)[1].strip()
+            ir_mod = self.get_module("langage_alix_ir")
+            res = ir_mod.executer_alix_ir(json.loads(body))
+            return {
+                "mode": "BUS_ALIX_IR_DIRECT",
+                "status": "VALIDE" if res.get("ok") else "ERREUR_EXECUTION_IR",
+                "elapsed_ms": res.get("exec_ms", round((time.perf_counter() - t0) * 1000.0, 2)),
+                "tokens_used": 0,
+                "answer": f"📐 [ALIX-IR DIRECT | {res.get('domaine')}] RESULT = {res.get('result')} ({res.get('exec_ms')} ms)",
+                "raw": res,
+            }
+
+        # N. Préfixe `npu:` / `traduire:` / `resoudre:` -> Traducteur Sémantique Phi-4-mini (NPU) -> Alix-IR -> Moteur Déterministe Alix
         if re.match(r"^(?:npu|traduire|resoudre)\s*:", ql):
             body = q.split(":", 1)[1].strip()
             res = self.resoudre_ouvert_npu(body)
             return {
-                "mode": f"BUS_TRADUCTEUR_{res.get('device', 'NPU')}_DETERMINISTE",
+                "mode": f"BUS_ALIX_IR_{res.get('device', 'NPU')}_DETERMINISTE",
                 "status": res.get("status", "ERREUR_TRADUCTION"),
                 "elapsed_ms": res.get("total_ms", round((time.perf_counter() - t0) * 1000.0, 2)),
                 "tokens_used": 0,
-                "answer": f"🧠⚡ [PHI-4-MINI {res.get('device')} -> ALIX DÉTERMINISTE] RESULT = {res.get('result')} ({res.get('translate_ms')} ms)",
+                "answer": f"🧠⚡ [PHI-4-MINI {res.get('device')} -> ALIX-IR -> ALIX] RESULT = {res.get('result')} ({res.get('translate_ms')} ms)",
                 "raw": res,
             }
 
