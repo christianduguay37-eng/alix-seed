@@ -241,6 +241,25 @@ def _solve_arithmetique_algebre(faits: Dict[str, Any], objectif: Dict[str, Any])
                 hi = min(hi, val) if hi is not None else val
             ineq_bounds[vname] = (lo, hi)
 
+    # CAS 0 : Vérification d'un prédicat arithmétique purement constant (0 variable, ex: 144 % 12 == 0)
+    if not vars_spec and not div_constraints and (mod_constraints or eq_constraints):
+        all_const_mod = all(not e.free_symbols for e, _, _ in mod_constraints)
+        all_const_eq = all(not eq.free_symbols for eq in eq_constraints)
+        if all_const_mod and all_const_eq:
+            verdict = True
+            for e, par, reste in mod_constraints:
+                val_e = int(sp.simplify(e))
+                ok_m = (val_e % par) == (reste % par)
+                proof_steps.append(f"Verification modulaire : {val_e} mod {par} = {val_e % par} (attendu {reste % par}) -> {ok_m}")
+                if not ok_m:
+                    verdict = False
+            for eq in eq_constraints:
+                ok_e = bool(sp.simplify(eq.lhs - eq.rhs) == 0)
+                proof_steps.append(f"Verification egalite : {eq.lhs} == {eq.rhs} -> {ok_e}")
+                if not ok_e:
+                    verdict = False
+            return {"ok": True, "result": "VRAI (OUI)" if verdict else "FAUX (NON)", "proof": proof_steps}
+
     # CAS A : Contrainte de divisibilité polynomiale sur 1 variable entière (ex: P(b) | Q(b), même non bornée!)
     if div_constraints and len(sym_map) == 1:
         vname = next(iter(sym_map))
