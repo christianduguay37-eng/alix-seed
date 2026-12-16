@@ -64,7 +64,7 @@ for _p in (
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from alix_langage_ir import _match_choice, executer_alix_ir
+from alix_langage_ir import _match_choice, executer_alix_ir, solve_equations_universelles
 
 # ==============================================================================
 # 1. PROMPT SYSTÈME UNIQUE (IDENTIQUE À L'ENTRAÎNEMENT COLAB ET SUR LE NPU !)
@@ -163,6 +163,7 @@ ALIX_IR_DOMAINES_V2 = (
     "ZOOM_ECOSYSTEMIQUE",
     "CHASSEUR_FRONTIERE",
     "EXOCERVEAU_KSIL",
+    "EQUATIONS_UNIVERSELLES",
 )
 
 
@@ -282,6 +283,18 @@ def normaliser_trame_v2_runtime(trame: Dict[str, Any]) -> Tuple[Dict[str, Any], 
             k["sil"] = clean_sil or ["◇"]
         if isinstance(k.get("stric"), list):
             k["stric"] = [s for s in k["stric"] if s in STRIC_OPERATEURS]
+        t9 = k.get("t9d")
+        if isinstance(t9, dict):
+            if t9.get("dom") not in T9D_DOM:
+                warns.append(f"t9d.dom:{t9.get('dom')}->Math"); t9["dom"] = "Math"
+            if t9.get("pat") not in T9D_PAT:
+                warns.append(f"t9d.pat:{t9.get('pat')}->Invariance"); t9["pat"] = "Invariance"
+            if t9.get("sev") not in T9D_SEV:
+                warns.append(f"t9d.sev:{t9.get('sev')}->P1"); t9["sev"] = "P1"
+            if t9.get("epi") not in T9D_EPI:
+                warns.append(f"t9d.epi:{t9.get('epi')}->Deterministe"); t9["epi"] = "Deterministe"
+            if t9.get("act") not in T9D_ACT:
+                warns.append(f"t9d.act:{t9.get('act')}->Audit"); t9["act"] = "Audit"
     ks = trame.get("ksil")
     if isinstance(ks, dict):
         if ks.get("puce") not in KSIL_PUCES:
@@ -322,6 +335,15 @@ def normaliser_trame_v2_runtime(trame: Dict[str, Any]) -> Tuple[Dict[str, Any], 
             ks["couche"] = "ONTO"
         if ks.get("horizon") not in HORIZONS_ECO:
             ks["horizon"] = "COURT"
+    ir = trame.get("ir")
+    if isinstance(ir, dict):
+        d = ir.get("dom")
+        f = ir.get("faits") or {}
+        if d == "PHYSIQUE_QUALITATIVE":
+            mapped_d = "PHYSIQUE_MECANIQUE" if (isinstance(f, dict) and (f.get("type_systeme") or f.get("corps") or f.get("equations"))) else "PHYSIQUE_QUALITATIVE_QSIM"
+            warns.append(f"dom:PHYSIQUE_QUALITATIVE->{mapped_d}"); ir["dom"] = mapped_d
+        elif d in ("EQUATIONS", "EQUATION", "SYMPY"):
+            warns.append(f"dom:{d}->EQUATIONS_UNIVERSELLES"); ir["dom"] = "EQUATIONS_UNIVERSELLES"
     return trame, warns
 
 
@@ -727,7 +749,10 @@ def executer_trame_v2(
     obj = ir["obj"]
 
     try:
-        if dom == "ARITHMETIQUE_ALGEBRE":
+        # Trappe universelle `EQUATIONS` accessible depuis N'IMPORTE QUEL domaine scientifique si `equations`/`expr_eval` est fourni!
+        if dom == "EQUATIONS_UNIVERSELLES":
+            out = solve_equations_universelles(faits, obj)
+        elif dom == "ARITHMETIQUE_ALGEBRE":
             out = executer_alix_ir({"domaine": dom, "faits": faits, "objectif": obj}, choices=choices)
         elif dom == "CALCUL_ANALYSE":
             out = _solve_calcul_analyse(faits, obj)
@@ -818,6 +843,12 @@ def executer_trame_v2(
                     out = {"ok": True, "result": f"Route KSIL prete -> shards={trame['ksil']['shards']}, bases={trame['ksil']['bases']}, ancres={trame['ksil']['ancres']}"}
         else:
             out = {"ok": False, "error": f"Domaine non gere : {dom}"}
+        # Repli automatique vers la trappe universelle `EQUATIONS` si le domaine spécialisé échoue mais que `equations`/`expr_eval` existe
+        if not out.get("ok") and isinstance(faits, dict) and (faits.get("equations") or faits.get("expr_eval") or faits.get("expression")) and dom != "EQUATIONS_UNIVERSELLES":
+            eq_try = solve_equations_universelles(faits, obj)
+            if eq_try.get("ok"):
+                eq_try["fallback_used"] = "EQUATIONS_UNIVERSELLES"
+                out = eq_try
     except Exception as exc:
         out = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
 

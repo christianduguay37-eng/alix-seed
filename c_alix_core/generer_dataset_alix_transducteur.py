@@ -1172,6 +1172,68 @@ def gen_exocerveau(rng: random.Random, is_eval: bool, vault_titles: List[str]) -
     return q, tr
 
 
+def gen_equations_universelles(rng: random.Random, is_eval: bool) -> Tuple[str, Dict]:
+    lang = rng.choice(["fr", "en"])
+    reg = _pick_reg(rng)
+    pref = _prefix_reg(reg, lang, rng)
+    sub = rng.choice(["chute_libre", "urne", "res_parallele", "interet_compose", "gravitation", "systeme_nl", "gaz"])
+    if sub == "chute_libre":
+        m, h, g = rng.randint(1, 20), rng.choice([5, 10, 20, 45, 80, 125]), 10
+        q = (f"A {m} kg stone drops from rest from height {h} m (g={g} m/s^2). Find its speed v hitting the ground." if lang == "en"
+             else f"{pref}un objet de {m} kg tombe du repos d'une hauteur de {h} m avec g = {g} m/s². Quelle est sa vitesse v au sol ?")
+        faits = {"equations": ["m*v**2/2 = m*g*h"], "valeurs": {"m": m, "h": h, "g": g}, "positifs": ["v"]}
+        obj = {"type": "resoudre", "cible": "v", "positif": True}
+    elif sub == "urne":
+        r, b = rng.randint(2, 6), rng.randint(2, 8)
+        tot = r + b
+        q = (f"A bag has {r} red and {b} blue balls. Pick 2 without replacement. Probability both are red?" if lang == "en"
+             else f"{pref}un sac contient {r} billes rouges et {b} bleues. On en tire 2 sans remise. Probabilité d'avoir 2 rouges ?")
+        faits = {"expr_eval": f"({r}/{tot})*({r-1}/{tot-1})"}
+        obj = {"type": "evaluer"}
+    elif sub == "res_parallele":
+        r1, r2 = rng.choice([2, 3, 4, 6, 12]), rng.choice([2, 3, 4, 6, 12])
+        q = (f"Two resistors R1={r1} ohm and R2={r2} ohm are in parallel. Find equivalent resistance Req." if lang == "en"
+             else f"{pref}deux résistances R1={r1} ohms et R2={r2} ohms sont en parallèle. Trouve Req.")
+        faits = {"equations": ["1/Req = 1/R1 + 1/R2"], "valeurs": {"R1": r1, "R2": r2}}
+        obj = {"type": "resoudre", "cible": "Req"}
+    elif sub == "interet_compose":
+        c0, n = rng.choice([100, 500, 1000, 2000]), rng.randint(2, 4)
+        q = (f"Invest {c0} at 10% annual compound interest for {n} years. Final amount A?" if lang == "en"
+             else f"{pref}on place {c0} $ à 10% d'intérêt composé par an pendant {n} ans. Montant final A ?")
+        faits = {"expr_eval": f"{c0}*(1 + 1/10)**{n}"}
+        obj = {"type": "evaluer"}
+    elif sub == "gravitation":
+        q_val = rng.choice([2, 3, 4, 5])
+        q = (f"Distance between two masses is multiplied by {q_val}. Find new gravitational force ratio k = 1/d^2." if lang == "en"
+             else f"{pref}la distance entre deux masses est multipliée par {q_val}. Quel est le facteur k de la force gravitationnelle ?")
+        faits = {"expr_eval": f"1/({q_val}**2)"}
+        obj = {"type": "evaluer"}
+    elif sub == "systeme_nl":
+        x0, y0 = rng.randint(1, 6), rng.randint(1, 6)
+        s_val, d_val = x0 + y0, x0 - y0
+        q = (f"Two numbers x and y satisfy x + y = {s_val} and x - y = {d_val}. Find x and y." if lang == "en"
+             else f"{pref}deux nombres x et y vérifient x + y = {s_val} et x - y = {d_val}. Trouve x et y.")
+        faits = {"equations": [f"x + y = {s_val}", f"x - y = {d_val}"]}
+        obj = {"type": "resoudre", "cible": ["x", "y"]}
+    else:
+        p, v, n, t = rng.randint(1, 5), rng.randint(2, 10), rng.randint(1, 3), rng.choice([200, 300, 400])
+        q = (f"Ideal gas: P*V = n*R*T with P={p}, V={v}, n={n}, T={t}. Solve for R." if lang == "en"
+             else f"{pref}gaz parfait P*V = n*R*T avec P={p}, V={v}, n={n}, T={t}. Trouve R.")
+        faits = {"equations": ["P*V = n*R*T"], "valeurs": {"P": p, "V": v, "n": n, "T": t}}
+        obj = {"type": "resoudre", "cible": "R"}
+
+    tr = mk_trame(
+        reg=reg, sil=["◇", "△", "◯"], stric=["O1:->", "O5:R0"], mode="RIGUEUR_TECHNIQUE",
+        cart=f"⟦ CONTEXTE:equations_{sub} ⟧ ⟦ ACTION:{obj['type']} ⟧",
+        t9_dom="Math", t9_pat="Invariance", t9_sev="P1", t9_epi="Deterministe", t9_act="Audit",
+        mc="EQUILIBRE", puce="CPU_AVX2_SRE", intent="LOGIC_AUDIT", ops=["OP_THOT", "OP_HORUS"],
+        ancres=[{"s": sub, "r": "EGAL_A", "d": "equation_sympy"}],
+        shards=["sciences_savoirs", "physique_logique"], bases=[], couche="PHYSIQUE", horizon="TRES_COURT",
+        dom="EQUATIONS_UNIVERSELLES", faits=faits, obj=obj, cle="TRANSMUTATION",
+    )
+    return q, tr
+
+
 def main(n_train_per_dom: int = 800, n_eval_per_dom: int = 50, seed: int = 42):
     t0 = time.perf_counter()
     rng = random.Random(seed)
@@ -1201,6 +1263,7 @@ def main(n_train_per_dom: int = 800, n_eval_per_dom: int = 50, seed: int = 42):
         "ZOOM_ECOSYSTEMIQUE": lambda r, ev: gen_zoom_eco(r, ev),
         "CHASSEUR_FRONTIERE": lambda r, ev: gen_chasseur(r, ev),
         "EXOCERVEAU_KSIL": lambda r, ev: gen_exocerveau(r, ev, vault_titles),
+        "EQUATIONS_UNIVERSELLES": lambda r, ev: gen_equations_universelles(r, ev),
     }
     assert set(generators.keys()) == set(ALIX_IR_DOMAINES_V2)
 

@@ -171,7 +171,7 @@ def _solve_arithmetique_algebre(faits: Dict[str, Any], objectif: Dict[str, Any])
             v = {"nom": v, "type": "int"}
         name = str(v["nom"])
         is_int = str(v.get("type", "int")).lower() in ("int", "integer", "entier", "pos_int")
-        sym_map[name] = sp.Symbol(name, integer=is_int, real=True)
+        sym_map[name] = sp.Symbol(name, integer=True) if is_int else sp.Symbol(name, real=True)
         var_info[name] = dict(v)
 
     target_name = str(objectif.get("cible") or (next(iter(sym_map)) if sym_map else "x"))
@@ -333,12 +333,185 @@ def _solve_arithmetique_algebre(faits: Dict[str, Any], objectif: Dict[str, Any])
     if eq_constraints:
         sols = sp.solve(eq_constraints, list(sym_map.values()), dict=True)
         proof_steps.append(f"Resolution symbolique SymPy : {sols}")
-        if objectif.get("cible") in sym_map and sols:
-            vals = [s[sym_map[objectif["cible"]]] for s in sols if sym_map[objectif["cible"]] in s]
+        cible = objectif.get("cible")
+        if isinstance(cible, str) and cible in sym_map and sols:
+            vals = [s[sym_map[cible]] for s in sols if sym_map[cible] in s]
             return _apply_goal(vals, objectif, proof_steps)
-        return {"ok": True, "result": sols, "proof": proof_steps}
+        if isinstance(cible, list) and sols:
+            want = [c for c in cible if isinstance(c, str) and c in sym_map]
+            if want:
+                fmt = [{w: str(sp.simplify(s[sym_map[w]])) for w in want if sym_map[w] in s} for s in sols]
+                return {"ok": True, "result": fmt[0] if len(fmt) == 1 else fmt, "proof": proof_steps}
+        fmt_all = [{str(k): str(sp.simplify(v)) for k, v in s.items()} for s in sols] if sols else []
+        return {"ok": bool(fmt_all), "result": fmt_all[0] if len(fmt_all) == 1 else fmt_all, "proof": proof_steps}
 
     return {"ok": False, "error": "Aucune contrainte resoluble dans ARITHMETIQUE_ALGEBRE", "proof": proof_steps}
+
+
+def solve_equations_universelles(faits: Dict[str, Any], objectif: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    TRAPPE UNIVERSELLE `EQUATIONS` (V27.3) :
+    Résout N'IMPORTE QUEL système d'équations ou évalue N'IMPORTE QUELLE expression
+    symbolique/rationnelle exacte via `sympy.parsing.sympy_parser.parse_expr`
+    (multiplication implicite `2x`, `^` -> `**`, rationnels exacts `3/8 -> Rational(3,8)`,
+    notation `base('17', b)`, `comb`/`perm`/`binomial`/`factorial`/`sqrt`/`sin`/`cos`/`log`/`exp`).
+    Zéro `eval()`/`exec()` Python — 100 % déterministe et sûr.
+    """
+    from sympy.parsing.sympy_parser import (
+        convert_xor,
+        implicit_multiplication_application,
+        parse_expr,
+        rationalize,
+        standard_transformations,
+    )
+
+    transforms = standard_transformations + (convert_xor, implicit_multiplication_application, rationalize)
+    cible = objectif.get("cible")
+    pos_names = {str(p) for p in (faits.get("positifs") or [])}
+    if objectif.get("positif") or faits.get("positif"):
+        if isinstance(cible, str):
+            pos_names.add(cible)
+        elif isinstance(cible, list):
+            pos_names.update(str(x) for x in cible)
+
+    safe_funcs: Dict[str, Any] = {
+        "sqrt": sp.sqrt, "sin": sp.sin, "cos": sp.cos, "tan": sp.tan,
+        "asin": sp.asin, "acos": sp.acos, "atan": sp.atan,
+        "log": sp.log, "ln": sp.log, "log10": lambda z: sp.log(z, 10), "exp": sp.exp,
+        "abs": sp.Abs, "Abs": sp.Abs, "pi": sp.pi, "E": sp.E, "oo": sp.oo,
+        "factorial": sp.factorial, "binomial": sp.binomial, "comb": sp.binomial,
+        "C": sp.binomial, "perm": lambda n, k: sp.factorial(n) / sp.factorial(n - k),
+        "gcd": sp.gcd, "lcm": sp.lcm, "Rational": sp.Rational, "floor": sp.floor, "ceiling": sp.ceiling,
+    }
+    sym_cache: Dict[str, sp.Symbol] = {}
+
+    def _get_sym(name: str) -> sp.Symbol:
+        if name not in sym_cache:
+            sym_cache[name] = sp.Symbol(name, positive=True) if name in pos_names else sp.Symbol(name, real=True)
+        return sym_cache[name]
+
+    # Pré-déclarer les identifiants rencontrés pour éviter que `parse_expr` confonde `S`, `I`, `E`, `N`, `Q`, `C`, `O`
+    raw_eqs = faits.get("equations") or []
+    if isinstance(raw_eqs, str):
+        raw_eqs = [raw_eqs]
+    raw_expr = faits.get("expr_eval") or faits.get("expression")
+    valeurs = faits.get("valeurs") or {}
+    all_text = " ".join([str(e) for e in raw_eqs] + ([str(raw_expr)] if raw_expr else []) + list(map(str, valeurs.keys())))
+    for tok in set(re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", all_text)):
+        if tok not in safe_funcs and tok != "base":
+            _get_sym(tok)
+    if isinstance(cible, str) and cible not in ("all", "none", "") and re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", cible):
+        _get_sym(cible)
+    elif isinstance(cible, list):
+        for cn in cible:
+            if isinstance(cn, str) and re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", cn):
+                _get_sym(cn)
+
+    local_dict = {**sym_cache, **safe_funcs}
+    global_dict = {
+        "Symbol": sp.Symbol, "Integer": sp.Integer, "Float": sp.Float,
+        "Rational": sp.Rational, "Add": sp.Add, "Mul": sp.Mul, "Pow": sp.Pow,
+        "Function": sp.Function, "Number": sp.Number,
+    }
+
+    def _p(s: Any) -> sp.Expr:
+        exp_s, _ = _expand_base_calls(str(s).strip())
+        # Remplacer `e` scientifique intact (1e-3) via parse_expr; `local_dict` garde les fonctions
+        return parse_expr(exp_s, local_dict=local_dict, global_dict=global_dict, transformations=transforms)
+
+    subs_map: Dict[sp.Symbol, sp.Expr] = {}
+    proof: List[str] = []
+    for k, v in valeurs.items():
+        if v is None:
+            continue
+        sk = _get_sym(str(k))
+        sv = _p(v)
+        subs_map[sk] = sv
+    if subs_map:
+        proof.append("Valeurs substituees : " + ", ".join(f"{k}={v}" for k, v in subs_map.items()))
+
+    # Mode 1 : Évaluation directe d'une expression exacte (ex: "(3/8)*(2/7)" ou "comb(3,2)/comb(8,2)")
+    if raw_expr or (len(raw_eqs) == 1 and "=" not in str(raw_eqs[0])):
+        target_e = raw_expr if raw_expr else raw_eqs[0]
+        expr = _p(target_e)
+        val = sp.simplify(expr.subs(subs_map))
+        proof.append(f"Evaluation exacte : {expr} -> {val}")
+        res_out = int(val) if getattr(val, "is_integer", False) else str(val)
+        return {"ok": True, "result": res_out, "symbolic": val, "proof": proof}
+
+    # Mode 2 : Système d'équations symboliques/numériques
+    eqs: List[sp.Eq] = []
+    for er in raw_eqs:
+        s = str(er).strip()
+        if not s:
+            continue
+        if "==" in s:
+            lhs_s, rhs_s = s.split("==", 1)
+        elif "=" in s:
+            lhs_s, rhs_s = s.split("=", 1)
+        else:
+            lhs_s, rhs_s = s, "0"
+        lhs, rhs = _p(lhs_s).subs(subs_map), _p(rhs_s).subs(subs_map)
+        eqs.append(sp.Eq(lhs, rhs))
+        proof.append(f"Equation : {lhs} = {rhs}")
+
+    if not eqs:
+        return {"ok": False, "error": "Aucune equation ni expression fournie dans EQUATIONS_UNIVERSELLES"}
+
+    # Déterminer les inconnues à résoudre
+    free_syms = sorted(set().union(*(e.free_symbols for e in eqs)), key=lambda z: z.name)
+    if isinstance(cible, str) and cible in sym_cache and sym_cache[cible] in free_syms:
+        solve_vars = [sym_cache[cible]]
+    elif isinstance(cible, list):
+        solve_vars = [sym_cache[c] for c in cible if isinstance(c, str) and c in sym_cache and sym_cache[c] in free_syms] or free_syms
+    else:
+        solve_vars = free_syms
+
+    # Si plusieurs équations et 1 cible avec auxiliaires, résoudre conjointement toutes les variables libres
+    if len(eqs) > len(solve_vars) and len(free_syms) <= 6:
+        sols = sp.solve(eqs, free_syms, dict=True)
+    else:
+        sols = sp.solve(eqs, solve_vars, dict=True)
+
+    # Si positifs demandés et solve a quand même renvoyé des négatifs, filtrer proprement
+    if not sols and pos_names:
+        # Re-tenter sans contrainte positive stricte
+        raw_syms = {k: sp.Symbol(k, real=True) for k in sym_cache}
+        eqs_r = [e.subs({sym_cache[k]: raw_syms[k] for k in sym_cache}) for e in eqs]
+        sv_r = [raw_syms[v.name] for v in solve_vars]
+        sols = sp.solve(eqs_r, sv_r, dict=True)
+        sols = [s for s in sols if all((s[sym].is_nonnegative is not False) for sym in s if sym.name in pos_names)]
+
+    if not sols:
+        return {"ok": False, "error": "Aucune solution trouvee par SymPy", "proof": proof}
+
+    def _fmt(val: sp.Expr) -> Any:
+        vs = sp.simplify(val)
+        return int(vs) if getattr(vs, "is_integer", False) and vs.is_number else str(vs)
+
+    if isinstance(cible, str) and cible in sym_cache:
+        extracted = []
+        for s in sols:
+            for k, v in s.items():
+                if k.name == cible:
+                    fv = _fmt(v)
+                    if fv not in extracted:
+                        extracted.append(fv)
+        if extracted:
+            proof.append(f"Solution exacte {cible} = {extracted[0] if len(extracted)==1 else extracted}")
+            return {"ok": True, "result": extracted[0] if len(extracted) == 1 else extracted, "solutions": extracted, "proof": proof}
+
+    if isinstance(cible, list):
+        want = {str(c) for c in cible}
+        fmt_list = [{k.name: _fmt(v) for k, v in s.items() if k.name in want} for s in sols]
+        fmt_list = [d for d in fmt_list if d]
+        if fmt_list:
+            proof.append(f"Solutions exactes : {fmt_list}")
+            return {"ok": True, "result": fmt_list[0] if len(fmt_list) == 1 else fmt_list, "proof": proof}
+
+    fmt_all = [{k.name: _fmt(v) for k, v in s.items()} for s in sols]
+    proof.append(f"Solutions exactes : {fmt_all}")
+    return {"ok": True, "result": fmt_all[0] if len(fmt_all) == 1 else fmt_all, "proof": proof}
 
 
 def _apply_goal(sols: List[Any], objectif: Dict[str, Any], proof_steps: List[str]) -> Dict[str, Any]:
@@ -564,18 +737,9 @@ def _solve_physique_mecanique(faits: Dict[str, Any], objectif: Dict[str, Any]) -
             ans = sp.simplify(sol[0][vf1] if str(cible) == str(c1.get("id", 1)) else sol[0][vf2])
             return {"ok": True, "result": ans, "symbolic": ans, "proof": proof_steps}
 
-    # CAS C : Équations physiques symboliques générales
-    eqs_raw = faits.get("equations") or []
-    if eqs_raw:
-        sym_l: Dict[str, sp.Symbol] = {}
-        eqs = []
-        for er in eqs_raw:
-            if "=" in str(er):
-                lhs, rhs = str(er).split("=", 1)
-                eqs.append(sp.Eq(sp.sympify(lhs), sp.sympify(rhs)))
-        cible_s = sp.Symbol(str(objectif.get("cible", "x")))
-        sol = sp.solve(eqs, cible_s)
-        return {"ok": True, "result": sol, "proof": proof_steps}
+    # CAS C : Équations physiques symboliques générales -> trappe universelle exacte
+    if faits.get("equations") or faits.get("expr_eval") or faits.get("expression"):
+        return solve_equations_universelles(faits, objectif)
 
     return {"ok": False, "error": "Configuration physique non resolue", "proof": proof_steps}
 
@@ -628,7 +792,9 @@ def executer_alix_ir(ir: Dict[str, Any], choices: Optional[List[str]] = None) ->
     objectif = ir.get("objectif") or {}
 
     try:
-        if domaine in ("ARITHMETIQUE_ALGEBRE", "ARITHMETIQUE", "ALGEBRE", "ARITHMETIC"):
+        if domaine in ("EQUATIONS_UNIVERSELLES", "EQUATIONS", "EQUATION"):
+            out = solve_equations_universelles(faits, objectif)
+        elif domaine in ("ARITHMETIQUE_ALGEBRE", "ARITHMETIQUE", "ALGEBRE", "ARITHMETIC"):
             out = _solve_arithmetique_algebre(faits, objectif)
         elif domaine in ("GEOMETRIE_2D", "GEOMETRIE", "GEOMETRY"):
             out = _solve_geometrie_2d(faits, objectif)
