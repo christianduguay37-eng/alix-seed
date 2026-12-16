@@ -108,10 +108,9 @@ SOLVEURS_KERNEL = [
     ("memoire_preuves_v17", "solveurs_logomate.memoire_preuves"),
     ("double_boucle_70f", "alix_double_boucle_maths"),
     ("logomate_v16", "alix_logomate"),
-    # SOUDURE V25.0–V27.0 — Langage Unifié Alix-IR + Trame KSIL×KAIROS×ALIX-IR v2.0 + Transducteur NPU
+    # SOUDURE V26.0–V27.2 — Langage Unifié Alix-IR + Trame KSIL×KAIROS×ALIX-IR v2.0 + Transducteur Qwen2.5-3B INT8+LoRA
     ("langage_alix_ir", "alix_langage_ir"),
     ("trame_unifiee_v2", "alix_trame_unifiee"),
-    ("traducteur_npu_phi4", "alix_traducteur_npu_phi4"),
     ("transducteur_npu_v2", "alix_transducteur_npu"),
 ]
 
@@ -127,7 +126,6 @@ BASES_SAVOIR = {
 }
 
 MODELES_OV: Dict[str, Path] = {
-    "phi4_mini_npu": OV_DIR / "Phi-4-mini-instruct-int4-gq-ov" / "openvino_model.xml",
     "qwen25_3b_int8_base": OV_DIR / "Qwen2.5-3B-Instruct-int8-ov-base" / "openvino_model.xml",
 }
 
@@ -567,7 +565,7 @@ class AlixBusUnifieTotal:
                 "raw": res,
             }
 
-        # N. Préfixe `npu:` / `traduire:` / `resoudre:` / `transduire:` -> Transducteur NPU (Qwen2.5-3B Colab ou repli Phi-4-mini)
+        # N. Préfixe `npu:` / `traduire:` / `resoudre:` / `transduire:` -> Alix-Transducteur Qwen2.5-3B INT8+LoRA
         if re.match(r"^(?:npu|traduire|resoudre|transduire)\s*:", ql):
             body = q.split(":", 1)[1].strip()
             res = self.resoudre_ouvert_npu(body)
@@ -583,7 +581,7 @@ class AlixBusUnifieTotal:
         return None
 
     # ------------------------------------------------------------------
-    # 3b. TRANSDUCTEUR NPU UNIFIÉ (QWEN2.5-3B COLAB -> REPLI PHI-4-MINI)
+    # 3b. TRANSDUCTEUR UNIFIÉ (QWEN2.5-3B INT8 + LORA MAISON)
     # ------------------------------------------------------------------
     def resoudre_ouvert_npu(self, problem: str, choices: Optional[List[str]] = None) -> Dict[str, Any]:
         mod = self.get_module("transducteur_npu_v2")

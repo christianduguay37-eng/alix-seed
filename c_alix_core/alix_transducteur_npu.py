@@ -21,8 +21,7 @@ r"""
     -> Validation stricte `valider_trame_v2()`
     -> Exécution déterministe 18 domaines `executer_trame_v2()` (0 LLM).
 
-  Repli transparent sur `alix_traducteur_npu_phi4.py` (`Phi-4-mini` sur NPU) si
-  les fichiers INT8 + LoRA ne sont pas présents.
+  Retourne une erreur propre `MODELE_ABSENT` si les fichiers INT8 ou LoRA manquent.
 ================================================================================
 """
 from __future__ import annotations
@@ -115,15 +114,20 @@ def _extract_json(text: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
 
 def transduire_et_executer(problem: str, choices: Optional[List[str]] = None) -> Dict[str, Any]:
     """
-    Point d'entrée unique V27.1 :
-      - Si Qwen2.5-3B INT8 + LoRA maison est présent -> 1 passe GPU/CPU -> Trame V2 -> Alix 18 domaines.
-      - Sinon -> repli transparent sur Phi-4-mini (NPU, 2 étages Alix-IR v1.0).
+    Point d'entrée unique V27.2 :
+      Qwen2.5-3B INT8 + LoRA maison -> 1 passe GPU/CPU/NPU -> Trame V2 -> Alix 18 domaines.
     """
     if not qwen_transducteur_disponible():
-        from alix_traducteur_npu_phi4 import traduire_et_resoudre_npu
-        r = traduire_et_resoudre_npu(problem, choices=choices)
-        r["backend"] = "PHI4_MINI_FALLBACK (Qwen2.5-3B INT8+LoRA absent)"
-        return r
+        return {
+            "backend": "ALIX_TRANSDUCTEUR_QWEN25_3B_INT8_LORA",
+            "device": None,
+            "translate_ms": 0.0,
+            "total_ms": 0.0,
+            "trame": None,
+            "status": "MODELE_ABSENT",
+            "result": None,
+            "error": f"Base INT8 ou LoRA introuvable ({QWEN_INT8_BASE_DIR} / {QWEN_LORA_SAFETENSORS})",
+        }
 
     t0 = time.perf_counter()
     pipe, ad, dev = _get_qwen_pipeline()
