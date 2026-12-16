@@ -108,6 +108,8 @@ SOLVEURS_KERNEL = [
     ("memoire_preuves_v17", "solveurs_logomate.memoire_preuves"),
     ("double_boucle_70f", "alix_double_boucle_maths"),
     ("logomate_v16", "alix_logomate"),
+    # SOUDURE V25.0 — Traducteur Formel pur sur NPU Intel Lunar Lake (Phi-4-mini INT4 -> Alix Déterministe)
+    ("traducteur_npu_phi4", "alix_traducteur_npu_phi4"),
 ]
 
 BASES_SAVOIR = {
@@ -121,7 +123,9 @@ BASES_SAVOIR = {
     "backend_causal_v10": CAUSAL_DB,
 }
 
-MODELES_OV: Dict[str, Path] = {}
+MODELES_OV: Dict[str, Path] = {
+    "phi4_mini_npu": OV_DIR / "Phi-4-mini-instruct-int4-gq-ov" / "openvino_model.xml",
+}
 
 
 class AlixBusUnifieTotal:
@@ -530,7 +534,27 @@ class AlixBusUnifieTotal:
                 "raw": bilan,
             }
 
+        # M. Préfixe `npu:` / `traduire:` / `resoudre:` -> Traducteur Formel Phi-4-mini (NPU) + Exécution Déterministe Alix
+        if re.match(r"^(?:npu|traduire|resoudre)\s*:", ql):
+            body = q.split(":", 1)[1].strip()
+            res = self.resoudre_ouvert_npu(body)
+            return {
+                "mode": f"BUS_TRADUCTEUR_{res.get('device', 'NPU')}_DETERMINISTE",
+                "status": res.get("status", "ERREUR_TRADUCTION"),
+                "elapsed_ms": res.get("total_ms", round((time.perf_counter() - t0) * 1000.0, 2)),
+                "tokens_used": 0,
+                "answer": f"🧠⚡ [PHI-4-MINI {res.get('device')} -> ALIX DÉTERMINISTE] RESULT = {res.get('result')} ({res.get('translate_ms')} ms)",
+                "raw": res,
+            }
+
         return None
+
+    # ------------------------------------------------------------------
+    # 3b. TRADUCTEUR FORMEL PUR SUR NPU + EXÉCUTION DÉTERMINISTE ALIX (V25.0)
+    # ------------------------------------------------------------------
+    def resoudre_ouvert_npu(self, problem: str, choices: Optional[List[str]] = None) -> Dict[str, Any]:
+        mod = self.get_module("traducteur_npu_phi4")
+        return mod.traduire_et_resoudre_npu(problem=problem, choices=choices)
 
     # ------------------------------------------------------------------
     # 4. RÉSOLUTION QCM TOTALE (EXOCERVEAU ENTIER : PANTHÉON + KERNEL + 17 PILIERS + 8 SHARDS — 0 NEURONAL)
