@@ -18,6 +18,7 @@ import random
 from typing import Any, Callable, Dict, List, Tuple
 
 from alix_turbo_bridge import (
+    turbo_onde_zero_6cores,
     turbo_ramsey_2col_6cores,
     turbo_ramsey_3333_6cores,
     turbo_schur_6cores,
@@ -312,6 +313,13 @@ def step_weak_schur_6(state: Dict[str, Any], rng: random.Random, save_disc: Call
     ws["pieges"] = pieges
     nb_pieges = sum(1 for v in pieges if v > 0)
     mode = f"C99_mitose_ws6({nb_pieges}p)"
+    if 0 < best_E <= 10:
+        z_min, z_col = turbo_onde_zero_6cores(best_col, N, k, weak=1, steps_per_core=15000, rng=rng)
+        if z_min == 0:
+            best_col = z_col
+            mode += "+ONDE_ZERO->E=0!"
+        else:
+            mode += f"+Onde0(|0|={z_min})"
     if 0 < best_E <= 25:
         res_lns = belier_weak_schur_lns(best_col, k, rng, win_size=105, conf_budget=60000)
         if res_lns is not None:

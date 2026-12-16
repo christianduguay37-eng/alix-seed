@@ -61,6 +61,7 @@ from alix_pack_etage5_v23 import (
 )
 from alix_turbo_bridge import (
     turbo_mols10_6cores,
+    turbo_onde_zero_6cores,
     turbo_ramsey_2col_6cores,
     turbo_schur_6cores,
     turbo_vdw_6cores,
@@ -289,8 +290,18 @@ def step_schur_s6(state: Dict[str, Any], rng: random.Random) -> Tuple[str, str, 
     nb_pieges = sum(1 for v in pieges if v > 0)
     lucifer_tag = f"V23:{strat_darwin}({nb_pieges}p)"
 
-    # Operateurs Etage 5 pilotes par Darwin : MaxSAT RC2 (BFS bloqueurs + ordre d'en haut) ou Deduction Fractale!
+    # Operateurs Etage 5 pilotes par Darwin : Onde du Zero C99 (Vide/Tout), MaxSAT RC2, Deduction Fractale ou LNS!
     lns_note = ""
+    if 0 < best_local_E <= 10:
+        z_min, z_col = turbo_onde_zero_6cores(best_local_col, N, k, weak=0, steps_per_core=15000, rng=rng)
+        if z_min == 0:
+            ok_v, c_v = verifier_partition_schur(z_col, k)
+            if ok_v and c_v == 0:
+                best_local_E = 0
+                best_local_col = z_col
+                lns_note = " + ONDE_ZERO->E=0!"
+        else:
+            lns_note = f" + Onde0(|0|={z_min})"
     if 0 < best_local_E <= 30:
         st_b = SchurBitmaskState(N, k, col=best_local_col)
         conf_pos = [x for x in range(1, N + 1) if st_b.conflicts_for(x, st_b.col[x]) > 0]

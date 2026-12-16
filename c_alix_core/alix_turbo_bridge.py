@@ -34,6 +34,12 @@ _DLL.c_conway99_sa.argtypes = [
 ]
 _DLL.c_conway99_sa.restype = ctypes.c_int
 
+_DLL.c_schur_onde_zero.argtypes = [
+    ctypes.POINTER(ctypes.c_int), ctypes.c_int, ctypes.c_int,
+    ctypes.c_int, ctypes.c_uint64, ctypes.c_int,
+]
+_DLL.c_schur_onde_zero.restype = ctypes.c_int
+
 _DLL.c_vdw_sa.argtypes = [
     ctypes.POINTER(ctypes.c_int), ctypes.c_int, ctypes.c_int,
     ctypes.c_int, ctypes.c_int, ctypes.c_uint64,
@@ -210,6 +216,27 @@ def turbo_conway99_6cores(lo: List[int], hi: List[int], iters_per_core: int = 80
     return results[0]
 
 
+def turbo_onde_zero_6cores(
+    col: List[int], N: int, k: int, weak: int = 0, steps_per_core: int = 15000, rng: random.Random | None = None
+) -> Tuple[int, List[int]]:
+    """
+    L'Onde du Zero (0 = Vide et Tout) sur 6 coeurs C99 paralleles sans GIL!
+    Navigue uniquement sur des colorations a E=0 garanti avec |ZERO| minimal.
+    Retourne (min_zero, col_si_zero_sinon_col_init).
+    """
+    r = rng or random.Random()
+
+    def _worker(wid: int) -> Tuple[int, List[int]]:
+        arr = (ctypes.c_int * (N + 1))(*col)
+        seed = r.getrandbits(63) | 1
+        z = _DLL.c_schur_onde_zero(arr, N, k, steps_per_core, seed, weak)
+        return z, [arr[i] for i in range(N + 1)]
+
+    results = list(_POOL.map(_worker, range(N_WORKERS)))
+    results.sort(key=lambda x: x[0])
+    return results[0]
+
+
 def turbo_ramsey_3333_6cores(edges: List[List[int]], N: int, k: int = 4, iters_per_core: int = 250000, rng: random.Random | None = None) -> Tuple[int, List[List[int]]]:
     r = rng or random.Random()
     flat = [edges[i][j] for i in range(N) for j in range(N)]
@@ -311,6 +338,27 @@ def turbo_conway99_6cores(lo: List[int], hi: List[int], iters_per_core: int = 80
     return results[0]
 
 
+def turbo_onde_zero_6cores(
+    col: List[int], N: int, k: int, weak: int = 0, steps_per_core: int = 15000, rng: random.Random | None = None
+) -> Tuple[int, List[int]]:
+    """
+    L'Onde du Zero (0 = Vide et Tout) sur 6 coeurs C99 paralleles sans GIL!
+    Navigue uniquement sur des colorations a E=0 garanti avec |ZERO| minimal.
+    Retourne (min_zero, col_si_zero_sinon_col_init).
+    """
+    r = rng or random.Random()
+
+    def _worker(wid: int) -> Tuple[int, List[int]]:
+        arr = (ctypes.c_int * (N + 1))(*col)
+        seed = r.getrandbits(63) | 1
+        z = _DLL.c_schur_onde_zero(arr, N, k, steps_per_core, seed, weak)
+        return z, [arr[i] for i in range(N + 1)]
+
+    results = list(_POOL.map(_worker, range(N_WORKERS)))
+    results.sort(key=lambda x: x[0])
+    return results[0]
+
+
 def turbo_mols10_6cores(sq: List[List[List[int]]], iters_per_core: int = 120000, rng: random.Random | None = None) -> Tuple[int, List[List[List[int]]]]:
     r = rng or random.Random()
     flat = [sq[m][row][col] for m in range(3) for row in range(10) for col in range(10)]
@@ -397,6 +445,27 @@ def turbo_conway99_6cores(lo: List[int], hi: List[int], iters_per_core: int = 80
         seed = r.getrandbits(63) | 1
         e = _DLL.c_conway99_sa(a_lo, a_hi, iters_per_core, seed)
         return e, [int(a_lo[i]) for i in range(99)], [int(a_hi[i]) for i in range(99)]
+
+    results = list(_POOL.map(_worker, range(N_WORKERS)))
+    results.sort(key=lambda x: x[0])
+    return results[0]
+
+
+def turbo_onde_zero_6cores(
+    col: List[int], N: int, k: int, weak: int = 0, steps_per_core: int = 15000, rng: random.Random | None = None
+) -> Tuple[int, List[int]]:
+    """
+    L'Onde du Zero (0 = Vide et Tout) sur 6 coeurs C99 paralleles sans GIL!
+    Navigue uniquement sur des colorations a E=0 garanti avec |ZERO| minimal.
+    Retourne (min_zero, col_si_zero_sinon_col_init).
+    """
+    r = rng or random.Random()
+
+    def _worker(wid: int) -> Tuple[int, List[int]]:
+        arr = (ctypes.c_int * (N + 1))(*col)
+        seed = r.getrandbits(63) | 1
+        z = _DLL.c_schur_onde_zero(arr, N, k, steps_per_core, seed, weak)
+        return z, [arr[i] for i in range(N + 1)]
 
     results = list(_POOL.map(_worker, range(N_WORKERS)))
     results.sort(key=lambda x: x[0])

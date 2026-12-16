@@ -770,3 +770,219 @@ EXPORT int c_conway99_sa(uint64_t *lo, uint64_t *hi, int iters, uint64_t seed) {
     memcpy(hi, best_hi, 99 * sizeof(uint64_t));
     return conway99_energy(lo, hi);
 }
+
+/* ============================================================================
+ * 8. L'ONDE DU ZERO (Vide & Tout — Ideation Christian Duguay, C99 natif!)
+ *    Couleur -1 = le ZERO : absorbe les conflits (Vide) puis sert de sas
+ *    universel de transit par cascades d'ejection (Tout) sur surface E == 0!
+ *    Retourne |ZERO| minimal atteint (0 <=> SOLUTION EXACTE E == 0 TROUVEE!).
+ * ============================================================================ */
+static int onde_collect_victims(
+    const uint64_t M[][SCHUR_WORDS], const uint64_t R[][SCHUR_WORDS],
+    int N, int x, int g, int weak, uint64_t *rs, int *out_victims, int max_v
+) {
+    const uint64_t *mg = M[g];
+    const uint64_t *rg = R[g];
+    int nwords = (N >> 6) + 1;
+    uint8_t marked[SCHUR_MAXN + 2];
+    memset(marked, 0, (size_t)(N + 1));
+    int nv = 0;
+
+    /* 0) Si !weak : verifier 2*x et x/2 (si pair) — victimes forcees uniques! */
+    if (!weak) {
+        if (2 * x <= N && bs_get(mg, 2 * x)) {
+            marked[2 * x] = 1;
+            if (nv < max_v) out_victims[nv++] = 2 * x;
+        }
+        if ((x & 1) == 0 && bs_get(mg, x >> 1)) {
+            int h = x >> 1;
+            if (!marked[h]) {
+                marked[h] = 1;
+                if (nv < max_v) out_victims[nv++] = h;
+            }
+        }
+    }
+
+    /* 1) Paires u + v = x (u < v) */
+    int sh = N - x;
+    int wsh = sh >> 6;
+    int bsh = sh & 63;
+    for (int w = 0; w < nwords; w++) {
+        uint64_t mw = mg[w];
+        if (!mw) continue;
+        uint64_t rw = 0;
+        int rw_idx = w + wsh;
+        if (rw_idx < SCHUR_WORDS) {
+            rw = rg[rw_idx] >> bsh;
+            if (bsh > 0 && rw_idx + 1 < SCHUR_WORDS) rw |= rg[rw_idx + 1] << (64 - bsh);
+        }
+        uint64_t hits = mw & rw;
+        while (hits) {
+            int bit = __builtin_ctzll(hits);
+            hits &= hits - 1;
+            int u = (w << 6) + bit;
+            int v = x - u;
+            if (u >= 1 && v > u) {
+                if (!marked[u] && !marked[v]) {
+                    int vic = (rng_next(rs) & 1) ? u : v;
+                    marked[vic] = 1;
+                    if (nv < max_v) out_victims[nv++] = vic;
+                    else return max_v + 1;
+                }
+            }
+        }
+    }
+
+    /* 2) Paires u + x = v (v = u + x <= N, u != x si weak) */
+    int xw = x >> 6;
+    int xb = x & 63;
+    for (int w = 0; w < nwords; w++) {
+        uint64_t uw = mg[w];
+        if (!uw) continue;
+        uint64_t vw = 0;
+        int vw_idx = w + xw;
+        if (vw_idx < SCHUR_WORDS) {
+            vw = mg[vw_idx] >> xb;
+            if (xb > 0 && vw_idx + 1 < SCHUR_WORDS) vw |= mg[vw_idx + 1] << (64 - xb);
+        }
+        uint64_t hits = uw & vw;
+        while (hits) {
+            int bit = __builtin_ctzll(hits);
+            hits &= hits - 1;
+            int u = (w << 6) + bit;
+            int v = u + x;
+            if (u >= 1 && v <= N && (!weak || u != x)) {
+                if (!marked[u] && !marked[v]) {
+                    int vic = (rng_next(rs) & 1) ? u : v;
+                    marked[vic] = 1;
+                    if (nv < max_v) out_victims[nv++] = vic;
+                    else return max_v + 1;
+                }
+            }
+        }
+    }
+    return nv;
+}
+
+EXPORT int c_schur_onde_zero(int *col, int N, int k, int steps, uint64_t seed, int weak) {
+    if (N > SCHUR_MAXN || k > 8) return -1;
+    uint64_t rs = seed ? seed : 2026121500ULL;
+
+    int loc[SCHUR_MAXN + 2];
+    memcpy(loc, col, (size_t)(N + 1) * sizeof(int));
+
+    int zero_pool[SCHUR_MAXN + 2];
+    int zlen = 0;
+
+    /* 1) Absorber dans ZERO (-1) les entiers en conflit jusqu'a E == 0 exact sur le reste */
+    for (int a = 1; a <= N; a++) {
+        int ca = loc[a];
+        if (ca < 0) continue;
+        int b_start = weak ? (a + 1) : a;
+        for (int b = b_start; a + b <= N; b++) {
+            if (loc[b] == ca && loc[a + b] == ca) {
+                int r3 = (int)(rng_next(&rs) % 3ULL);
+                int pick = (r3 == 0) ? a : ((r3 == 1) ? b : (a + b));
+                loc[pick] = -1;
+                zero_pool[zlen++] = pick;
+                if (pick == a) break;
+            }
+        }
+    }
+
+    uint64_t M[8][SCHUR_WORDS];
+    uint64_t R[8][SCHUR_WORDS];
+    memset(M, 0, sizeof(M));
+    memset(R, 0, sizeof(R));
+    for (int x = 1; x <= N; x++) {
+        int g = loc[x];
+        if (g >= 0) { bs_set(M[g], x); bs_set(R[g], N - x); }
+    }
+
+    int best_z = zlen;
+    int best_loc[SCHUR_MAXN + 2];
+    memcpy(best_loc, loc, (size_t)(N + 1) * sizeof(int));
+
+    int tabu[(SCHUR_MAXN + 2) * 8];
+    memset(tabu, 0, sizeof(tabu));
+
+    int cur_v[64], best_v[64];
+
+    for (int step = 1; step <= steps; step++) {
+        if (zlen == 0) break;
+
+        int pidx = (int)(rng_next(&rs) % (uint64_t)zlen);
+        int x = zero_pool[pidx];
+        zero_pool[pidx] = zero_pool[--zlen];
+
+        int best_g = -1;
+        int best_nv = 999999;
+
+        for (int g = 0; g < k; g++) {
+            if (tabu[x * k + g] > step && (rng_next(&rs) & 7) != 0) continue;
+            int nv = onde_collect_victims(M, R, N, x, g, weak, &rs, cur_v, 48);
+            if (nv < best_nv || (nv == best_nv && (rng_next(&rs) & 1))) {
+                best_nv = nv;
+                best_g = g;
+                if (nv <= 48) memcpy(best_v, cur_v, (size_t)nv * sizeof(int));
+            }
+        }
+        if (best_g < 0 || best_nv > 48) {
+            /* Tous tabous ou trop de victimes -> prendre la meilleure sans filtre tabou */
+            best_nv = 999999;
+            for (int g = 0; g < k; g++) {
+                int nv = onde_collect_victims(M, R, N, x, g, weak, &rs, cur_v, 48);
+                if (nv < best_nv) {
+                    best_nv = nv;
+                    best_g = g;
+                    if (nv <= 48) memcpy(best_v, cur_v, (size_t)nv * sizeof(int));
+                }
+            }
+        }
+
+        if (best_g < 0 || best_nv > 48) {
+            /* Re-mettre x dans ZERO et sauter */
+            zero_pool[zlen++] = x;
+            continue;
+        }
+
+        /* Ejecter les victimes dans ZERO + marquer tabou TH118 */
+        for (int i = 0; i < best_nv; i++) {
+            int v = best_v[i];
+            int vg = loc[v];
+            if (vg >= 0) {
+                bs_clr(M[vg], v); bs_clr(R[vg], N - v);
+                loc[v] = -1;
+                zero_pool[zlen++] = v;
+                tabu[v * k + vg] = step + 15 + (int)(rng_next(&rs) % 35ULL);
+            }
+        }
+
+        /* Placer x en best_g (0 conflit garanti!) */
+        loc[x] = best_g;
+        bs_set(M[best_g], x); bs_set(R[best_g], N - x);
+
+        if (zlen < best_z) {
+            best_z = zlen;
+            memcpy(best_loc, loc, (size_t)(N + 1) * sizeof(int));
+            if (best_z == 0) break;
+        }
+
+        /* Retro-navigation si |ZERO| enfle > 14 */
+        if (zlen > 14) {
+            memcpy(loc, best_loc, (size_t)(N + 1) * sizeof(int));
+            memset(M, 0, sizeof(M));
+            memset(R, 0, sizeof(R));
+            zlen = 0;
+            for (int i = 1; i <= N; i++) {
+                if (loc[i] >= 0) { bs_set(M[loc[i]], i); bs_set(R[loc[i]], N - i); }
+                else zero_pool[zlen++] = i;
+            }
+        }
+    }
+
+    if (best_z == 0) {
+        memcpy(col, best_loc, (size_t)(N + 1) * sizeof(int));
+    }
+    return best_z;
+}
