@@ -108,9 +108,10 @@ SOLVEURS_KERNEL = [
     ("memoire_preuves_v17", "solveurs_logomate.memoire_preuves"),
     ("double_boucle_70f", "alix_double_boucle_maths"),
     ("logomate_v16", "alix_logomate"),
-    # SOUDURE V26.0–V27.2 — Langage Unifié Alix-IR + Trame KSIL×KAIROS×ALIX-IR v2.0 + Transducteur Qwen2.5-3B INT8+LoRA
+    # SOUDURE V26.0–V28.0 — Langage Unifié Alix-IR + Trame KSIL×KAIROS×ALIX-IR v2.0 + Traducteur de Sens 0-LLM + Transducteur Qwen2.5-3B
     ("langage_alix_ir", "alix_langage_ir"),
     ("trame_unifiee_v2", "alix_trame_unifiee"),
+    ("traducteur_sens_v1", "alix_traducteur_sens_pont"),
     ("transducteur_npu_v2", "alix_transducteur_npu"),
 ]
 
@@ -565,8 +566,26 @@ class AlixBusUnifieTotal:
                 "raw": res,
             }
 
-        # N. Préfixe `npu:` / `traduire:` / `resoudre:` / `transduire:` -> Alix-Transducteur Qwen2.5-3B INT8+LoRA
-        if re.match(r"^(?:npu|traduire|resoudre|transduire)\s*:", ql):
+        # N1. Préfixe `sens:` / `traduire:` / `resoudre:` / `transduire:` -> Traducteur de Sens v1.0 (0 LLM, principal)
+        if re.match(r"^(?:sens|traduire|resoudre|transduire)\s*:", ql):
+            body = q.split(":", 1)[1].strip()
+            res = self.resoudre_sens(body)
+            ans = (
+                f"🧭⚜️ [TRADUCTEUR_SENS 0-LLM | {res.get('domaine', '?')}] RESULT = {res.get('result')} ({res.get('translate_ms')} ms)"
+                if res.get("status") == "VALIDE"
+                else f"🧭⚠️ [TRADUCTEUR_SENS 0-LLM | {res.get('status')}] {res.get('error') or res.get('status')} ({res.get('translate_ms')} ms)"
+            )
+            return {
+                "mode": "BUS_TRADUCTEUR_SENS_0LLM",
+                "status": res.get("status", "PARSE_ERROR"),
+                "elapsed_ms": res.get("total_ms", round((time.perf_counter() - t0) * 1000.0, 2)),
+                "tokens_used": 0,
+                "answer": ans,
+                "raw": res,
+            }
+
+        # N2. Préfixe `npu:` -> Alix-Transducteur Qwen2.5-3B INT8+LoRA (optionnel / comparaison)
+        if re.match(r"^npu\s*:", ql):
             body = q.split(":", 1)[1].strip()
             res = self.resoudre_ouvert_npu(body)
             return {
@@ -581,7 +600,14 @@ class AlixBusUnifieTotal:
         return None
 
     # ------------------------------------------------------------------
-    # 3b. TRANSDUCTEUR UNIFIÉ (QWEN2.5-3B INT8 + LORA MAISON)
+    # 3a. TRADUCTEUR DE SENS PRINCIPAL (0 LLM, DÉTERMINISTE, ~1 ms)
+    # ------------------------------------------------------------------
+    def resoudre_sens(self, problem: str, choices: Optional[List[str]] = None) -> Dict[str, Any]:
+        mod = self.get_module("traducteur_sens_v1")
+        return mod.traduire_et_executer_sens(problem=problem, choices=choices)
+
+    # ------------------------------------------------------------------
+    # 3b. TRANSDUCTEUR UNIFIÉ (QWEN2.5-3B INT8 + LORA MAISON — OPTIONNEL)
     # ------------------------------------------------------------------
     def resoudre_ouvert_npu(self, problem: str, choices: Optional[List[str]] = None) -> Dict[str, Any]:
         mod = self.get_module("transducteur_npu_v2")

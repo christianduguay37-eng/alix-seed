@@ -467,6 +467,13 @@ def _solve_geometrie_2d_ext(faits: Dict[str, Any], obj: Dict[str, Any]) -> Dict[
     return {"ok": False, "error": f"Forme GEOMETRIE_2D non supportee : {faits}"}
 
 
+def _to_frac(raw: Any) -> Fraction:
+    s = str(raw).strip().replace(",", ".")
+    if s.endswith("%"):
+        return Fraction(s[:-1].strip()) / 100
+    return Fraction(s)
+
+
 def _solve_probabilites_stats(faits: Dict[str, Any], obj: Dict[str, Any]) -> Dict[str, Any]:
     op = str(obj.get("type", "")).lower()
     if op in ("combinaison", "comb", "ncr"):
@@ -483,19 +490,26 @@ def _solve_probabilites_stats(faits: Dict[str, Any], obj: Dict[str, Any]) -> Dic
         return {"ok": True, "result": res, "proof": [f"{n}! = {res}"]}
     if op in ("binomiale", "binomial"):
         n, k = int(faits["n"]), int(faits["k"])
-        p = Fraction(str(faits["p"]))
+        p = _to_frac(faits["p"])
         res = Fraction(math.comb(n, k)) * (p ** k) * ((1 - p) ** (n - k))
         return {"ok": True, "result": str(res), "proof": [f"Binom P(X={k}|n={n},p={p}) = {res}"]}
     if op == "bayes":
-        pa = Fraction(str(faits["p_a"]))
-        pba = Fraction(str(faits["p_b_given_a"]))
+        pa = _to_frac(faits["p_a"])
+        pba = _to_frac(faits["p_b_given_a"])
         if "p_b" in faits:
-            pb = Fraction(str(faits["p_b"]))
+            pb = _to_frac(faits["p_b"])
         else:
-            pbn = Fraction(str(faits["p_b_given_not_a"]))
+            pbn = _to_frac(faits["p_b_given_not_a"])
             pb = pba * pa + pbn * (1 - pa)
         res = (pba * pa) / pb
         return {"ok": True, "result": str(res), "proof": [f"Bayes P(A|B) = ({pba}*{pa})/{pb} = {res}"]}
+    if op in ("tirage_sans_remise", "hypergeometrique"):
+        N = int(faits["total"])
+        K = int(faits["favorables"])
+        n = int(faits["tirages"])
+        k = int(faits.get("succes", n))
+        res = Fraction(math.comb(K, k) * math.comb(N - K, n - k), math.comb(N, n))
+        return {"ok": True, "result": str(res), "proof": [f"Hypergeom C({K},{k})*C({N-K},{n-k})/C({N},{n}) = {res}"]}
     if op in ("moyenne", "mean", "mediane", "median", "variance", "ecart_type", "stdev"):
         vals = [Fraction(str(v)) for v in faits.get("donnees", [])]
         if not vals:
@@ -560,7 +574,16 @@ def _solve_physique_ext(faits: Dict[str, Any], obj: Dict[str, Any], choices: Opt
 
 
 def _solve_qsim(faits: Dict[str, Any], obj: Dict[str, Any]) -> Dict[str, Any]:
-    CARD = {"N": (0, 1), "S": (0, -1), "E": (1, 0), "W": (-1, 0), "O": (-1, 0), "NE": (1, 1), "NW": (-1, 1), "NO": (-1, 1), "SE": (1, -1), "SW": (-1, -1), "SO": (-1, -1)}
+    CARD = {
+        "N": (0, 1), "NORTH": (0, 1), "NORD": (0, 1),
+        "S": (0, -1), "SOUTH": (0, -1), "SUD": (0, -1),
+        "E": (1, 0), "EAST": (1, 0), "EST": (1, 0),
+        "W": (-1, 0), "O": (-1, 0), "WEST": (-1, 0), "OUEST": (-1, 0),
+        "NE": (1, 1), "NORTHEAST": (1, 1), "NORD-EST": (1, 1),
+        "NW": (-1, 1), "NO": (-1, 1), "NORTHWEST": (-1, 1), "NORD-OUEST": (-1, 1),
+        "SE": (1, -1), "SOUTHEAST": (1, -1), "SUD-EST": (1, -1),
+        "SW": (-1, -1), "SO": (-1, -1), "SOUTHWEST": (-1, -1), "SUD-OUEST": (-1, -1),
+    }
     otype = str(obj.get("type", "")).lower()
     if otype in ("vecteur_resultant", "deplacement"):
         x, y = 0.0, 0.0
@@ -580,7 +603,12 @@ def _solve_qsim(faits: Dict[str, Any], obj: Dict[str, Any]) -> Dict[str, Any]:
         return {"ok": True, "result": "HAUSSE (+)" if sign > 0 else "BAISSE (-)"}
     if otype == "poids":
         m = Fraction(str(faits.get("masse_kg", 1)))
-        g_map = {"terre": Fraction("9.81"), "lune": Fraction("1.62"), "mars": Fraction("3.72"), "espace": Fraction(0)}
+        g_map = {
+            "terre": Fraction("9.81"), "earth": Fraction("9.81"),
+            "lune": Fraction("1.62"), "moon": Fraction("1.62"),
+            "mars": Fraction("3.72"),
+            "espace": Fraction(0), "space": Fraction(0),
+        }
         g = Fraction(str(faits["g"])) if "g" in faits else g_map.get(str(faits.get("astre", "terre")).lower(), Fraction("9.81"))
         return {"ok": True, "result": f"{float(m*g):.2f} N"}
     return {"ok": False, "error": f"Operation QSIM inconnue : {otype}"}
@@ -798,6 +826,14 @@ def executer_trame_v2(
         elif dom in ("CONTRAINTES_SMT", "OPTIMISATION_LP", "CAUSALITE_SIGNEE"):
             if dry_run:
                 out = {"ok": True, "result": f"DRY_{dom}"}
+            elif dom == "CONTRAINTES_SMT":
+                from alix_logomate import AlixLogomate
+                txt = str(faits.get("texte_contraintes", ""))
+                rl = AlixLogomate().analyser(txt)
+                if rl.statut in ("PROUVE_SAT", "PROUVE_UNSAT", "OPTIMAL"):
+                    out = {"ok": True, "result": rl.resume, "statut_sat": rl.statut, "raw": rl.donnees}
+                else:
+                    out = executer_alix_ir({"domaine": dom, "faits": faits, "objectif": obj}, choices=choices)
             else:
                 out = executer_alix_ir({"domaine": dom, "faits": faits, "objectif": obj}, choices=choices)
         elif dom == "CHASSEUR_FRONTIERE":
