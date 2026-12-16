@@ -293,7 +293,7 @@ def step_schur_s6(state: Dict[str, Any], rng: random.Random) -> Tuple[str, str, 
     # Operateurs Etage 5 pilotes par Darwin : Onde du Zero C99 (Vide/Tout), MaxSAT RC2, Deduction Fractale ou LNS!
     lns_note = ""
     if 0 < best_local_E <= 10:
-        z_min, z_col = turbo_onde_zero_6cores(best_local_col, N, k, weak=0, steps_per_core=15000, rng=rng)
+        z_min, z_col = turbo_onde_zero_6cores(best_local_col, N, k, weak=0, steps_per_core=100000, rng=rng)
         if z_min == 0:
             ok_v, c_v = verifier_partition_schur(z_col, k)
             if ok_v and c_v == 0:

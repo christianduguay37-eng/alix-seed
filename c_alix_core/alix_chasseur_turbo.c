@@ -864,8 +864,10 @@ static int onde_collect_victims(
     return nv;
 }
 
-EXPORT int c_schur_onde_zero(int *col, int N, int k, int steps, uint64_t seed, int weak) {
+EXPORT int c_schur_onde_zero(int *col, int N, int k, int steps, uint64_t seed, int weak, int max_z) {
     if (N > SCHUR_MAXN || k > 8) return -1;
+    if (max_z < 20) max_z = 20;
+    if (max_z > N) max_z = N;
     uint64_t rs = seed ? seed : 2026121500ULL;
 
     int loc[SCHUR_MAXN + 2];
@@ -906,7 +908,7 @@ EXPORT int c_schur_onde_zero(int *col, int N, int k, int steps, uint64_t seed, i
     int tabu[(SCHUR_MAXN + 2) * 8];
     memset(tabu, 0, sizeof(tabu));
 
-    int cur_v[64], best_v[64];
+    int cur_v[160], best_v[160];
 
     for (int step = 1; step <= steps; step++) {
         if (zlen == 0) break;
@@ -920,27 +922,27 @@ EXPORT int c_schur_onde_zero(int *col, int N, int k, int steps, uint64_t seed, i
 
         for (int g = 0; g < k; g++) {
             if (tabu[x * k + g] > step && (rng_next(&rs) & 7) != 0) continue;
-            int nv = onde_collect_victims(M, R, N, x, g, weak, &rs, cur_v, 48);
+            int nv = onde_collect_victims(M, R, N, x, g, weak, &rs, cur_v, 150);
             if (nv < best_nv || (nv == best_nv && (rng_next(&rs) & 1))) {
                 best_nv = nv;
                 best_g = g;
-                if (nv <= 48) memcpy(best_v, cur_v, (size_t)nv * sizeof(int));
+                if (nv <= 150) memcpy(best_v, cur_v, (size_t)nv * sizeof(int));
             }
         }
-        if (best_g < 0 || best_nv > 48) {
+        if (best_g < 0 || best_nv > 150) {
             /* Tous tabous ou trop de victimes -> prendre la meilleure sans filtre tabou */
             best_nv = 999999;
             for (int g = 0; g < k; g++) {
-                int nv = onde_collect_victims(M, R, N, x, g, weak, &rs, cur_v, 48);
+                int nv = onde_collect_victims(M, R, N, x, g, weak, &rs, cur_v, 150);
                 if (nv < best_nv) {
                     best_nv = nv;
                     best_g = g;
-                    if (nv <= 48) memcpy(best_v, cur_v, (size_t)nv * sizeof(int));
+                    if (nv <= 150) memcpy(best_v, cur_v, (size_t)nv * sizeof(int));
                 }
             }
         }
 
-        if (best_g < 0 || best_nv > 48) {
+        if (best_g < 0 || best_nv > 150) {
             /* Re-mettre x dans ZERO et sauter */
             zero_pool[zlen++] = x;
             continue;
@@ -954,7 +956,7 @@ EXPORT int c_schur_onde_zero(int *col, int N, int k, int steps, uint64_t seed, i
                 bs_clr(M[vg], v); bs_clr(R[vg], N - v);
                 loc[v] = -1;
                 zero_pool[zlen++] = v;
-                tabu[v * k + vg] = step + 15 + (int)(rng_next(&rs) % 35ULL);
+                tabu[v * k + vg] = step + 20 + (int)(rng_next(&rs) % 60ULL);
             }
         }
 
@@ -968,8 +970,8 @@ EXPORT int c_schur_onde_zero(int *col, int N, int k, int steps, uint64_t seed, i
             if (best_z == 0) break;
         }
 
-        /* Retro-navigation si |ZERO| enfle > 14 */
-        if (zlen > 14) {
+        /* Retro-navigation seulement si |ZERO| depasse max_z (echelonne 30..320 sur les 6 coeurs!) */
+        if (zlen > max_z) {
             memcpy(loc, best_loc, (size_t)(N + 1) * sizeof(int));
             memset(M, 0, sizeof(M));
             memset(R, 0, sizeof(R));

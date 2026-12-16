@@ -314,7 +314,7 @@ def step_weak_schur_6(state: Dict[str, Any], rng: random.Random, save_disc: Call
     nb_pieges = sum(1 for v in pieges if v > 0)
     mode = f"C99_mitose_ws6({nb_pieges}p)"
     if 0 < best_E <= 10:
-        z_min, z_col = turbo_onde_zero_6cores(best_col, N, k, weak=1, steps_per_core=15000, rng=rng)
+        z_min, z_col = turbo_onde_zero_6cores(best_col, N, k, weak=1, steps_per_core=100000, rng=rng)
         if z_min == 0:
             best_col = z_col
             mode += "+ONDE_ZERO->E=0!"
