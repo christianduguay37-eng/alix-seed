@@ -23,10 +23,16 @@ _DLL.c_schur_sa.argtypes = [
 _DLL.c_schur_sa.restype = ctypes.c_int
 
 _DLL.c_schur_mitose_lignee.argtypes = [
-    ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_uint8),
+    ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_uint8), ctypes.POINTER(ctypes.c_uint8),
     ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_int, ctypes.c_int,
 ]
 _DLL.c_schur_mitose_lignee.restype = ctypes.c_int
+
+_DLL.c_conway99_sa.argtypes = [
+    ctypes.POINTER(ctypes.c_uint64), ctypes.POINTER(ctypes.c_uint64),
+    ctypes.c_int, ctypes.c_uint64,
+]
+_DLL.c_conway99_sa.restype = ctypes.c_int
 
 _DLL.c_vdw_sa.argtypes = [
     ctypes.POINTER(ctypes.c_int), ctypes.c_int, ctypes.c_int,
@@ -63,30 +69,31 @@ _POOL = ThreadPoolExecutor(max_workers=N_WORKERS)
 
 def turbo_schur_6cores(
     col: List[int], N: int, k: int, weak: int = 0, iters_per_core: int = 350000,
-    rng: random.Random | None = None, pieges: List[int] | None = None,
+    rng: random.Random | None = None, pieges: List[int] | None = None, succes: List[int] | None = None,
 ) -> Tuple[int, List[int]]:
     """
     6 coeurs C99 paralleles combinant :
-      - Coeurs 0, 1 : Mitose avec MEMOIRE DE LIGNEE (Christian Duguay + TH116/TH118)
-                      -> apprend des erreurs et raye les pieges pour les descendants!
+      - Coeurs 0, 1 : Mitose MEMOIRE DE LIGNEE + SUCCES (TH116/TH118 + mitose_succes.py)
+                      -> herite des pieges rayes ET des blocs gagnants!
       - Coeurs 2, 3 : Chiralite miroir gauche/droite + croisement enantiomere
       - Coeurs 4, 5 : Rupture vitreuse 35% + Big Bang neuf (100% vierge)
-    Met a jour `pieges` en place si fourni (heritage inter-generations!).
     """
     r = rng or random.Random()
     temps = [(0.45, 0.03), (0.60, 0.03), (0.80, 0.04), (1.05, 0.04), (1.35, 0.05), (0.55, 0.02)]
     sz_p = (N + 1) * k
     base_pieges = pieges if (pieges is not None and len(pieges) == sz_p) else [0] * sz_p
+    base_succes = succes if (succes is not None and len(succes) == sz_p) else [0] * sz_p
 
     def _worker(wid: int) -> Tuple[int, List[int], List[int] | None]:
         local_col = list(col)
         seed = r.getrandbits(63) | 1
         if wid in (0, 1):
-            # MITOSE AVEC MEMOIRE DE LIGNEE (TH116/TH118) : herite des pieges des ancetres!
+            # MITOSE AVEC MEMOIRE DE LIGNEE + HERITAGE DES REUSSITES (Christian Duguay)
             p_arr = (ctypes.c_uint8 * sz_p)(*base_pieges)
+            s_arr = (ctypes.c_uint8 * sz_p)(*base_succes)
             arr = (ctypes.c_int * (N + 1))(*local_col)
             patience = 8000 if wid == 0 else 15000
-            e = _DLL.c_schur_mitose_lignee(arr, p_arr, N, k, iters_per_core, seed, weak, patience)
+            e = _DLL.c_schur_mitose_lignee(arr, p_arr, s_arr, N, k, iters_per_core, seed, weak, patience)
             return e, [arr[i] for i in range(N + 1)], [int(p_arr[i]) for i in range(sz_p)]
 
         if wid == 2:
@@ -157,6 +164,52 @@ def turbo_vdw_6cores(col: List[int], N: int, k_ap: int, r_col: int, iters_per_co
     return results[0]
 
 
+def turbo_conway99_6cores(lo: List[int], hi: List[int], iters_per_core: int = 80000, rng: random.Random | None = None) -> Tuple[int, List[int], List[int]]:
+    """6 coeurs C99 128-bit POPCNT sur le Probleme des 99 sommets de Conway SRG(99,14,1,2)."""
+    r = rng or random.Random()
+
+    def _worker(wid: int) -> Tuple[int, List[int], List[int]]:
+        loc_lo = list(lo)
+        loc_hi = list(hi)
+        if wid in (2, 3):
+            # Perturbation chirale de 15 aretes
+            for _ in range(15):
+                u, v = r.sample(range(99), 2)
+                if v < 64: loc_lo[u] ^= (1 << v)
+                else: loc_hi[u] ^= (1 << (v - 64))
+                if u < 64: loc_lo[v] ^= (1 << u)
+                else: loc_hi[v] ^= (1 << (u - 64))
+        elif wid == 4:
+            # Rupture vitreuse 80 aretes
+            for _ in range(80):
+                u, v = r.sample(range(99), 2)
+                if v < 64: loc_lo[u] ^= (1 << v)
+                else: loc_hi[u] ^= (1 << (v - 64))
+                if u < 64: loc_lo[v] ^= (1 << u)
+                else: loc_hi[v] ^= (1 << (u - 64))
+        elif wid == 5:
+            # Nouveau graphe aleatoire 14-regulier approx (p = 14/98 = 1/7)
+            loc_lo = [0] * 99
+            loc_hi = [0] * 99
+            for i in range(99):
+                for j in range(i + 1, 99):
+                    if r.random() < (14.0 / 98.0):
+                        if j < 64: loc_lo[i] |= (1 << j)
+                        else: loc_hi[i] |= (1 << (j - 64))
+                        if i < 64: loc_lo[j] |= (1 << i)
+                        else: loc_hi[j] |= (1 << (i - 64))
+
+        a_lo = (ctypes.c_uint64 * 99)(*loc_lo)
+        a_hi = (ctypes.c_uint64 * 99)(*loc_hi)
+        seed = r.getrandbits(63) | 1
+        e = _DLL.c_conway99_sa(a_lo, a_hi, iters_per_core, seed)
+        return e, [int(a_lo[i]) for i in range(99)], [int(a_hi[i]) for i in range(99)]
+
+    results = list(_POOL.map(_worker, range(N_WORKERS)))
+    results.sort(key=lambda x: x[0])
+    return results[0]
+
+
 def turbo_ramsey_3333_6cores(edges: List[List[int]], N: int, k: int = 4, iters_per_core: int = 250000, rng: random.Random | None = None) -> Tuple[int, List[List[int]]]:
     r = rng or random.Random()
     flat = [edges[i][j] for i in range(N) for j in range(N)]
@@ -212,6 +265,52 @@ def turbo_ramsey_2col_6cores(adj: List[int], N: int, s: int, t: int, iters_per_c
     return results[0]
 
 
+def turbo_conway99_6cores(lo: List[int], hi: List[int], iters_per_core: int = 80000, rng: random.Random | None = None) -> Tuple[int, List[int], List[int]]:
+    """6 coeurs C99 128-bit POPCNT sur le Probleme des 99 sommets de Conway SRG(99,14,1,2)."""
+    r = rng or random.Random()
+
+    def _worker(wid: int) -> Tuple[int, List[int], List[int]]:
+        loc_lo = list(lo)
+        loc_hi = list(hi)
+        if wid in (2, 3):
+            # Perturbation chirale de 15 aretes
+            for _ in range(15):
+                u, v = r.sample(range(99), 2)
+                if v < 64: loc_lo[u] ^= (1 << v)
+                else: loc_hi[u] ^= (1 << (v - 64))
+                if u < 64: loc_lo[v] ^= (1 << u)
+                else: loc_hi[v] ^= (1 << (u - 64))
+        elif wid == 4:
+            # Rupture vitreuse 80 aretes
+            for _ in range(80):
+                u, v = r.sample(range(99), 2)
+                if v < 64: loc_lo[u] ^= (1 << v)
+                else: loc_hi[u] ^= (1 << (v - 64))
+                if u < 64: loc_lo[v] ^= (1 << u)
+                else: loc_hi[v] ^= (1 << (u - 64))
+        elif wid == 5:
+            # Nouveau graphe aleatoire 14-regulier approx (p = 14/98 = 1/7)
+            loc_lo = [0] * 99
+            loc_hi = [0] * 99
+            for i in range(99):
+                for j in range(i + 1, 99):
+                    if r.random() < (14.0 / 98.0):
+                        if j < 64: loc_lo[i] |= (1 << j)
+                        else: loc_hi[i] |= (1 << (j - 64))
+                        if i < 64: loc_lo[j] |= (1 << i)
+                        else: loc_hi[j] |= (1 << (i - 64))
+
+        a_lo = (ctypes.c_uint64 * 99)(*loc_lo)
+        a_hi = (ctypes.c_uint64 * 99)(*loc_hi)
+        seed = r.getrandbits(63) | 1
+        e = _DLL.c_conway99_sa(a_lo, a_hi, iters_per_core, seed)
+        return e, [int(a_lo[i]) for i in range(99)], [int(a_hi[i]) for i in range(99)]
+
+    results = list(_POOL.map(_worker, range(N_WORKERS)))
+    results.sort(key=lambda x: x[0])
+    return results[0]
+
+
 def turbo_mols10_6cores(sq: List[List[List[int]]], iters_per_core: int = 120000, rng: random.Random | None = None) -> Tuple[int, List[List[List[int]]]]:
     r = rng or random.Random()
     flat = [sq[m][row][col] for m in range(3) for row in range(10) for col in range(10)]
@@ -252,6 +351,52 @@ def turbo_ising_6cores(spins: List[int], J_h: List[int], J_v: List[int], L: int,
         seed = r.getrandbits(63) | 1
         e = _DLL.c_ising_sa(arr, jh_arr, jv_arr, L, iters_per_core, seed)
         return e, [arr[i] for i in range(N)]
+
+    results = list(_POOL.map(_worker, range(N_WORKERS)))
+    results.sort(key=lambda x: x[0])
+    return results[0]
+
+
+def turbo_conway99_6cores(lo: List[int], hi: List[int], iters_per_core: int = 80000, rng: random.Random | None = None) -> Tuple[int, List[int], List[int]]:
+    """6 coeurs C99 128-bit POPCNT sur le Probleme des 99 sommets de Conway SRG(99,14,1,2)."""
+    r = rng or random.Random()
+
+    def _worker(wid: int) -> Tuple[int, List[int], List[int]]:
+        loc_lo = list(lo)
+        loc_hi = list(hi)
+        if wid in (2, 3):
+            # Perturbation chirale de 15 aretes
+            for _ in range(15):
+                u, v = r.sample(range(99), 2)
+                if v < 64: loc_lo[u] ^= (1 << v)
+                else: loc_hi[u] ^= (1 << (v - 64))
+                if u < 64: loc_lo[v] ^= (1 << u)
+                else: loc_hi[v] ^= (1 << (u - 64))
+        elif wid == 4:
+            # Rupture vitreuse 80 aretes
+            for _ in range(80):
+                u, v = r.sample(range(99), 2)
+                if v < 64: loc_lo[u] ^= (1 << v)
+                else: loc_hi[u] ^= (1 << (v - 64))
+                if u < 64: loc_lo[v] ^= (1 << u)
+                else: loc_hi[v] ^= (1 << (u - 64))
+        elif wid == 5:
+            # Nouveau graphe aleatoire 14-regulier approx (p = 14/98 = 1/7)
+            loc_lo = [0] * 99
+            loc_hi = [0] * 99
+            for i in range(99):
+                for j in range(i + 1, 99):
+                    if r.random() < (14.0 / 98.0):
+                        if j < 64: loc_lo[i] |= (1 << j)
+                        else: loc_hi[i] |= (1 << (j - 64))
+                        if i < 64: loc_lo[j] |= (1 << i)
+                        else: loc_hi[j] |= (1 << (i - 64))
+
+        a_lo = (ctypes.c_uint64 * 99)(*loc_lo)
+        a_hi = (ctypes.c_uint64 * 99)(*loc_hi)
+        seed = r.getrandbits(63) | 1
+        e = _DLL.c_conway99_sa(a_lo, a_hi, iters_per_core, seed)
+        return e, [int(a_lo[i]) for i in range(99)], [int(a_hi[i]) for i in range(99)]
 
     results = list(_POOL.map(_worker, range(N_WORKERS)))
     results.sort(key=lambda x: x[0])

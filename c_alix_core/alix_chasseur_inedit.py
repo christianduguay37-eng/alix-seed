@@ -50,6 +50,15 @@ from essaim_schur_s6 import SchurBitmaskState, verifier_partition_schur
 from alix_frontieres_ouvertes_ext import FRONTIERES_EXT
 from alix_explorateur_ouvert import EXPLORATEURS_OUVERTS
 from alix_chantiers_utiles import CHANTIERS_UTILES
+from alix_pack_etage5_v23 import (
+    SelecteurDarwinien,
+    chirurgie_maxsat_rc2,
+    deduction_fractale_unsat,
+    enregistrer_ancetre,
+    maj_memoire_succes,
+    retro_naviguer_ancetre,
+    step_conway99_open,
+)
 from alix_turbo_bridge import (
     turbo_mols10_6cores,
     turbo_ramsey_2col_6cores,
@@ -257,21 +266,49 @@ def step_schur_s6(state: Dict[str, Any], rng: random.Random) -> Tuple[str, str, 
                 col2[N - x] = col2[x]
             st = SchurBitmaskState(N, k, col=col2)
 
-    # 6 COEURS C99 AVX2/POPCNT PARALLELES + MITOSE MEMOIRE DE LIGNEE (TH116/TH118)!
+    # 6 COEURS C99 AVX2/POPCNT + PACK ETAGE 5 TOTAL (Mitose Lignee + Succes + Retro TH115 + MaxSAT RC2 + Deduction Fractale + Darwin!)
     pieges = sc.get("pieges")
     if not pieges or len(pieges) != (N + 1) * k:
         pieges = [0] * ((N + 1) * k)
-    best_local_E, best_local_col = turbo_schur_6cores(st.col, N, k, weak=0, iters_per_core=400000, rng=rng, pieges=pieges)
-    sc["pieges"] = pieges
-    nb_pieges = sum(1 for v in pieges if v > 0)
-    lucifer_tag = f"C99_mitose_lignee({nb_pieges}p)"
+    succes = sc.get("succes")
+    if not succes or len(succes) != (N + 1) * k:
+        succes = [0] * ((N + 1) * k)
 
-    # Chirurgie LNS CaDiCaL 1.9.5 sans plafond fixe : elargit fenetre & budget pres de E=0!
+    strat_darwin = SelecteurDarwinien.choisir(state, rng)
+    start_col = list(st.col)
+    if strat_darwin == "retro_lignee" and sc.get("stagnation", 0) >= 3:
+        anc = retro_naviguer_ancetre(sc, pieges, k, rng)
+        if anc is not None:
+            start_col = anc
+
+    best_local_E, best_local_col = turbo_schur_6cores(
+        start_col, N, k, weak=0, iters_per_core=400000, rng=rng, pieges=pieges, succes=succes
+    )
+    sc["pieges"] = pieges
+    sc["succes"] = succes
+    nb_pieges = sum(1 for v in pieges if v > 0)
+    lucifer_tag = f"V23:{strat_darwin}({nb_pieges}p)"
+
+    # Operateurs Etage 5 pilotes par Darwin : MaxSAT RC2 (BFS bloqueurs + ordre d'en haut) ou Deduction Fractale!
     lns_note = ""
     if 0 < best_local_E <= 30:
         st_b = SchurBitmaskState(N, k, col=best_local_col)
         conf_pos = [x for x in range(1, N + 1) if st_b.conflicts_for(x, st_b.col[x]) > 0]
-        if len(conf_pos) <= 75:
+        if strat_darwin == "maxsat_rc2_bfs" and conf_pos:
+            rc_res = chirurgie_maxsat_rc2(best_local_col, k, weak=False, conf_nodes=conf_pos[:8], win_size=44)
+            if rc_res is not None:
+                _cost, new_c = rc_res
+                _, new_e = verifier_partition_schur(new_c, k)
+                if new_e < best_local_E:
+                    best_local_E = new_e
+                    best_local_col = new_c
+                    lns_note = f" + RC2_MaxSAT->{new_e}!"
+                else:
+                    lns_note = " + RC2_BFS"
+        elif strat_darwin == "deduction_fractale" and conf_pos:
+            ray = deduction_fractale_unsat(best_local_col, k, weak=False, x_target=rng.choice(conf_pos), pieges=pieges, rng=rng)
+            lns_note = f" + Fractale(-{ray}br)"
+        elif len(conf_pos) <= 75:
             win_size = rng.choice([65, 85, 110]) if best_local_E <= 18 else 65
             budget = 120000 if best_local_E <= 15 else 50000
             pool = list(conf_pos)
@@ -290,15 +327,19 @@ def step_schur_s6(state: Dict[str, Any], rng: random.Random) -> Tuple[str, str, 
             else:
                 lns_note = f" + LNS({len(pool)}v) UNSAT/lim"
 
-    # Mise a jour etat global
+    # Recompense Darwinienne + Heritage des Reussites (mitose_succes) + Pile ancestrale TH115
+    SelecteurDarwinien.recompenser(state, strat_darwin, best_local_E - sc["best_E"])
     improved = best_local_E < sc["best_E"]
     if improved:
         sc["best_E"] = best_local_E
         sc["col"] = best_local_col
         sc["stagnation"] = 0
+        enregistrer_ancetre(sc, best_local_col, best_local_E)
+        st_win = SchurBitmaskState(N, k, col=best_local_col)
+        cset = {x for x in range(1, N + 1) if st_win.conflicts_for(x, st_win.col[x]) > 0}
+        maj_memoire_succes(best_local_col, succes, N, k, cset)
     else:
         sc["stagnation"] = sc.get("stagnation", 0) + 1
-        # Garder la meilleure vallee connue si le kick a degrade
         if best_local_E <= sc["best_E"] + 3:
             sc["col"] = best_local_col
 
@@ -753,6 +794,7 @@ def main() -> None:
         ("vdw_4_3", lambda st, r: step_vdw_open(st, r)),
         ("ramsey_4_6", lambda st, r: step_ramsey_4_6(st, r)),
         ("mols_10", lambda st, r: step_mols10(st, r)),
+        ("conway_99", lambda st, r: step_conway99_open(st, r, save_discovery)),
     ] + [(k, (lambda f: (lambda st, r: f(st, r, save_discovery)))(fn)) for k, fn in (FRONTIERES_EXT + EXPLORATEURS_OUVERTS + CHANTIERS_UTILES)]
 
     bag: List[int] = []

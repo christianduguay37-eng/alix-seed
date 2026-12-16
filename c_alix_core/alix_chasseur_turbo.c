@@ -198,15 +198,12 @@ EXPORT int c_schur_sa(int *col, int N, int k, int iters, uint64_t seed, int weak
 }
 
 /* ============================================================================
- * 1B. MITOSE AVEC MEMOIRE DE LIGNEE (Idee Christian Duguay + TH116/TH118)
- *     pieges[x * k + c] : memoire heritee des pieges rayes par les ancetres.
- *     - Si pieges[x*k+c] == 255 : branche rayee par Deduction Fractale (UNSAT)!
- *     - Si un agent stagne pendant `patience` pas : il raye les coups (x, col[x])
- *       des positions en conflit dans `pieges` pour que ses descendants ne
- *       rejouent PLUS ces erreurs, et utilise une penalite locale TH118!
+ * 1B. MITOSE AVEC MEMOIRE DE LIGNEE + SUCCES (Christian Duguay + TH116/TH118)
+ *     - pieges[x * k + c] : pieges rayes par les ancetres (255 = raye UNSAT!)
+ *     - succes[x * k + c] : memoire des blocs gagnants (mitose_succes.py!)
  * ============================================================================ */
 EXPORT int c_schur_mitose_lignee(
-    int *col, uint8_t *pieges, int N, int k, int iters, uint64_t seed, int weak, int patience
+    int *col, uint8_t *pieges, const uint8_t *succes, int N, int k, int iters, uint64_t seed, int weak, int patience
 ) {
     if (N > SCHUR_MAXN || k > 8) return -1;
     uint64_t M[8][SCHUR_WORDS];
@@ -247,8 +244,9 @@ EXPORT int c_schur_mitose_lignee(
             uint8_t pen = pieges[x * k + g];
             if (pen == 255) continue; /* Raye definitivement par Deduction Fractale! */
             int d = schur_conf_for(M, R, N, x, g, weak) - c_old;
-            /* Penalite stigmergique TH118 strictement locale : evite les pieges connus */
-            double sc = (double)d + 0.35 * (double)pen;
+            double bon = succes ? (0.08 * (double)succes[x * k + g]) : 0.0;
+            /* Penalite stigmergique TH118 - Bonus heritage des reussites (mitose_succes) */
+            double sc = (double)d + 0.35 * (double)pen - bon;
             if (sc < best_score || (fabs(sc - best_score) < 1e-9 && (rng_next(&rs) & 1))) {
                 best_score = sc;
                 best_c = g;
@@ -669,4 +667,106 @@ EXPORT int c_ising_sa(int *spins, const int *J_h, const int *J_v, int L, int ite
     memcpy(spins, best_sp, (size_t)N * sizeof(int));
     free(best_sp);
     return best_E;
+}
+
+/* ============================================================================
+ * 7. PROBLEME DES 99 SOMMETS DE CONWAY — SRG(99, 14, 1, 2) (Prix 1 000 $, 1971)
+ *    Bitmasks 128-bit (lo: 0..63, hi: 64..98) + POPCNT materiel 1 cycle!
+ *    Energie exacte = somme |deg(i)-14| + somme_{i<j} |communs(i,j) - cible|
+ *    ou cible = 1 si (i,j) est une arete, 2 sinon. E == 0 <=> CONWAY 99 RESOLU!
+ * ============================================================================ */
+static inline int conway_bit(const uint64_t *lo, const uint64_t *hi, int u, int v) {
+    return (v < 64) ? (int)((lo[u] >> v) & 1ULL) : (int)((hi[u] >> (v - 64)) & 1ULL);
+}
+
+static inline void conway_flip(uint64_t *lo, uint64_t *hi, int u, int v) {
+    if (v < 64) lo[u] ^= (1ULL << v); else hi[u] ^= (1ULL << (v - 64));
+    if (u < 64) lo[v] ^= (1ULL << u); else hi[v] ^= (1ULL << (u - 64));
+}
+
+static int conway99_energy(const uint64_t *lo, const uint64_t *hi) {
+    int e = 0;
+    for (int i = 0; i < 99; i++) {
+        int deg = popcnt64(lo[i]) + popcnt64(hi[i]);
+        int dd = deg - 14;
+        e += (dd < 0 ? -dd : dd) * 4;
+    }
+    for (int i = 0; i < 99; i++) {
+        uint64_t li = lo[i], hi_i = hi[i];
+        for (int j = i + 1; j < 99; j++) {
+            int cn = popcnt64(li & lo[j]) + popcnt64(hi_i & hi[j]);
+            int adj = (j < 64) ? (int)((li >> j) & 1ULL) : (int)((hi_i >> (j - 64)) & 1ULL);
+            int target = adj ? 1 : 2;
+            int diff = cn - target;
+            e += (diff < 0 ? -diff : diff);
+        }
+    }
+    return e;
+}
+
+EXPORT int c_conway99_sa(uint64_t *lo, uint64_t *hi, int iters, uint64_t seed) {
+    int cur_E = conway99_energy(lo, hi);
+    int best_E = cur_E;
+    uint64_t best_lo[99], best_hi[99];
+    memcpy(best_lo, lo, 99 * sizeof(uint64_t));
+    memcpy(best_hi, hi, 99 * sizeof(uint64_t));
+
+    uint64_t rs = seed ? seed : 19710099ULL;
+    double temp = 4.0;
+    double decay = pow(0.15 / 4.0, 1.0 / (double)(iters > 1 ? iters : 1));
+
+    for (int it = 0; it < iters; it++) {
+        if (cur_E == 0) break;
+        int u = (int)(rng_next(&rs) % 99ULL);
+        int v = (int)(rng_next(&rs) % 98ULL);
+        if (v >= u) v++;
+
+        /* Delta d'energie incremental rapide en O(99) au lieu de O(99^2) ! */
+        int old_adj = conway_bit(lo, hi, u, v);
+        int du_old = popcnt64(lo[u]) + popcnt64(hi[u]);
+        int dv_old = popcnt64(lo[v]) + popcnt64(hi[v]);
+        int du_new = du_old + (old_adj ? -1 : 1);
+        int dv_new = dv_old + (old_adj ? -1 : 1);
+
+        int delta = (abs(du_new - 14) - abs(du_old - 14)) * 4
+                  + (abs(dv_new - 14) - abs(dv_old - 14)) * 4;
+
+        /* Paire (u, v) elle-meme : cible change entre 1 et 2 */
+        int cn_uv = popcnt64(lo[u] & lo[v]) + popcnt64(hi[u] & hi[v]);
+        delta += abs(cn_uv - (old_adj ? 2 : 1)) - abs(cn_uv - (old_adj ? 1 : 2));
+
+        /* Paires (u, w) pour w voisin de v (sauf u, v) et (v, w) pour w voisin de u */
+        int d_cn = old_adj ? -1 : 1;
+        uint64_t lv = lo[v], hv = hi[v], lu = lo[u], hu = hi[u];
+        for (int w = 0; w < 99; w++) {
+            if (w == u || w == v) continue;
+            int wv = (w < 64) ? (int)((lv >> w) & 1ULL) : (int)((hv >> (w - 64)) & 1ULL);
+            int wu = (w < 64) ? (int)((lu >> w) & 1ULL) : (int)((hu >> (w - 64)) & 1ULL);
+            if (wv) {
+                int cn_uw = popcnt64(lu & lo[w]) + popcnt64(hu & hi[w]);
+                int t_uw = wu ? 1 : 2;
+                delta += abs(cn_uw + d_cn - t_uw) - abs(cn_uw - t_uw);
+            }
+            if (wu) {
+                int cn_vw = popcnt64(lv & lo[w]) + popcnt64(hv & hi[w]);
+                int t_vw = wv ? 1 : 2;
+                delta += abs(cn_vw + d_cn - t_vw) - abs(cn_vw - t_vw);
+            }
+        }
+
+        if (delta <= 0 || rng_double(&rs) < exp(-(double)delta / temp)) {
+            conway_flip(lo, hi, u, v);
+            cur_E += delta;
+            if (cur_E < best_E) {
+                best_E = cur_E;
+                memcpy(best_lo, lo, 99 * sizeof(uint64_t));
+                memcpy(best_hi, hi, 99 * sizeof(uint64_t));
+            }
+        }
+        temp *= decay;
+    }
+
+    memcpy(lo, best_lo, 99 * sizeof(uint64_t));
+    memcpy(hi, best_hi, 99 * sizeof(uint64_t));
+    return conway99_energy(lo, hi);
 }
