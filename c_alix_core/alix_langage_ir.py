@@ -415,9 +415,22 @@ def solve_equations_universelles(faits: Dict[str, Any], objectif: Dict[str, Any]
         raw_eqs = [raw_eqs]
     raw_expr = faits.get("expr_eval") or faits.get("expression")
     valeurs = faits.get("valeurs") or {}
-    all_text = " ".join([str(e) for e in raw_eqs] + ([str(raw_expr)] if raw_expr else []) + list(map(str, valeurs.keys())))
+
+    def _rewrite_log_base(txt: str) -> str:
+        # Convertit log_2(x) / log_10(y+1) en log(x, 2) / log(y+1, 10)
+        return re.sub(r"\blog_(\d+(?:\.\d+)?)\s*\(([^()]+)\)", r"log(\2, \1)", txt)
+
+    raw_eqs = [_rewrite_log_base(str(e)) for e in raw_eqs]
+    if raw_expr is not None:
+        raw_expr = _rewrite_log_base(str(raw_expr))
+
+    all_text = " ".join(raw_eqs + ([raw_expr] if raw_expr else []) + list(map(str, valeurs.keys())))
+    if isinstance(cible, str) and cible not in ("all", "none", ""):
+        all_text += " " + _rewrite_log_base(cible)
     for tok in set(re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", all_text)):
         if tok not in safe_funcs and tok != "base":
+            if (objectif.get("positif") or faits.get("positif")) and not pos_names:
+                pos_names.add(tok)
             _get_sym(tok)
     if isinstance(cible, str) and cible not in ("all", "none", "") and re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", cible):
         _get_sym(cible)
@@ -508,17 +521,57 @@ def solve_equations_universelles(faits: Dict[str, Any], objectif: Dict[str, Any]
         vs = sp.simplify(val)
         return int(vs) if getattr(vs, "is_integer", False) and vs.is_number else str(vs)
 
+    def _agg(vals_sym: List[sp.Expr]) -> Any:
+        otype = str(objectif.get("type") or "resoudre").lower()
+        if otype in ("somme", "sum"):
+            return _fmt(sum(vals_sym, sp.Integer(0)))
+        if otype in ("produit", "product"):
+            p = sp.Integer(1)
+            for v in vals_sym:
+                p *= v
+            return _fmt(p)
+        if otype in ("compter", "count"):
+            return len(vals_sym)
+        if otype == "min":
+            return _fmt(min(vals_sym, key=lambda z: float(z.evalf())))
+        if otype == "max":
+            return _fmt(max(vals_sym, key=lambda z: float(z.evalf())))
+        fmtd = [_fmt(v) for v in vals_sym]
+        return fmtd[0] if len(fmtd) == 1 else fmtd
+
     if isinstance(cible, str) and cible in sym_cache:
-        extracted = []
+        extracted_sym: List[sp.Expr] = []
+        seen_fmt = set()
         for s in sols:
             for k, v in s.items():
                 if k.name == cible:
                     fv = _fmt(v)
-                    if fv not in extracted:
-                        extracted.append(fv)
-        if extracted:
-            proof.append(f"Solution exacte {cible} = {extracted[0] if len(extracted)==1 else extracted}")
-            return {"ok": True, "result": extracted[0] if len(extracted) == 1 else extracted, "solutions": extracted, "proof": proof}
+                    if fv not in seen_fmt:
+                        seen_fmt.add(fv)
+                        extracted_sym.append(sp.simplify(v))
+        if extracted_sym:
+            agg_res = _agg(extracted_sym)
+            proof.append(f"Solution exacte ({objectif.get('type', 'resoudre')}) {cible} = {agg_res}")
+            return {"ok": True, "result": agg_res, "solutions": [_fmt(v) for v in extracted_sym], "proof": proof}
+
+    # Cible composée (ex: "x + y", "a * b")
+    if isinstance(cible, str) and cible not in ("all", "none", "") and cible not in sym_cache:
+        try:
+            cible_expr = _p(_rewrite_log_base(cible))
+            extracted_sym = []
+            seen_fmt = set()
+            for s in sols:
+                val_c = sp.simplify(cible_expr.subs(s))
+                fv = _fmt(val_c)
+                if fv not in seen_fmt:
+                    seen_fmt.add(fv)
+                    extracted_sym.append(val_c)
+            if extracted_sym:
+                agg_res = _agg(extracted_sym)
+                proof.append(f"Evaluation cible ({cible}) = {agg_res}")
+                return {"ok": True, "result": agg_res, "solutions": [_fmt(v) for v in extracted_sym], "proof": proof}
+        except Exception:
+            pass
 
     if isinstance(cible, list):
         want = {str(c) for c in cible}
