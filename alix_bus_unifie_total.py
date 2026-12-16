@@ -347,19 +347,27 @@ class AlixBusUnifieTotal:
                         "raw": {"balanced": bal, "left": dict(pl[0]), "right": dict(pr[0])},
                     }
 
-        # D. Préfixe `lmh:` / `modal:` / `temporel:` / `epistemique:` -> Suite LMH v2/v3 complète
+        # D. Préfixe `lmh:` / `modal:` / `temporel:` / `epistemique:` -> Suite LMH v2/v3 complète (Décodeur D + Compilateur C + T1-T7)
         if re.match(r"^(?:lmh|modal|temporel|epistemique)\s*:", ql):
             body = q.split(":", 1)[1].strip()
             mod = self.get_module("compilateur_lmh_qc")
+            dec = mod.DecodeurQuebecoisLMH()
             comp = mod.CompilateurLMHQuebecois()
-            res = comp.compiler(body) if hasattr(comp, "compiler") else str(body)
+            try:
+                ast_phi = dec.decoder(body)
+                recomp = comp.compiler(ast_phi, fidele=True)
+                res_txt = f"AST={ast_phi} | Fidèle C(D(x))=`{recomp}`"
+                st_lmh = "VALIDE"
+            except Exception as exc:
+                res_txt = f"Hors grammaire R1-R11 ({exc})"
+                st_lmh = "PARTIEL"
             return {
                 "mode": "BUS_LMH_COMPLET",
-                "status": "VALIDE",
+                "status": st_lmh,
                 "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
                 "tokens_used": 0,
-                "answer": f"📐 [LMH v2/v3] `{body}` -> {res}",
-                "raw": {"entree": body, "compile": str(res)},
+                "answer": f"📐 [LMH v2/v3 Ring-0] {res_txt}",
+                "raw": {"entree": body, "resultat": res_txt},
             }
 
         # E. Préfixe `abduction:` ou `pourquoi:` -> MoteurDeductifCausal v10 (32 012 faits BackendSQLite!)
