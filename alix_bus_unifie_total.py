@@ -128,6 +128,7 @@ BASES_SAVOIR = {
 
 MODELES_OV: Dict[str, Path] = {
     "phi4_mini_npu": OV_DIR / "Phi-4-mini-instruct-int4-gq-ov" / "openvino_model.xml",
+    "qwen25_3b_int8_base": OV_DIR / "Qwen2.5-3B-Instruct-int8-ov-base" / "openvino_model.xml",
 }
 
 

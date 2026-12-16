@@ -249,6 +249,82 @@ def valider_trame_v2(trame: Any) -> Tuple[bool, List[str]]:
 # ==============================================================================
 # 4. SIGNATURE SHA-256 KSIL & CONSTRUCTEURS DÉTERMINISTES (TENSEUR 9D / PACKET)
 # ==============================================================================
+def normaliser_trame_v2_runtime(trame: Dict[str, Any]) -> Tuple[Dict[str, Any], List[str]]:
+    """
+    Assainit UNIQUEMENT les métadonnées de routage auxiliaires (shards, bases, echelle, reg, etc.)
+    lorsque le modèle quantifié INT8 émet un alias proche (ex: base listée dans shards, 'E1_CRISTAL').
+    Ne modifie JAMAIS `ir.dom`, `ir.faits` ni `ir.obj` (zéro triche sur le raisonnement!).
+    Retourne (trame_propre, liste_avertissements).
+    """
+    warns: List[str] = []
+    if not isinstance(trame, dict):
+        return trame, warns
+    k = trame.get("kairos")
+    if isinstance(k, dict):
+        if k.get("reg") not in KAIROS_REGISTRES:
+            warns.append(f"reg:{k.get('reg')}->COURANT"); k["reg"] = "COURANT"
+        if k.get("mode") not in STRIC_MODES:
+            warns.append(f"mode:{k.get('mode')}->STANDARD"); k["mode"] = "STANDARD"
+        if k.get("echelle") not in ECHELLES_TEMPORALES:
+            raw_e = str(k.get("echelle", "")).upper()
+            mapped = next((e for e in ECHELLES_TEMPORALES if raw_e.split("_")[-1] in e or e.startswith(raw_e[:3])), "E3_HUMAIN")
+            if "CRISTAL" in raw_e: mapped = "E2_CRISTAL_ALIX"
+            elif "QUANTUM" in raw_e: mapped = "E1_QUANTUM_BIO"
+            elif "LEVIN" in raw_e: mapped = "E4A_LEVIN_MORPHOGENESE"
+            elif "MYCEL" in raw_e or "ADAM" in raw_e: mapped = "E4B_ADAMATZKY_MYCELIUM"
+            warns.append(f"echelle:{k.get('echelle')}->{mapped}"); k["echelle"] = mapped
+        if k.get("mc") not in MODE_CHRISTIAN_POLARITES:
+            warns.append(f"mc:{k.get('mc')}->EQUILIBRE"); k["mc"] = "EQUILIBRE"
+        if k.get("cle") not in CLES_AILEES:
+            warns.append(f"cle:{k.get('cle')}->EQUILIBRE"); k["cle"] = "EQUILIBRE"
+        if isinstance(k.get("sil"), list):
+            clean_sil = [s for s in k["sil"] if s in KAIROS_SILHOUETTES]
+            k["sil"] = clean_sil or ["◇"]
+        if isinstance(k.get("stric"), list):
+            k["stric"] = [s for s in k["stric"] if s in STRIC_OPERATEURS]
+    ks = trame.get("ksil")
+    if isinstance(ks, dict):
+        if ks.get("puce") not in KSIL_PUCES:
+            warns.append(f"puce:{ks.get('puce')}->CPU_AVX2_SRE"); ks["puce"] = "CPU_AVX2_SRE"
+        if ks.get("intent") not in KSIL_INTENTIONS:
+            ks["intent"] = "LOGIC_AUDIT"
+        if isinstance(ks.get("ops"), list):
+            ks["ops"] = [o for o in ks["ops"] if o in PANTHEON_OPCODES] or ["OP_THOT"]
+        if isinstance(ks.get("ancres"), list):
+            clean_a = []
+            for a in ks["ancres"]:
+                if isinstance(a, dict) and a.get("s"):
+                    r_val = a.get("r", "IMPLIQUE")
+                    if r_val not in KSIL_ATOMES_CSR:
+                        warns.append(f"ancre.r:{r_val}->IMPLIQUE"); r_val = "IMPLIQUE"
+                    clean_a.append({"s": str(a["s"]), "r": r_val, "d": str(a.get("d", ""))})
+            ks["ancres"] = clean_a
+        raw_shards = ks.get("shards") if isinstance(ks.get("shards"), list) else []
+        raw_bases = ks.get("bases") if isinstance(ks.get("bases"), list) else []
+        clean_shards, clean_bases = [], []
+        for s in raw_shards:
+            if s in SHARDS_MMAP_V4:
+                clean_shards.append(s)
+            elif s in BASES_SQLITE:
+                warns.append(f"shard->base:{s}"); clean_bases.append(s)
+            else:
+                warns.append(f"drop_shard:{s}")
+        for b in raw_bases:
+            if b in BASES_SQLITE and b not in clean_bases:
+                clean_bases.append(b)
+            elif b in SHARDS_MMAP_V4 and b not in clean_shards:
+                warns.append(f"base->shard:{b}"); clean_shards.append(b)
+            else:
+                warns.append(f"drop_base:{b}")
+        ks["shards"] = clean_shards
+        ks["bases"] = clean_bases
+        if ks.get("couche") not in COUCHES_ECO:
+            ks["couche"] = "ONTO"
+        if ks.get("horizon") not in HORIZONS_ECO:
+            ks["horizon"] = "COURT"
+    return trame, warns
+
+
 def signature_trame_ksil(trame: Dict[str, Any]) -> str:
     canon = json.dumps(trame.get("ir", {}), sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(canon.encode("utf-8")).hexdigest()
