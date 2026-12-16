@@ -257,9 +257,14 @@ def step_schur_s6(state: Dict[str, Any], rng: random.Random) -> Tuple[str, str, 
                 col2[N - x] = col2[x]
             st = SchurBitmaskState(N, k, col=col2)
 
-    # 6 COEURS C99 AVX2/POPCNT PARALLELES (2 400 000 iterations/cycle!)
-    best_local_E, best_local_col = turbo_schur_6cores(st.col, N, k, weak=0, iters_per_core=400000, rng=rng)
-    lucifer_tag = "C99_6coeurs_chiral"
+    # 6 COEURS C99 AVX2/POPCNT PARALLELES + MITOSE MEMOIRE DE LIGNEE (TH116/TH118)!
+    pieges = sc.get("pieges")
+    if not pieges or len(pieges) != (N + 1) * k:
+        pieges = [0] * ((N + 1) * k)
+    best_local_E, best_local_col = turbo_schur_6cores(st.col, N, k, weak=0, iters_per_core=400000, rng=rng, pieges=pieges)
+    sc["pieges"] = pieges
+    nb_pieges = sum(1 for v in pieges if v > 0)
+    lucifer_tag = f"C99_mitose_lignee({nb_pieges}p)"
 
     # Chirurgie LNS CaDiCaL 1.9.5 sans plafond fixe : elargit fenetre & budget pres de E=0!
     lns_note = ""

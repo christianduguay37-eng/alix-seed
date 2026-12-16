@@ -305,8 +305,13 @@ def step_weak_schur_6(state: Dict[str, Any], rng: random.Random, save_disc: Call
     init_E = cur_E
     best_E, best_col = cur_E, list(col)
 
-    mode = "C99_6coeurs_ws6"
-    best_E, best_col = turbo_schur_6cores(col, N, k, weak=1, iters_per_core=400000, rng=rng)
+    pieges = ws.get("pieges")
+    if not pieges or len(pieges) != (N + 1) * k:
+        pieges = [0] * ((N + 1) * k)
+    best_E, best_col = turbo_schur_6cores(col, N, k, weak=1, iters_per_core=400000, rng=rng, pieges=pieges)
+    ws["pieges"] = pieges
+    nb_pieges = sum(1 for v in pieges if v > 0)
+    mode = f"C99_mitose_ws6({nb_pieges}p)"
     if 0 < best_E <= 25:
         res_lns = belier_weak_schur_lns(best_col, k, rng, win_size=105, conf_budget=60000)
         if res_lns is not None:

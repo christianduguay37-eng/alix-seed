@@ -198,6 +198,118 @@ EXPORT int c_schur_sa(int *col, int N, int k, int iters, uint64_t seed, int weak
 }
 
 /* ============================================================================
+ * 1B. MITOSE AVEC MEMOIRE DE LIGNEE (Idee Christian Duguay + TH116/TH118)
+ *     pieges[x * k + c] : memoire heritee des pieges rayes par les ancetres.
+ *     - Si pieges[x*k+c] == 255 : branche rayee par Deduction Fractale (UNSAT)!
+ *     - Si un agent stagne pendant `patience` pas : il raye les coups (x, col[x])
+ *       des positions en conflit dans `pieges` pour que ses descendants ne
+ *       rejouent PLUS ces erreurs, et utilise une penalite locale TH118!
+ * ============================================================================ */
+EXPORT int c_schur_mitose_lignee(
+    int *col, uint8_t *pieges, int N, int k, int iters, uint64_t seed, int weak, int patience
+) {
+    if (N > SCHUR_MAXN || k > 8) return -1;
+    uint64_t M[8][SCHUR_WORDS];
+    uint64_t R[8][SCHUR_WORDS];
+    memset(M, 0, sizeof(M));
+    memset(R, 0, sizeof(R));
+    for (int x = 1; x <= N; x++) {
+        int g = col[x];
+        bs_set(M[g], x);
+        bs_set(R[g], N - x);
+    }
+
+    int cur_E = schur_total_conflicts(col, M, R, N, weak);
+    int best_E = cur_E;
+    int best_col[SCHUR_MAXN + 2];
+    memcpy(best_col, col, (size_t)(N + 1) * sizeof(int));
+
+    uint64_t rs = seed ? seed : 20261118ULL;
+    int since_best = 0;
+    double temp = 0.60;
+    double decay = pow(0.04 / 0.60, 1.0 / (double)(iters > 1 ? iters : 1));
+
+    for (int it = 0; it < iters; it++) {
+        if (cur_E == 0) break;
+        int x = (int)(rng_next(&rs) % (uint64_t)N) + 1;
+        int oc = col[x];
+        int c_old = schur_conf_for(M, R, N, x, oc, weak);
+        if (c_old == 0 && (rng_next(&rs) & 7) != 0) {
+            temp *= decay;
+            continue;
+        }
+
+        int best_c = oc;
+        double best_score = 1e18;
+        int best_d = 0;
+        for (int g = 0; g < k; g++) {
+            if (g == oc) continue;
+            uint8_t pen = pieges[x * k + g];
+            if (pen == 255) continue; /* Raye definitivement par Deduction Fractale! */
+            int d = schur_conf_for(M, R, N, x, g, weak) - c_old;
+            /* Penalite stigmergique TH118 strictement locale : evite les pieges connus */
+            double sc = (double)d + 0.35 * (double)pen;
+            if (sc < best_score || (fabs(sc - best_score) < 1e-9 && (rng_next(&rs) & 1))) {
+                best_score = sc;
+                best_c = g;
+                best_d = d;
+            }
+        }
+
+        if (best_c != oc && (best_score <= 0.0 || rng_double(&rs) < exp(-best_score / temp))) {
+            bs_clr(M[oc], x); bs_clr(R[oc], N - x);
+            bs_set(M[best_c], x); bs_set(R[best_c], N - x);
+            col[x] = best_c;
+            cur_E += best_d;
+            if (cur_E < best_E) {
+                best_E = cur_E;
+                memcpy(best_col, col, (size_t)(N + 1) * sizeof(int));
+                since_best = 0;
+            } else {
+                since_best++;
+            }
+        } else {
+            since_best++;
+        }
+
+        /* Apprentissage d'erreur TH116/TH118 : si bloque pendant `patience` pas,
+         * rayer les coups responsables des conflits courants dans la memoire de lignee! */
+        if (since_best >= patience) {
+            since_best = 0;
+            for (int pos = 1; pos <= N; pos++) {
+                int cp = col[pos];
+                if (schur_conf_for(M, R, N, pos, cp, weak) > 0) {
+                    if (pieges[pos * k + cp] < 20) {
+                        pieges[pos * k + cp]++;
+                    }
+                    /* Secousse chirurgicale : forcer la sortie du piege vers une couleur moins penalisee */
+                    int alt_c = cp;
+                    uint8_t min_p = 255;
+                    for (int g = 0; g < k; g++) {
+                        if (g == cp) continue;
+                        if (pieges[pos * k + g] < min_p) {
+                            min_p = pieges[pos * k + g];
+                            alt_c = g;
+                        }
+                    }
+                    if (alt_c != cp) {
+                        int d_alt = schur_conf_for(M, R, N, pos, alt_c, weak) - schur_conf_for(M, R, N, pos, cp, weak);
+                        bs_clr(M[cp], pos); bs_clr(R[cp], N - pos);
+                        bs_set(M[alt_c], pos); bs_set(R[alt_c], N - pos);
+                        col[pos] = alt_c;
+                        cur_E += d_alt;
+                    }
+                }
+            }
+        }
+        temp *= decay;
+    }
+
+    memcpy(col, best_col, (size_t)(N + 1) * sizeof(int));
+    return best_E;
+}
+
+/* ============================================================================
  * 2. VAN DER WAERDEN W(k_ap, r_col) — C99 natif
  * ============================================================================ */
 static int vdw_pos_conf(const int *col, int N, int k_ap, int idx, int color) {

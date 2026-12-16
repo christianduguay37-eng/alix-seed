@@ -22,6 +22,12 @@ _DLL.c_schur_sa.argtypes = [
 ]
 _DLL.c_schur_sa.restype = ctypes.c_int
 
+_DLL.c_schur_mitose_lignee.argtypes = [
+    ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_uint8),
+    ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_int, ctypes.c_int,
+]
+_DLL.c_schur_mitose_lignee.restype = ctypes.c_int
+
 _DLL.c_vdw_sa.argtypes = [
     ctypes.POINTER(ctypes.c_int), ctypes.c_int, ctypes.c_int,
     ctypes.c_int, ctypes.c_int, ctypes.c_uint64,
@@ -55,14 +61,34 @@ N_WORKERS = 6
 _POOL = ThreadPoolExecutor(max_workers=N_WORKERS)
 
 
-def turbo_schur_6cores(col: List[int], N: int, k: int, weak: int = 0, iters_per_core: int = 350000, rng: random.Random | None = None) -> Tuple[int, List[int]]:
-    """6 coeurs C99 paralleles avec temperatures echelonnees + perturbations chirales sur 4 repliques."""
+def turbo_schur_6cores(
+    col: List[int], N: int, k: int, weak: int = 0, iters_per_core: int = 350000,
+    rng: random.Random | None = None, pieges: List[int] | None = None,
+) -> Tuple[int, List[int]]:
+    """
+    6 coeurs C99 paralleles combinant :
+      - Coeurs 0, 1 : Mitose avec MEMOIRE DE LIGNEE (Christian Duguay + TH116/TH118)
+                      -> apprend des erreurs et raye les pieges pour les descendants!
+      - Coeurs 2, 3 : Chiralite miroir gauche/droite + croisement enantiomere
+      - Coeurs 4, 5 : Rupture vitreuse 35% + Big Bang neuf (100% vierge)
+    Met a jour `pieges` en place si fourni (heritage inter-generations!).
+    """
     r = rng or random.Random()
     temps = [(0.45, 0.03), (0.60, 0.03), (0.80, 0.04), (1.05, 0.04), (1.35, 0.05), (0.55, 0.02)]
+    sz_p = (N + 1) * k
+    base_pieges = pieges if (pieges is not None and len(pieges) == sz_p) else [0] * sz_p
 
-    def _worker(wid: int) -> Tuple[int, List[int]]:
+    def _worker(wid: int) -> Tuple[int, List[int], List[int] | None]:
         local_col = list(col)
-        # Diversification chirale / kick sur les coeurs 2..5 pour explorer 6 vallees en meme temps!
+        seed = r.getrandbits(63) | 1
+        if wid in (0, 1):
+            # MITOSE AVEC MEMOIRE DE LIGNEE (TH116/TH118) : herite des pieges des ancetres!
+            p_arr = (ctypes.c_uint8 * sz_p)(*base_pieges)
+            arr = (ctypes.c_int * (N + 1))(*local_col)
+            patience = 8000 if wid == 0 else 15000
+            e = _DLL.c_schur_mitose_lignee(arr, p_arr, N, k, iters_per_core, seed, weak, patience)
+            return e, [arr[i] for i in range(N + 1)], [int(p_arr[i]) for i in range(sz_p)]
+
         if wid == 2:
             # Brisure chirale miroir gauche/droite
             piv = r.randint(N // 3, (2 * N) // 3)
@@ -84,14 +110,26 @@ def turbo_schur_6cores(col: List[int], N: int, k: int, weak: int = 0, iters_per_
             local_col = [0] + [r.randrange(k) for _ in range(N)]
 
         arr = (ctypes.c_int * (N + 1))(*local_col)
-        seed = r.getrandbits(63) | 1
         t0, t1 = temps[wid]
         e = _DLL.c_schur_sa(arr, N, k, iters_per_core, seed, weak, t0, t1)
-        return e, [arr[i] for i in range(N + 1)]
+        return e, [arr[i] for i in range(N + 1)], None
 
     results = list(_POOL.map(_worker, range(N_WORKERS)))
+    # Fusionner la memoire de lignee apprise par les descendants 0 et 1 (avec evaporation douce TH118)
+    if pieges is not None and len(pieges) == sz_p:
+        for _, _, p_out in results:
+            if p_out is not None:
+                for i in range(sz_p):
+                    if pieges[i] != 255 and p_out[i] > pieges[i]:
+                        pieges[i] = min(20, p_out[i])
+        # Evaporation douce pour ne jamais saturer la grille (regle TH118)
+        if r.random() < 0.25:
+            for i in range(sz_p):
+                if 0 < pieges[i] < 255:
+                    pieges[i] -= 1
+
     results.sort(key=lambda x: x[0])
-    return results[0]
+    return results[0][0], results[0][1]
 
 
 def turbo_vdw_6cores(col: List[int], N: int, k_ap: int, r_col: int, iters_per_core: int = 120000, rng: random.Random | None = None) -> Tuple[int, List[int]]:
