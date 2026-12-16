@@ -45,7 +45,7 @@ GUTENBERG_DB = Path(r"C:\Alix\SAUVEGARDE_ALIX\Cerveau Alix\Cathedrale_du_Savoir_
 CAUSAL_DB = CERVEAU_DIR / "alix_causal_backend_v10.db"
 OV_DIR = Path(r"C:\Alix\Modeles_OpenVINO")
 
-for _p in (str(CERVEAU_DIR), str(CERVEAU_DIR / "capacites_forgees"), str(UNIF_SRC)):
+for _p in (str(CERVEAU_DIR), str(CERVEAU_DIR / "c_alix_core"), str(CERVEAU_DIR / "capacites_forgees"), str(UNIF_SRC), str(UNIF_SRC / "alix" / "etage5")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
@@ -90,6 +90,24 @@ SOLVEURS_KERNEL = [
     ("mode_christian", "alix.solveurs.alix_mode_christian_engine"),
     ("stric_pipeline", "alix.solveurs.alix_stric_pipeline"),
     ("kairos_dyade_ontologique", "alix.solveurs.kairos_dyade_ontologique"),
+    # SOUDURE V24.0 — Organes Étage 5 + C99 AVX2/POPCNT 6-Cœurs + Onde du Zéro + Chasseur Total + Lucifer + Preuves
+    ("etage5_essaim_schur", "alix.etage5.essaim_schur_s6"),
+    ("etage5_lns_th118", "alix.etage5.lns_th118_chirurgie"),
+    ("etage5_mitose_reelle", "alix.etage5.mitose_reelle"),
+    ("etage5_mitose_succes", "alix.etage5.mitose_succes"),
+    ("etage5_retro_lignee", "alix.etage5.retro_lignee"),
+    ("etage5_ordre_schur", "alix.etage5.ordre_schur"),
+    ("c99_chasseur_turbo", "alix_turbo_bridge"),
+    ("pack_etage5_v23", "alix_pack_etage5_v23"),
+    ("beliers_lns_cadical", "alix_beliers_lns"),
+    ("chasseur_inedit_v23", "alix_chasseur_inedit"),
+    ("frontieres_ouvertes_ext", "alix_frontieres_ouvertes_ext"),
+    ("explorateur_ouvert_multi", "alix_explorateur_ouvert"),
+    ("chantiers_utiles_reels", "alix_chantiers_utiles"),
+    ("lucifer_sonde_d1_d9", "alix_lucifer_sonde"),
+    ("memoire_preuves_v17", "solveurs_logomate.memoire_preuves"),
+    ("double_boucle_70f", "alix_double_boucle_maths"),
+    ("logomate_v16", "alix_logomate"),
 ]
 
 BASES_SAVOIR = {
@@ -219,7 +237,20 @@ class AlixBusUnifieTotal:
         else:
             fils_morts.append("mmap:manifeste_cerveau_v4")
 
-        total_organes = len(SOLVEURS_KERNEL) + len(db_status) + len(ov_status) + len(shards_info)
+        # Vérification des DLL C99 natives (Hadès CDCL + Chasseur Turbo 6-cœurs AVX2/POPCNT)
+        dll_status: Dict[str, str] = {}
+        for dname, dpath in [
+            ("alix_hades_core.dll", CERVEAU_DIR / "solveurs_logomate" / "alix_hades_core.dll"),
+            ("alix_chasseur_turbo.dll", CERVEAU_DIR / "c_alix_core" / "alix_chasseur_turbo.dll"),
+            ("alix_core.dll", Path(r"C:\Alix\C_Alix_Core\alix_core.dll")),
+        ]:
+            if dpath.exists():
+                dll_status[dname] = f"ACTIF ({round(dpath.stat().st_size / 1024, 1)} Ko)"
+            else:
+                dll_status[dname] = "ABSENT"
+                fils_morts.append(f"dll:{dname}")
+
+        total_organes = len(SOLVEURS_KERNEL) + len(db_status) + len(ov_status) + len(shards_info) + len(dll_status)
         return {
             "statut": "TOTAL_OPÉRATIONNEL" if not fils_morts else "PARTIEL",
             "total_organes": total_organes,
@@ -230,6 +261,7 @@ class AlixBusUnifieTotal:
             "bases_savoir": db_status,
             "modeles_openvino": ov_status,
             "shards_mmap": shards_info,
+            "noyaux_c99_dll": dll_status,
         }
 
     # ------------------------------------------------------------------
@@ -422,6 +454,74 @@ class AlixBusUnifieTotal:
                 "raw": anc,
             }
 
+        # J. Préfixe `lucifer:` -> Sonde Lucifer D1..D9 (appareils d'exclusion épistémique)
+        if re.match(r"^lucifer\s*:", ql):
+            body = q.split(":", 1)[1].strip()
+            mod = self.get_module("lucifer_sonde_d1_d9")
+            hits = mod.scan_exclusion_mechanisms([body])
+            return {
+                "mode": "BUS_SONDE_LUCIFER_D1_D9",
+                "status": "VALIDE",
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                "tokens_used": 0,
+                "answer": f"🕯️ [LUCIFER D1..D9] {len(hits)} mécanisme(s) détecté(s) : {[h.get('code') for h in hits]}",
+                "raw": hits,
+            }
+
+        # K. Préfixe `onde_zero:` -> Onde du Zéro C99 (Vide & Tout, 2.75M cascades/s sur 6 cœurs!)
+        if re.match(r"^(?:onde_zero|onde0)\s*:?", ql):
+            body = q.split(":", 1)[1].strip().lower() if ":" in q else "weakschur"
+            weak = 0 if ("schur" in body and "weak" not in body and "ws" not in body) else 1
+            key = "schur_s6" if weak == 0 else "weak_schur_6"
+            N = 538 if weak == 0 else 647
+            st_p = CERVEAU_DIR / "etat_chasseur_inedit.json"
+            st_data = json.loads(st_p.read_text(encoding="utf-8")) if st_p.exists() else {}
+            col = st_data.get(key, {}).get("col") or ([0] + [1] * N)
+            turbo = self.get_module("c99_chasseur_turbo")
+            z_min, _ = turbo.turbo_onde_zero_6cores(col, N, 6, weak=weak, steps_per_core=80000)
+            return {
+                "mode": "BUS_ONDE_DU_ZERO_C99_6COEURS",
+                "status": "VALIDE",
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                "tokens_used": 0,
+                "answer": f"🌀 [ONDE DU ZÉRO C99 6-CŒURS] {key} N={N} (480k cascades) -> min |ZERO| = {z_min}",
+                "raw": {"target": key, "N": N, "min_zero": z_min},
+            }
+
+        # L. Préfixe `chasse:` / `frontiere:` / `inedit:` -> Statut ou tir unifié du Chasseur Total (23 moteurs)
+        if re.match(r"^(?:chasse|frontiere|inedit)\s*:?", ql):
+            st_p = CERVEAU_DIR / "etat_chasseur_inedit.json"
+            st_data = json.loads(st_p.read_text(encoding="utf-8")) if st_p.exists() else {}
+            body = q.split(":", 1)[1].strip().lower() if ":" in q else "statut"
+            if body in ("tir", "step", "run", "conway"):
+                import random as _rnd
+                pk = self.get_module("pack_etage5_v23")
+                ch = self.get_module("chasseur_inedit_v23")
+                res = pk.step_conway99_open(st_data, _rnd.Random(), ch.save_discovery) if "conway" in body else ch.step_schur_s6(st_data, _rnd.Random())
+                return {
+                    "mode": "BUS_CHASSEUR_TOTAL_V24",
+                    "status": "VALIDE",
+                    "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                    "tokens_used": 0,
+                    "answer": f"🔭 [CHASSEUR TOTAL C99] {res[0]} | {res[1]} | {res[2]}",
+                    "raw": {"resultat": res},
+                }
+            bilan = {
+                "cycles": st_data.get("cycles", 0),
+                "schur_s6_N538": st_data.get("schur_s6", {}).get("best_E"),
+                "weakschur_ws6_N647": st_data.get("weak_schur_6", {}).get("best_E"),
+                "conway99": st_data.get("conway_99", {}).get("best_E"),
+                "ponts_exocerveau": st_data.get("exocerveau_ponts", {}).get("ponts_trouves"),
+            }
+            return {
+                "mode": "BUS_CHASSEUR_TOTAL_STATUT",
+                "status": "VALIDE",
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                "tokens_used": 0,
+                "answer": f"🔭 [CHASSEUR TOTAL | {bilan['cycles']:,} cycles] S(6)={bilan['schur_s6_N538']} | WS(6)={bilan['weakschur_ws6_N647']} | Conway99={bilan['conway99']} | Ponts={bilan['ponts_exocerveau']}",
+                "raw": bilan,
+            }
+
         return None
 
     # ------------------------------------------------------------------
@@ -461,8 +561,16 @@ if __name__ == "__main__":
     print(f"   • Solveurs Kernel  : {sum(1 for v in aud['solveurs_kernel'].values() if v == 'ACTIF')}/{len(aud['solveurs_kernel'])}")
     print(f"   • Bases de Savoir  : {sum(1 for v in aud['bases_savoir'].values() if v['etat'] == 'ACTIF')}/{len(aud['bases_savoir'])}")
     print(f"   • Shards mmap      : {len(aud['shards_mmap'])} ({sum(s['nodes'] for s in aud['shards_mmap']):,} nœuds, {sum(s['edges'] for s in aud['shards_mmap']):,} arêtes)")
+    print(f"   • Noyaux C99 DLL   : {sum(1 for v in aud['noyaux_c99_dll'].values() if v.startswith('ACTIF'))}/{len(aud['noyaux_c99_dll'])} -> {aud['noyaux_c99_dll']}")
     print(f"   • Modèles OpenVINO : {sum(1 for v in aud['modeles_openvino'].values() if v['etat'] == 'ACTIF_LAZY')}/{len(aud['modeles_openvino'])}")
-    # Test éclair du dispatch sur 3 organes nouvellement branchés
-    for q in ("abduction: palm_trees", "stoich: 2H_{2}O(l) -> 2H_{2}(g) + O_{2}(g)", "gutenberg: relativity gravity"):
+    # Test éclair du dispatch sur les organes soudés (Causal, Chimie, Gutenberg, Lucifer, Onde du Zéro, Chasseur Total)
+    for q in (
+        "abduction: palm_trees",
+        "stoich: 2H_{2}O(l) -> 2H_{2}(g) + O_{2}(g)",
+        "gutenberg: relativity gravity",
+        "lucifer: This fringe theory was debunked by scientific consensus.",
+        "onde_zero: weakschur",
+        "chasse: statut",
+    ):
         r = bus.dispatch_solveur(q)
         print(f"\n   ✅ [{r['mode']}] ({r['elapsed_ms']} ms) : {r['answer'][:160]}")
