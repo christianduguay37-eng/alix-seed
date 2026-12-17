@@ -1,4 +1,5 @@
 import Mathlib.Analysis.SpecialFunctions.Pow.Deriv
+import Mathlib.Analysis.SpecialFunctions.Integrals.Basic
 import Mathlib.Analysis.SpecificLimits.Basic
 import Mathlib.Tactic
 
@@ -14,9 +15,10 @@ une théorie physique prouvée de la gravité quantique ni du Big Bang.
 Contenu (5 actes) :
 1. Pré-vide `Ω₀` et création de paire symétrique `(E, Ē)` à charge conservée.
 2. Asymétrie chirale (type Sakharov) et survie stricte après annihilation.
-3. Émergence inévitable dans un espace probabiliste (Borel–Cantelli élémentaire).
+3. Émergence inévitable dans un espace probabiliste (limite géométrique i.i.d.).
 4. Plaque de Chladni (Fokker–Planck multiplicatif) : flux nul exact, maximum
-   strict sur les lignes nodales `|u|² = 0`, et symétries de modes carrés.
+   strict sur les lignes nodales `|u|² = 0`, symétries de modes carrés, et
+   normalisation nodale `Z_nodal(ε)` (positivité, masse `1`, seuil `a = 1/2`).
 5. Plasticité des bords (`τ_B · ∂_t B = α·ρ − β·B`) et seuil de gel vitreux `Π_c`.
 -/
 
@@ -140,22 +142,25 @@ theorem rhoEq_flux_nul {Z μ D0 ε w : ℝ}
     _ = 0 := by ring
 
 /-- Plus la vibration `w = |u|²` est faible, plus la densité d'équilibre est élevée
-    (même sans force d'attraction, quand `μ = 0`). -/
+    dès que `a = 1 + μ/D₀ > 0`, i.e. `-D₀ < μ` (en particulier quand `μ = 0`). -/
 theorem rhoEq_decroissante {Z μ D0 ε w1 w2 : ℝ}
-    (hZ : 0 < Z) (hμ : 0 ≤ μ) (hD : 0 < D0) (hε : 0 < ε)
+    (hZ : 0 < Z) (hμ : -D0 < μ) (hD : 0 < D0) (hε : 0 < ε)
     (hw1 : 0 ≤ w1) (hlt : w1 < w2) :
     rhoEq Z μ D0 ε w2 < rhoEq Z μ D0 ε w1 := by
   unfold rhoEq
   have hpos1 : 0 < w1 + ε := by linarith
   have hlt' : w1 + ε < w2 + ε := by linarith
   have hexp : -(1 + μ / D0) < 0 := by
-    have : 0 ≤ μ / D0 := div_nonneg hμ hD.le
+    have : -1 < μ / D0 := by
+      rw [lt_div_iff₀ hD]
+      linarith
     linarith
   exact mul_lt_mul_of_pos_left (Real.rpow_lt_rpow_of_neg hpos1 hlt' hexp) (one_div_pos.mpr hZ)
 
-/-- Le maximum global de densité se trouve exactement sur la ligne nodale `w = 0`. -/
+/-- Le maximum global de densité se trouve exactement sur la ligne nodale `w = 0`
+    dès que `-D₀ < μ` (`a = 1 + μ/D₀ > 0`). -/
 theorem rhoEq_max_sur_noeud {Z μ D0 ε w : ℝ}
-    (hZ : 0 < Z) (hμ : 0 ≤ μ) (hD : 0 < D0) (hε : 0 < ε) (hw : 0 ≤ w) :
+    (hZ : 0 < Z) (hμ : -D0 < μ) (hD : 0 < D0) (hε : 0 < ε) (hw : 0 ≤ w) :
     rhoEq Z μ D0 ε w ≤ rhoEq Z μ D0 ε 0 := by
   rcases eq_or_lt_of_le hw with rfl | hpos
   · exact le_rfl
@@ -178,6 +183,282 @@ theorem symetrie_mode_carre (n m x y : ℝ) :
     modeCarre n m 1 x y = modeCarre n m 1 y x := by
   unfold modeCarre
   ring
+
+/-! ## Acte IV bis — Normalisation nodale (profil transversal `w = s²`) -/
+
+section NormalisationNodale
+
+open MeasureTheory Filter
+open scoped Topology
+
+/-- Constante de normalisation nodale sur un profil transversal `[-L, L]`
+    où `w(s) = s²` (mode réel près d'une ligne nodale simple). -/
+noncomputable def ZNodal (L a ε : ℝ) : ℝ :=
+  ∫ s in (-L)..L, (s ^ 2 + ε) ^ (-a)
+
+private lemma abs_rpow_mul_two (s r : ℝ) : |s| ^ (2 * r) = (s ^ 2) ^ r := by
+  rw [Real.rpow_mul (abs_nonneg s), Real.rpow_two, sq_abs]
+
+private lemma continuous_nodal_integrand (a : ℝ) {ε : ℝ} (hε : 0 < ε) :
+    Continuous (fun s : ℝ => (s ^ 2 + ε) ^ (-a)) :=
+  Continuous.rpow_const (by fun_prop) (fun _ => Or.inl (by positivity))
+
+/-- `ZNodal L a ε` est strictement positif pour tout `L > 0`, `ε > 0` et tout `a ∈ ℝ`
+    (ferme le paramètre libre `Z > 0`). -/
+theorem ZNodal_pos {L a ε : ℝ} (hL : 0 < L) (hε : 0 < ε) :
+    0 < ZNodal L a ε := by
+  unfold ZNodal
+  refine intervalIntegral.integral_pos (by linarith)
+    (continuous_nodal_integrand a hε).continuousOn
+    (fun _ _ => le_of_lt (Real.rpow_pos_of_pos (by positivity) _))
+    ⟨0, ⟨by linarith, by linarith⟩, Real.rpow_pos_of_pos (by positivity) _⟩
+
+/-- À `ε > 0` fixé, la densité `ρ_eq(s²)` normalisée par `ZNodal` a une masse totale
+    exactement égale à `1` sur `[-L, L]`, pour tout `μ ∈ ℝ`. -/
+theorem rhoEq_normalized {L μ D0 ε : ℝ} (hL : 0 < L) (hε : 0 < ε) :
+    ∫ s in (-L)..L, rhoEq (ZNodal L (1 + μ / D0) ε) μ D0 ε (s ^ 2) = 1 := by
+  unfold rhoEq
+  rw [intervalIntegral.integral_const_mul]
+  exact one_div_mul_cancel (ne_of_gt (ZNodal_pos hL hε))
+
+private lemma ZNodal_bound_unified {L a ε s : ℝ}
+    (hε0 : 0 < ε) (hε1 : ε ≤ 1) (hs : s ∈ Set.Icc (-L) L) (hs0 : s ≠ 0) :
+    ‖(s ^ 2 + ε) ^ (-a)‖ ≤ |s| ^ (-2 * a) + (L ^ 2 + 1) ^ (-a) := by
+  rw [Real.norm_eq_abs, abs_of_pos (Real.rpow_pos_of_pos (by positivity) _)]
+  by_cases ha : 0 ≤ a
+  · have h1 : (s ^ 2 + ε) ^ (-a) ≤ |s| ^ (-2 * a) := by
+      have heq : |s| ^ (-2 * a) = (s ^ 2) ^ (-a) := by
+        rw [show -2 * a = 2 * (-a) by ring, abs_rpow_mul_two]
+      rw [heq, Real.rpow_neg (by positivity), Real.rpow_neg (by positivity)]
+      exact inv_anti₀ (Real.rpow_pos_of_pos (by positivity) _)
+        (Real.rpow_le_rpow (by positivity) (by linarith) ha)
+    linarith [Real.rpow_nonneg (show 0 ≤ L ^ 2 + 1 by positivity) (-a)]
+  · have hb : 0 ≤ -a := by linarith
+    have hsq : s ^ 2 ≤ L ^ 2 := by nlinarith [hs.1, hs.2]
+    have h1 : (s ^ 2 + ε) ^ (-a) ≤ (L ^ 2 + 1) ^ (-a) :=
+      Real.rpow_le_rpow (by positivity) (by linarith) hb
+    linarith [Real.rpow_nonneg (abs_nonneg s) (-2 * a)]
+
+private lemma intervalIntegrable_abs_rpow {L r : ℝ} (hL : 0 < L) (hr : -1 < r) :
+    IntervalIntegrable (fun s : ℝ => |s| ^ r) volume (-L) L := by
+  have hpos : IntervalIntegrable (fun s : ℝ => s ^ r) volume 0 L :=
+    intervalIntegral.intervalIntegrable_rpow' hr
+  have hright : IntervalIntegrable (fun s : ℝ => |s| ^ r) volume 0 L :=
+    hpos.congr (fun s hs => by
+      rw [Set.uIoc_of_le hL.le] at hs
+      rw [abs_of_pos hs.1])
+  have hleft : IntervalIntegrable (fun s : ℝ => |s| ^ r) volume (-L) 0 := by
+    have hneg := (IntervalIntegrable.iff_comp_neg (f := fun s : ℝ => |s| ^ r)).mp hright
+    simpa [abs_neg, neg_zero] using IntervalIntegrable.symm hneg
+  exact IntervalIntegrable.trans hleft hright
+
+private lemma integral_abs_rpow {L r : ℝ} (hL : 0 < L) (hr : -1 < r) :
+    ∫ s in (-L)..L, |s| ^ r = 2 * L ^ (r + 1) / (r + 1) := by
+  have hpos : IntervalIntegrable (fun s : ℝ => s ^ r) volume 0 L :=
+    intervalIntegral.intervalIntegrable_rpow' hr
+  have hright_int : IntervalIntegrable (fun s : ℝ => |s| ^ r) volume 0 L :=
+    hpos.congr (fun s hs => by
+      rw [Set.uIoc_of_le hL.le] at hs
+      rw [abs_of_pos hs.1])
+  have hleft_int : IntervalIntegrable (fun s : ℝ => |s| ^ r) volume (-L) 0 := by
+    have hneg := (IntervalIntegrable.iff_comp_neg (f := fun s : ℝ => |s| ^ r)).mp hright_int
+    simpa [abs_neg, neg_zero] using IntervalIntegrable.symm hneg
+  rw [← intervalIntegral.integral_add_adjacent_intervals hleft_int hright_int]
+  have hleft_eq : ∫ s in (-L)..0, |s| ^ r = ∫ s in (0 : ℝ)..L, |s| ^ r := by
+    have hc := intervalIntegral.integral_comp_neg (f := fun s : ℝ => |s| ^ r) (a := (0 : ℝ)) (b := L)
+    simpa [abs_neg, neg_zero] using hc.symm
+  have hright_eq : ∫ s in (0 : ℝ)..L, |s| ^ r = ∫ s in (0 : ℝ)..L, s ^ r :=
+    intervalIntegral.integral_congr (fun s hs => by
+      rw [Set.uIcc_of_le hL.le] at hs
+      rw [abs_of_nonneg hs.1])
+  rw [hleft_eq, hright_eq, integral_rpow (Or.inl hr), Real.zero_rpow (by linarith)]
+  ring
+
+/-- Cas `a < 1/2` (en Itô : `μ < -D₀/2`) : `ZNodal` converge vers une constante finie
+    `2·L^(1 - 2a) / (1 - 2a)` quand `ε → 0⁺`. -/
+theorem ZNodal_converge {L a : ℝ} (hL : 0 < L) (ha : a < 1 / 2) :
+    Tendsto (ZNodal L a) (𝓝[>] 0) (𝓝 (2 * L ^ (1 - 2 * a) / (1 - 2 * a))) := by
+  have hr : -1 < -2 * a := by linarith
+  have hleL : -L ≤ L := by linarith
+  let μL : Measure ℝ := volume.restrict (Set.Ioc (-L) L)
+  have hbound_int : Integrable (fun s : ℝ => |s| ^ (-2 * a) + (L ^ 2 + 1) ^ (-a)) μL := by
+    refine Integrable.add ?_ (continuousOn_const.integrableOn_Icc.mono_set Set.Ioc_subset_Icc_self)
+    exact (intervalIntegrable_iff_integrableOn_Ioc_of_le hleL).mp
+      (intervalIntegrable_abs_rpow hL hr)
+  have hmeas : ∀ᶠ ε : ℝ in 𝓝[>] 0,
+      AEStronglyMeasurable (fun s : ℝ => (s ^ 2 + ε) ^ (-a)) μL := by
+    filter_upwards [self_mem_nhdsWithin] with ε (hε : 0 < ε)
+    exact (continuous_nodal_integrand a hε).aestronglyMeasurable
+  have hae0 : ∀ᵐ s : ℝ ∂volume, s ≠ 0 := by
+    simp [ae_iff]
+  have hdom : ∀ᶠ ε : ℝ in 𝓝[>] 0, ∀ᵐ s ∂μL,
+      ‖(s ^ 2 + ε) ^ (-a)‖ ≤ |s| ^ (-2 * a) + (L ^ 2 + 1) ^ (-a) := by
+    filter_upwards [Ioc_mem_nhdsGT (show (0 : ℝ) < 1 by norm_num)] with ε hε
+    filter_upwards [ae_restrict_mem measurableSet_Ioc, ae_restrict_of_ae hae0] with s hs hs0
+    exact ZNodal_bound_unified hε.1 hε.2 ⟨hs.1.le, hs.2⟩ hs0
+  have hconv : ∀ᵐ s ∂μL,
+      Tendsto (fun ε : ℝ => (s ^ 2 + ε) ^ (-a)) (𝓝[>] 0) (𝓝 (|s| ^ (-2 * a))) := by
+    filter_upwards [ae_restrict_of_ae hae0] with s hs0
+    have hcont : ContinuousAt (fun x : ℝ => x ^ (-a)) (s ^ 2) :=
+      Real.continuousAt_rpow_const (s ^ 2) (-a) (Or.inl (by positivity))
+    have ht : Tendsto (fun ε : ℝ => s ^ 2 + ε) (𝓝[>] 0) (𝓝 (s ^ 2)) := by
+      have ht0 : Tendsto (fun ε : ℝ => s ^ 2 + ε) (𝓝[>] (0 : ℝ)) (𝓝 (s ^ 2 + 0)) :=
+        tendsto_const_nhds.add (tendsto_id.mono_left nhdsWithin_le_nhds)
+      simpa using ht0
+    have hlim := hcont.tendsto.comp ht
+    have heq : (s ^ 2) ^ (-a) = |s| ^ (-2 * a) := by
+      rw [show -2 * a = 2 * (-a) by ring, abs_rpow_mul_two]
+    rwa [heq] at hlim
+  have hdct := tendsto_integral_filter_of_dominated_convergence
+    (fun s : ℝ => |s| ^ (-2 * a) + (L ^ 2 + 1) ^ (-a)) hmeas hdom hbound_int hconv
+  have hint : ∫ s, |s| ^ (-2 * a) ∂μL = 2 * L ^ (1 - 2 * a) / (1 - 2 * a) := by
+    change ∫ s in Set.Ioc (-L) L, |s| ^ (-2 * a) = _
+    rw [← intervalIntegral.integral_of_le hleL, integral_abs_rpow hL hr,
+      show -2 * a + 1 = 1 - 2 * a by ring]
+  have hfun : (fun ε : ℝ => ∫ s, (s ^ 2 + ε) ^ (-a) ∂μL) = ZNodal L a := by
+    ext ε
+    unfold ZNodal
+    exact (intervalIntegral.integral_of_le hleL).symm
+  rwa [hfun, hint] at hdct
+
+/-- Cas `a = 1/2` (seuil critique, en Itô : `μ = -D₀/2`) : `ZNodal` diverge au moins
+    logarithmiquement comme `log(1 + L / √ε) → +∞` quand `ε → 0⁺`. -/
+theorem ZNodal_diverge_log {L : ℝ} (hL : 0 < L) :
+    Tendsto (ZNodal L (1 / 2)) (𝓝[>] 0) atTop := by
+  have hlow : ∀ᶠ ε : ℝ in 𝓝[>] 0, Real.log (1 + L / Real.sqrt ε) ≤ ZNodal L (1 / 2) ε := by
+    filter_upwards [self_mem_nhdsWithin] with ε (hε : 0 < ε)
+    have hsqε : 0 < Real.sqrt ε := Real.sqrt_pos.mpr hε
+    have hf := continuous_nodal_integrand (1 / 2) hε
+    have hsplit : ZNodal L (1 / 2) ε =
+        (∫ s in (-L)..0, (s ^ 2 + ε) ^ (-(1 / 2 : ℝ))) +
+        (∫ s in (0 : ℝ)..L, (s ^ 2 + ε) ^ (-(1 / 2 : ℝ))) := by
+      unfold ZNodal
+      exact (intervalIntegral.integral_add_adjacent_intervals
+        (hf.intervalIntegrable _ _) (hf.intervalIntegrable _ _)).symm
+    have hleft_nn : 0 ≤ ∫ s in (-L)..0, (s ^ 2 + ε) ^ (-(1 / 2 : ℝ)) :=
+      intervalIntegral.integral_nonneg (by linarith)
+        (fun _ _ => le_of_lt (Real.rpow_pos_of_pos (by positivity) _))
+    have hderiv : ∀ s ∈ Set.uIcc (0 : ℝ) L,
+        HasDerivAt (fun x : ℝ => Real.log (x + Real.sqrt ε)) ((s + Real.sqrt ε)⁻¹) s := by
+      intro s hs
+      rw [Set.uIcc_of_le hL.le] at hs
+      have hpos : s + Real.sqrt ε ≠ 0 := ne_of_gt (by linarith [hs.1])
+      simpa using ((hasDerivAt_id s).add_const (Real.sqrt ε)).log hpos
+    have hcont_g : ContinuousOn (fun s : ℝ => s + Real.sqrt ε) (Set.uIcc 0 L) :=
+      continuousOn_id.add continuousOn_const
+    have hg_int : IntervalIntegrable (fun s : ℝ => (s + Real.sqrt ε)⁻¹) volume 0 L :=
+      (hcont_g.inv₀ (fun s hs => by
+        rw [Set.uIcc_of_le hL.le] at hs
+        exact ne_of_gt (by linarith [hs.1]))).intervalIntegrable
+    have hlog_eq : ∫ s in (0 : ℝ)..L, (s + Real.sqrt ε)⁻¹ = Real.log (1 + L / Real.sqrt ε) := by
+      rw [intervalIntegral.integral_eq_sub_of_hasDerivAt hderiv hg_int, zero_add,
+        ← Real.log_div (by linarith) (ne_of_gt hsqε)]
+      congr 1
+      field_simp [ne_of_gt hsqε]
+      ring
+    have hmono : ∫ s in (0 : ℝ)..L, (s + Real.sqrt ε)⁻¹ ≤
+        ∫ s in (0 : ℝ)..L, (s ^ 2 + ε) ^ (-(1 / 2 : ℝ)) := by
+      refine intervalIntegral.integral_mono_on hL.le hg_int (hf.intervalIntegrable _ _) ?_
+      intro s hs
+      rw [Real.rpow_neg (by positivity)]
+      refine inv_anti₀ (Real.rpow_pos_of_pos (by positivity) _) ?_
+      rw [← Real.sqrt_eq_rpow]
+      have hle : s ^ 2 + ε ≤ (s + Real.sqrt ε) ^ 2 := by
+        nlinarith [Real.sq_sqrt hε.le, hs.1]
+      exact (Real.sqrt_le_sqrt hle).trans_eq (Real.sqrt_sq (by linarith [hs.1]))
+    linarith
+  have hsqrt : Tendsto Real.sqrt (𝓝[>] 0) (𝓝[>] 0) := by
+    refine tendsto_nhdsWithin_of_tendsto_nhds_of_eventually_within _ ?_ ?_
+    · simpa using (Real.continuous_sqrt.tendsto 0).mono_left nhdsWithin_le_nhds
+    · filter_upwards [self_mem_nhdsWithin] with ε (hε : 0 < ε)
+      exact Real.sqrt_pos.mpr hε
+  have hdiv : Tendsto (fun ε : ℝ => 1 + L / Real.sqrt ε) (𝓝[>] 0) atTop := by
+    have hinv : Tendsto (fun ε : ℝ => L * (Real.sqrt ε)⁻¹) (𝓝[>] 0) atTop :=
+      Tendsto.const_mul_atTop hL (tendsto_inv_nhdsGT_zero.comp hsqrt)
+    simpa [div_eq_mul_inv] using (tendsto_const_nhds (x := (1 : ℝ))).add_atTop hinv
+  exact tendsto_atTop_mono' _ hlow (Real.tendsto_log_atTop.comp hdiv)
+
+/-- Cas `a > 1/2` (en Itô : `μ > -D₀/2`, incluant tout `μ ≥ 0`) : `ZNodal` diverge en loi
+    de puissance au moins comme `2^(1 - a)·ε^(1/2 - a) → +∞` quand `ε → 0⁺`. -/
+theorem ZNodal_diverge_pow {L a : ℝ} (hL : 0 < L) (ha : 1 / 2 < a) :
+    Tendsto (ZNodal L a) (𝓝[>] 0) atTop := by
+  have ha0 : 0 ≤ a := by linarith
+  have hlow : ∀ᶠ ε : ℝ in 𝓝[>] 0,
+      2 ^ (1 - a) * ε ^ (1 / 2 - a) ≤ ZNodal L a ε := by
+    filter_upwards [Ioc_mem_nhdsGT (show (0 : ℝ) < L ^ 2 by positivity)] with ε hε
+    have hε0 : 0 < ε := hε.1
+    have hsq_le : Real.sqrt ε ≤ L := Real.sqrt_le_iff.mpr ⟨hL.le, hε.2⟩
+    have hsq_nn : 0 ≤ Real.sqrt ε := Real.sqrt_nonneg ε
+    have hf := continuous_nodal_integrand a hε0
+    have hs1 : ZNodal L a ε =
+        (∫ s in (-L)..(-Real.sqrt ε), (s ^ 2 + ε) ^ (-a)) +
+        (∫ s in (-Real.sqrt ε)..L, (s ^ 2 + ε) ^ (-a)) := by
+      unfold ZNodal
+      exact (intervalIntegral.integral_add_adjacent_intervals
+        (hf.intervalIntegrable _ _) (hf.intervalIntegrable _ _)).symm
+    have hs2 : ∫ s in (-Real.sqrt ε)..L, (s ^ 2 + ε) ^ (-a) =
+        (∫ s in (-Real.sqrt ε)..(Real.sqrt ε), (s ^ 2 + ε) ^ (-a)) +
+        (∫ s in (Real.sqrt ε)..L, (s ^ 2 + ε) ^ (-a)) :=
+      (intervalIntegral.integral_add_adjacent_intervals
+        (hf.intervalIntegrable _ _) (hf.intervalIntegrable _ _)).symm
+    have ht1 : 0 ≤ ∫ s in (-L)..(-Real.sqrt ε), (s ^ 2 + ε) ^ (-a) :=
+      intervalIntegral.integral_nonneg (by linarith)
+        (fun _ _ => le_of_lt (Real.rpow_pos_of_pos (by positivity) _))
+    have ht2 : 0 ≤ ∫ s in (Real.sqrt ε)..L, (s ^ 2 + ε) ^ (-a) :=
+      intervalIntegral.integral_nonneg hsq_le
+        (fun _ _ => le_of_lt (Real.rpow_pos_of_pos (by positivity) _))
+    have hmid : ∫ s in (-Real.sqrt ε)..(Real.sqrt ε), (2 * ε) ^ (-a) ≤
+        ∫ s in (-Real.sqrt ε)..(Real.sqrt ε), (s ^ 2 + ε) ^ (-a) := by
+      refine intervalIntegral.integral_mono_on (by linarith)
+        intervalIntegrable_const (hf.intervalIntegrable _ _) ?_
+      intro s hs
+      have hle : s ^ 2 + ε ≤ 2 * ε := by
+        nlinarith [Real.sq_sqrt hε0.le, hs.1, hs.2]
+      rw [Real.rpow_neg (by positivity), Real.rpow_neg (by positivity)]
+      exact inv_anti₀ (Real.rpow_pos_of_pos (by positivity) _)
+        (Real.rpow_le_rpow (by positivity) hle ha0)
+    have hval : ∫ s in (-Real.sqrt ε)..(Real.sqrt ε), (2 * ε) ^ (-a) =
+        2 ^ (1 - a) * ε ^ (1 / 2 - a) := by
+      rw [intervalIntegral.integral_const, smul_eq_mul,
+        show Real.sqrt ε - -Real.sqrt ε = 2 * Real.sqrt ε by ring,
+        Real.sqrt_eq_rpow, Real.mul_rpow (by norm_num) hε0.le,
+        Real.rpow_sub (by norm_num : (0 : ℝ) < 2), Real.rpow_one,
+        Real.rpow_sub hε0, Real.rpow_neg (by norm_num : (0 : ℝ) ≤ 2),
+        Real.rpow_neg hε0.le]
+      ring
+    linarith
+  have hpow0 : Tendsto (fun ε : ℝ => ε ^ (a - 1 / 2)) (𝓝[>] 0) (𝓝[>] 0) := by
+    refine tendsto_nhdsWithin_of_tendsto_nhds_of_eventually_within _ ?_ ?_
+    · have hc := (Real.continuousAt_rpow_const (0 : ℝ) (a - 1 / 2) (Or.inr (by linarith))).tendsto
+      rw [Real.zero_rpow (by linarith)] at hc
+      exact hc.mono_left nhdsWithin_le_nhds
+    · filter_upwards [self_mem_nhdsWithin] with ε (hε : 0 < ε)
+      exact Real.rpow_pos_of_pos hε _
+  have hinv : Tendsto (fun ε : ℝ => ε ^ (1 / 2 - a)) (𝓝[>] 0) atTop := by
+    have h := tendsto_inv_nhdsGT_zero.comp hpow0
+    refine tendsto_atTop_mono' _ ?_ h
+    filter_upwards [self_mem_nhdsWithin] with ε (hε : 0 < ε)
+    simp only [Function.comp_apply, show (1 / 2 : ℝ) - a = -(a - 1 / 2) by ring,
+      Real.rpow_neg hε.le, le_rfl]
+  have hmul : Tendsto (fun ε : ℝ => 2 ^ (1 - a) * ε ^ (1 / 2 - a)) (𝓝[>] 0) atTop :=
+    Tendsto.const_mul_atTop (Real.rpow_pos_of_pos (by norm_num) _) hinv
+  exact tendsto_atTop_mono' _ hlow hmul
+
+/-- Théorème d'assemblage du seuil nodal `a = 1/2` : positivité et normalisation
+    à `ε > 0` fixé, convergence finie pour `a < 1/2`, divergence log en `a = 1/2`,
+    et divergence en loi de puissance pour `a > 1/2`. -/
+theorem ZNodal_seuil {L μ D0 ε : ℝ} (hL : 0 < L) (hε : 0 < ε) :
+    (∀ a : ℝ, 0 < ZNodal L a ε) ∧
+    (∫ s in (-L)..L, rhoEq (ZNodal L (1 + μ / D0) ε) μ D0 ε (s ^ 2) = 1) ∧
+    (∀ a : ℝ, a < 1 / 2 →
+      Tendsto (ZNodal L a) (𝓝[>] 0) (𝓝 (2 * L ^ (1 - 2 * a) / (1 - 2 * a)))) ∧
+    Tendsto (ZNodal L (1 / 2)) (𝓝[>] 0) atTop ∧
+    (∀ a : ℝ, 1 / 2 < a → Tendsto (ZNodal L a) (𝓝[>] 0) atTop) :=
+  ⟨fun _ => ZNodal_pos hL hε, rhoEq_normalized hL hε,
+    fun _ ha => ZNodal_converge hL ha, ZNodal_diverge_log hL,
+    fun _ ha => ZNodal_diverge_pow hL ha⟩
+
+end NormalisationNodale
 
 /-! ## Acte V — Plasticité des bords (boucle fermée) et seuil de gel vitreux -/
 
@@ -216,7 +497,7 @@ theorem seuil_gel_vitreux (τ_ρ τ_B Pi_c : ℝ) (hB : 0 < τ_B) :
 theorem synthese_emergence_nodale
     {x η p Z μ D0 ε α β : ℝ}
     (hη : 0 < η) (hp0 : 0 < p) (hp1 : p ≤ 1)
-    (hZ : 0 < Z) (hμ : 0 ≤ μ) (hD : 0 < D0) (hε : 0 < ε)
+    (hZ : 0 < Z) (hμ : -D0 < μ) (hD : 0 < D0) (hε : 0 < ε)
     (hα : 0 < α) (hβ : 0 < β) :
     chargeNette ⟨x, -x⟩ = 0 ∧
     0 < chargeNette ⟨x + η, -x⟩ ∧
@@ -237,3 +518,4 @@ theorem synthese_emergence_nodale
 end EmergenceNodale
 
 #print axioms EmergenceNodale.synthese_emergence_nodale
+#print axioms EmergenceNodale.ZNodal_seuil

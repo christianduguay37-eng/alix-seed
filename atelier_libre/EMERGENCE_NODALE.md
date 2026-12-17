@@ -1,7 +1,7 @@
 # Émergence Nodale — Modèle formel exploratoire (Lean 4)
 
 **Auteurs :** Christian Duguay & Alix · Atelier libre, décembre 2026  
-**Fichier Lean vérifié :** [`EmergenceNodale.lean`](./EmergenceNodale.lean) (`17 / 17` théorèmes, `0 sorry`, `0` axiome personnalisé)  
+**Fichier Lean vérifié :** [`EmergenceNodale.lean`](./EmergenceNodale.lean) (`23` théorèmes publics + `5` lemmes privés, `521` lignes, `0 sorry`, `0` axiome personnalisé)  
 
 > **Statut épistémique :** Ce document et sa formalisation Lean 4 constituent un **modèle mathématique exploratoire (modèle-jouet)** vérifiant la cohérence interne d'une chaîne d'équations. Ils ne constituent **pas** une théorie physique prouvée de la gravité quantique ni de l'origine de l'univers.
 
@@ -27,12 +27,12 @@ $$Q(E, \bar{E}) = 0 \implies E = -\bar{E}$$
 - Séparation hors équilibre :
   $$r_{\text{rec}} < r_{\text{sep}} \implies r_{\text{sep}} - r_{\text{rec}} > 0$$
 
-### 3. Émergence probabiliste (Borel–Cantelli élémentaire)
+### 3. Émergence probabiliste (limite géométrique i.i.d.)
 Pour tout $p \in (0, 1]$ :
 $$P_n = 1 - (1 - p)^n, \qquad P_n \le P_{n+1}, \qquad \lim_{n \to \infty} P_n = 1$$
 
 ### 4. Équilibre nodal de Chladni (Fokker–Planck multiplicatif)
-Pour $Z > 0,\; \mu \ge 0,\; D_0 > 0,\; \varepsilon > 0$ et $w = |u|^2 \ge 0$ :
+Pour $Z > 0,\; D_0 > 0,\; \varepsilon > 0,\; \mu > -D_0$ (soit $a = 1 + \mu / D_0 > 0$ en convention Itô) et $w = |u|^2 \ge 0$ :
 $$\rho_{\text{eq}}(w) = \frac{1}{Z}\,(w + \varepsilon)^{-\left(1 + \mu / D_0\right)} > 0$$
 
 - **Flux nul exact** (prouvé via `HasDerivAt`) :
@@ -42,6 +42,21 @@ $$\rho_{\text{eq}}(w) = \frac{1}{Z}\,(w + \varepsilon)^{-\left(1 + \mu / D_0\rig
 - **Mode propre carré de Chladni et symétries** :
   $$u_{n,m,s}(x, y) = \cos(n\pi x)\cos(m\pi y) + s\cos(m\pi x)\cos(n\pi y)$$
   $$u_{n,m,-1}(x, x) = 0, \qquad u_{n,m,+1}(x, y) = u_{n,m,+1}(y, x)$$
+
+### 4 bis. Normalisation nodale (profil transversal $w = s^2$)
+Pour un mode réel près d'une ligne nodale simple sur $[-L, L]$ ($L > 0$, $\varepsilon > 0$, $a \in \mathbb{R}$) :
+$$Z_{\text{nodal}}(L, a, \varepsilon) = \int_{-L}^{L} (s^2 + \varepsilon)^{-a}\,ds$$
+
+- **Positivité (`ZNodal_pos`)** : $Z_{\text{nodal}}(L, a, \varepsilon) > 0$ pour tout $L > 0,\; \varepsilon > 0,\; a \in \mathbb{R}$ (ferme le paramètre libre $Z > 0$).
+- **Masse totale exacte (`rhoEq_normalized`)** : à $\varepsilon > 0$ fixé et pour tout $\mu \in \mathbb{R}$,
+  $$\int_{-L}^{L} \rho_{\text{eq}}\!\left(Z_{\text{nodal}}(L, 1 + \mu/D_0, \varepsilon),\,\mu,\,D_0,\,\varepsilon,\,s^2\right)\,ds = 1$$
+- **Seuil critique $a = \tfrac{1}{2}$ quand $\varepsilon \to 0^+$ (`ZNodal_seuil`)** :
+  - $a < \tfrac{1}{2}$ (`ZNodal_converge`, convergence dominée sur filtre $\mathcal{N}_>(0)$) :
+    $$\lim_{\varepsilon \to 0^+} Z_{\text{nodal}}(L, a, \varepsilon) = \frac{2 L^{1 - 2a}}{1 - 2a}$$
+  - $a = \tfrac{1}{2}$ (`ZNodal_diverge_log`) : $Z_{\text{nodal}}(L, \tfrac{1}{2}, \varepsilon) \ge \log(1 + L / \sqrt{\varepsilon}) \to +\infty$.
+  - $a > \tfrac{1}{2}$ (`ZNodal_diverge_pow`, pour $0 < \varepsilon \le L^2$) : $Z_{\text{nodal}}(L, a, \varepsilon) \ge 2^{1 - a}\,\varepsilon^{1/2 - a} \to +\infty$.
+
+*(En convention Itô $a = 1 + \mu/D_0$, la fenêtre combinant pic nodal $a > 0$ et limite finie $a < \tfrac{1}{2}$ est $-D_0 < \mu < -D_0/2$ ; pour tout $\mu \ge 0$, $a \ge 1 > \tfrac{1}{2}$ et $Z_{\text{nodal}}$ diverge quand $\varepsilon \to 0^+$.)*
 
 ### 5. Plasticité des bords et seuil de gel vitreux
 $$\tau_B\,\partial_t B = \alpha\,\rho - \beta\,B$$
@@ -66,4 +81,5 @@ Sortie d'audit des axiomes :
 
 ```text
 'EmergenceNodale.synthese_emergence_nodale' depends on axioms: [propext, Classical.choice, Quot.sound]
+'EmergenceNodale.ZNodal_seuil' depends on axioms: [propext, Classical.choice, Quot.sound]
 ```
