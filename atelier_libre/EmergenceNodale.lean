@@ -19,7 +19,10 @@ Contenu (5 actes) :
 4. Plaque de Chladni (Fokker–Planck multiplicatif) : flux nul exact, maximum
    strict sur les lignes nodales `|u|² = 0`, symétries de modes carrés, et
    normalisation nodale `Z_nodal(ε)` (positivité, masse `1`, seuil `a = 1/2`).
-5. Plasticité des bords (`τ_B · ∂_t B = α·ρ − β·B`) et seuil de gel vitreux `Π_c`.
+5. Plasticité des bords (`τ_B · ∂_t B = α·ρ − β·B`), seuil de gel vitreux `Π_c`,
+   et fermeture auto-cohérente 1D Helmholtz–Robin (`B ↔ k`) avec normalisation
+   exacte `ZMode(k)` du mode `u(x) = cos(k·x)`.
+6. Résultats négatifs : impossibilité de la « spirale naïve » continue.
 -/
 
 namespace EmergenceNodale
@@ -488,6 +491,193 @@ theorem seuil_gel_vitreux (τ_ρ τ_B Pi_c : ℝ) (hB : 0 < τ_B) :
     Pi_c ≤ τ_ρ / τ_B ↔ Pi_c * τ_B ≤ τ_ρ :=
   le_div_iff₀ hB
 
+/-! ## Acte V bis — Fermeture 1D de la boucle `B ↔` bords (Helmholtz–Robin) -/
+
+section FermetureRobin1D
+
+open MeasureTheory Filter
+open scoped Topology
+
+/-- Normalisation exacte de `(cos²(k·x) + ε)^(-a)` sur le domaine `[-L, L]`
+    pour le mode propre 1D `u(x) = cos(k·x)`. -/
+noncomputable def ZMode (L a ε k : ℝ) : ℝ :=
+  ∫ x in (-L)..L, (Real.cos (k * x) ^ 2 + ε) ^ (-a)
+
+private lemma continuous_mode_integrand (a ε k : ℝ) (hε : 0 < ε) :
+    Continuous (fun x : ℝ => (Real.cos (k * x) ^ 2 + ε) ^ (-a)) :=
+  Continuous.rpow_const (by fun_prop) (fun _ => Or.inl (by positivity))
+
+/-- `ZMode L a ε k` est strictement positif pour tout `L > 0`, `ε > 0`, `a, k ∈ ℝ`. -/
+theorem ZMode_pos {L a ε : ℝ} (hL : 0 < L) (hε : 0 < ε) (k : ℝ) :
+    0 < ZMode L a ε k := by
+  unfold ZMode
+  refine intervalIntegral.integral_pos (by linarith)
+    (continuous_mode_integrand a ε k hε).continuousOn
+    (fun _ _ => le_of_lt (Real.rpow_pos_of_pos (by positivity) _))
+    ⟨0, ⟨by linarith, by linarith⟩, Real.rpow_pos_of_pos (by positivity) _⟩
+
+/-- La densité `ρ_eq(cos²(k·x))` normalisée par `ZMode` a une masse totale `1` sur `[-L, L]`. -/
+theorem rhoEq_mode_normalized {L μ D0 ε : ℝ} (hL : 0 < L) (hε : 0 < ε) (k : ℝ) :
+    ∫ x in (-L)..L, rhoEq (ZMode L (1 + μ / D0) ε k) μ D0 ε (Real.cos (k * x) ^ 2) = 1 := by
+  unfold rhoEq
+  rw [intervalIntegral.integral_const_mul]
+  exact one_div_mul_cancel (ne_of_gt (ZMode_pos hL hε k))
+
+private lemma continuous_ZMode {L a ε : ℝ} (hL : 0 < L) (hε : 0 < ε) :
+    Continuous (ZMode L a ε) := by
+  rw [continuous_iff_continuousAt]
+  intro k₀
+  have hleL : -L ≤ L := by linarith
+  let μL : Measure ℝ := volume.restrict (Set.Ioc (-L) L)
+  let M : ℝ := max (ε ^ (-a)) ((1 + ε) ^ (-a))
+  have hmeas : ∀ᶠ k : ℝ in 𝓝 k₀,
+      AEStronglyMeasurable (fun x : ℝ => (Real.cos (k * x) ^ 2 + ε) ^ (-a)) μL :=
+    Eventually.of_forall (fun k => (continuous_mode_integrand a ε k hε).aestronglyMeasurable)
+  have hdom : ∀ᶠ k : ℝ in 𝓝 k₀, ∀ᵐ x ∂μL,
+      ‖(Real.cos (k * x) ^ 2 + ε) ^ (-a)‖ ≤ M := by
+    refine Eventually.of_forall (fun k => Eventually.of_forall (fun x => ?_))
+    rw [Real.norm_eq_abs, abs_of_pos (Real.rpow_pos_of_pos (by positivity) _)]
+    have hsq_le : Real.cos (k * x) ^ 2 ≤ 1 := Real.cos_sq_le_one (k * x)
+    by_cases ha : 0 ≤ a
+    · refine le_trans ?_ (le_max_left _ _)
+      rw [Real.rpow_neg (by positivity), Real.rpow_neg hε.le]
+      exact inv_anti₀ (Real.rpow_pos_of_pos hε _)
+        (Real.rpow_le_rpow hε.le (by nlinarith [sq_nonneg (Real.cos (k * x))]) ha)
+    · refine le_trans ?_ (le_max_right _ _)
+      exact Real.rpow_le_rpow (by positivity) (by linarith) (by linarith)
+  have hbound_int : Integrable (fun _ : ℝ => M) μL :=
+    continuousOn_const.integrableOn_Icc.mono_set Set.Ioc_subset_Icc_self
+  have hconv : ∀ᵐ x ∂μL,
+      Tendsto (fun k : ℝ => (Real.cos (k * x) ^ 2 + ε) ^ (-a))
+        (𝓝 k₀) (𝓝 ((Real.cos (k₀ * x) ^ 2 + ε) ^ (-a))) := by
+    refine Eventually.of_forall (fun x => ?_)
+    have hc : Continuous (fun k : ℝ => (Real.cos (k * x) ^ 2 + ε) ^ (-a)) :=
+      Continuous.rpow_const (by fun_prop) (fun _ => Or.inl (by positivity))
+    exact hc.continuousAt
+  have hdct := tendsto_integral_filter_of_dominated_convergence
+    (fun _ : ℝ => M) hmeas hdom hbound_int hconv
+  have hfun : (fun k : ℝ => ∫ x, (Real.cos (k * x) ^ 2 + ε) ^ (-a) ∂μL) = ZMode L a ε := by
+    ext k
+    unfold ZMode
+    exact (intervalIntegral.integral_of_le hleL).symm
+  have hval : ∫ x, (Real.cos (k₀ * x) ^ 2 + ε) ^ (-a) ∂μL = ZMode L a ε k₀ := by
+    unfold ZMode
+    exact (intervalIntegral.integral_of_le hleL).symm
+  change Tendsto (ZMode L a ε) (𝓝 k₀) (𝓝 (ZMode L a ε k₀))
+  rwa [hfun, hval] at hdct
+
+/-- Fermeture auto-cohérente 1D de la boucle `B ↔` conditions aux bords :
+    pour tous `L, α, β, ε > 0` et tous `μ, D₀ ∈ ℝ`, il existe un couple `(k, B)`
+    avec `0 < k < π/(2L)` et `B > 0` tel que `u(x) = cos(k·x)` vérifie simultanément :
+    1. Helmholtz 1D (`u'' = -k²·u`),
+    2. les conditions de Robin symétriques aux bords `±L` (`u'(L) + B·u(L) = 0`,
+       `-u'(-L) + B·u(-L) = 0`, i.e. `B = k·tan(k·L)`),
+    3. la loi de plasticité `B = (α/β)·ρ_eq(u(L)²)` avec normalisation exacte `ZMode(k)`,
+    4. `∫_{-L}^L ρ_eq(u(x)²) dx = 1`. -/
+theorem fermeture_robin_1d {L α β μ D0 ε : ℝ}
+    (hL : 0 < L) (hα : 0 < α) (hβ : 0 < β) (hε : 0 < ε) :
+    ∃ (k B : ℝ), 0 < k ∧ k < Real.pi / (2 * L) ∧ 0 < B ∧
+      B = k * Real.tan (k * L) ∧
+      B = (α / β) * rhoEq (ZMode L (1 + μ / D0) ε k) μ D0 ε (Real.cos (k * L) ^ 2) ∧
+      (∀ x : ℝ, HasDerivAt (fun t => Real.cos (k * t)) (-k * Real.sin (k * x)) x ∧
+                HasDerivAt (fun t => -k * Real.sin (k * t)) (-(k ^ 2) * Real.cos (k * x)) x) ∧
+      (-k * Real.sin (k * L) + B * Real.cos (k * L) = 0) ∧
+      (-(-k * Real.sin (k * (-L))) + B * Real.cos (k * (-L)) = 0) ∧
+      (∫ x in (-L)..L, rhoEq (ZMode L (1 + μ / D0) ε k) μ D0 ε (Real.cos (k * x) ^ 2) = 1) := by
+  set a : ℝ := 1 + μ / D0
+  let Bfn : ℝ → ℝ := fun k => (α / β) * rhoEq (ZMode L a ε k) μ D0 ε (Real.cos (k * L) ^ 2)
+  let G : ℝ → ℝ := fun k => Bfn k * Real.cos (k * L) - k * Real.sin (k * L)
+  have hBfn_cont : Continuous Bfn := by
+    have h1 : Continuous (fun k : ℝ => (1 : ℝ) / ZMode L a ε k) :=
+      continuous_const.div (continuous_ZMode hL hε) (fun k => ne_of_gt (ZMode_pos hL hε k))
+    have h2 : Continuous (fun k : ℝ => (Real.cos (k * L) ^ 2 + ε) ^ (-a)) :=
+      Continuous.rpow_const (by fun_prop) (fun _ => Or.inl (by positivity))
+    exact continuous_const.mul (h1.mul h2)
+  have hG_cont : Continuous G :=
+    (hBfn_cont.mul (by fun_prop)).sub (by fun_prop)
+  have hG0 : 0 < G 0 := by
+    have hB0 : 0 < Bfn 0 :=
+      mul_pos (div_pos hα hβ) (rhoEq_pos (ZMode_pos hL hε 0) hε (sq_nonneg _))
+    simp only [G, zero_mul, Real.cos_zero, mul_one, Real.sin_zero, sub_zero]
+    exact hB0
+  set K : ℝ := Real.pi / (2 * L)
+  have hK_pos : 0 < K := div_pos Real.pi_pos (by linarith)
+  have hKL : K * L = Real.pi / 2 := by
+    simp only [K]
+    field_simp [ne_of_gt hL]
+  have hGK : G K < 0 := by
+    simp only [G, hKL, Real.cos_pi_div_two, mul_zero, Real.sin_pi_div_two, mul_one, zero_sub]
+    linarith
+  rcases intermediate_value_Icc' hK_pos.le hG_cont.continuousOn ⟨hGK.le, hG0.le⟩ with
+    ⟨k, hk_mem, hGk⟩
+  have hk0 : 0 < k := lt_of_le_of_ne hk_mem.1 (by intro heq; rw [← heq] at hGk; linarith)
+  have hkK : k < K := lt_of_le_of_ne hk_mem.2 (by intro heq; rw [heq] at hGk; linarith)
+  have hkL_pos : 0 < k * L := mul_pos hk0 hL
+  have hkL_lt : k * L < Real.pi / 2 := by
+    calc k * L < K * L := mul_lt_mul_of_pos_right hkK hL
+      _ = Real.pi / 2 := hKL
+  have hcos_pos : 0 < Real.cos (k * L) :=
+    Real.cos_pos_of_mem_Ioo ⟨by linarith, hkL_lt⟩
+  have hB_pos : 0 < Bfn k :=
+    mul_pos (div_pos hα hβ) (rhoEq_pos (ZMode_pos hL hε k) hε (sq_nonneg _))
+  have hbal : Bfn k * Real.cos (k * L) = k * Real.sin (k * L) := sub_eq_zero.mp hGk
+  refine ⟨k, Bfn k, hk0, hkK, hB_pos, ?_, rfl, ?_, ?_, ?_, rhoEq_mode_normalized hL hε k⟩
+  · rw [Real.tan_eq_sin_div_cos, ← mul_div_assoc, eq_div_iff (ne_of_gt hcos_pos)]
+    exact hbal
+  · intro x
+    have hkx : HasDerivAt (fun t : ℝ => k * t) k x := by
+      simpa using (hasDerivAt_id x).const_mul k
+    constructor
+    · have hc : HasDerivAt (fun t => Real.cos (k * t)) (-Real.sin (k * x) * k) x :=
+        (Real.hasDerivAt_cos (k * x)).comp x hkx
+      rwa [show -k * Real.sin (k * x) = -Real.sin (k * x) * k by ring]
+    · have hs : HasDerivAt (fun t => -k * Real.sin (k * t)) (-k * (Real.cos (k * x) * k)) x :=
+        ((Real.hasDerivAt_sin (k * x)).comp x hkx).const_mul (-k)
+      rwa [show -(k ^ 2) * Real.cos (k * x) = -k * (Real.cos (k * x) * k) by ring]
+  · linarith
+  · rw [mul_neg, Real.sin_neg, Real.cos_neg]
+    linarith
+
+/-! ## Acte VI — Résultats négatifs (spirale naïve impossible) -/
+
+/-- Une application `T` continue en `x₀` sur un espace séparé ne peut pas avoir
+    une orbite `T^[n] x₀ → x₀` sans que `x₀` soit point fixe (`T x₀ = x₀`). -/
+theorem not_spirale_naive_cont_T
+    {X : Type*} [TopologicalSpace X] [T2Space X]
+    {T : X → X} {x₀ : X}
+    (hT_cont : ContinuousAt T x₀)
+    (hT_ne : T x₀ ≠ x₀)
+    (h_conv : Tendsto (fun n => T^[n] x₀) atTop (𝓝 x₀)) :
+    False := by
+  have h1 : Tendsto (fun n => T^[n + 1] x₀) atTop (𝓝 (T x₀)) := by
+    simp_rw [Function.iterate_succ_apply']
+    exact hT_cont.tendsto.comp h_conv
+  have h2 : Tendsto (fun n => T^[n + 1] x₀) atTop (𝓝 x₀) :=
+    h_conv.comp (tendsto_add_atTop_nat 1)
+  exact hT_ne (tendsto_nhds_unique h1 h2)
+
+/-- Même si `T` est discontinue, une altitude `η` continue en `x₀` et strictement
+    croissante le long des orbites interdit `T^[n] x₀ → x₀`. -/
+theorem not_spirale_naive_cont_eta
+    {X : Type*} [TopologicalSpace X]
+    {T : X → X} {η : X → ℝ} {x₀ : X}
+    (hη_cont : ContinuousAt η x₀)
+    (hη_mono : ∀ x, η x < η (T x))
+    (h_conv : Tendsto (fun n => T^[n] x₀) atTop (𝓝 x₀)) :
+    False := by
+  have hge : ∀ n : ℕ, η (T x₀) ≤ η (T^[n + 1] x₀) := by
+    intro n
+    induction n with
+    | zero => exact le_rfl
+    | succ k ih =>
+      rw [Function.iterate_succ_apply']
+      exact ih.trans (hη_mono _).le
+  have hlim : Tendsto (fun n => η (T^[n + 1] x₀)) atTop (𝓝 (η x₀)) :=
+    hη_cont.tendsto.comp (h_conv.comp (tendsto_add_atTop_nat 1))
+  linarith [ge_of_tendsto' hlim hge, hη_mono x₀]
+
+end FermetureRobin1D
+
 /-! ## Synthèse — Chaîne complète cohérente -/
 
 /-- Théorème d'assemblage : pour des paramètres physiques admissibles, la paire
@@ -519,3 +709,6 @@ end EmergenceNodale
 
 #print axioms EmergenceNodale.synthese_emergence_nodale
 #print axioms EmergenceNodale.ZNodal_seuil
+#print axioms EmergenceNodale.fermeture_robin_1d
+#print axioms EmergenceNodale.not_spirale_naive_cont_T
+#print axioms EmergenceNodale.not_spirale_naive_cont_eta

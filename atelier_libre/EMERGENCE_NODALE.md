@@ -1,7 +1,7 @@
 # Émergence Nodale — Modèle formel exploratoire (Lean 4)
 
 **Auteurs :** Christian Duguay & Alix · Atelier libre, décembre 2026  
-**Fichier Lean vérifié :** [`EmergenceNodale.lean`](./EmergenceNodale.lean) (`23` théorèmes publics + `5` lemmes privés, `521` lignes, `0 sorry`, `0` axiome personnalisé)  
+**Fichier Lean vérifié :** [`EmergenceNodale.lean`](./EmergenceNodale.lean) (`28` théorèmes publics + `7` lemmes privés, `714` lignes, `0 sorry`, `0` axiome personnalisé)  
 
 > **Statut épistémique :** Ce document et sa formalisation Lean 4 constituent un **modèle mathématique exploratoire (modèle-jouet)** vérifiant la cohérence interne d'une chaîne d'équations. Ils ne constituent **pas** une théorie physique prouvée de la gravité quantique ni de l'origine de l'univers.
 
@@ -67,6 +67,21 @@ $$\tau_B\,\partial_t B = \alpha\,\rho - \beta\,B$$
 - **Critère sans dimension de gel vitreux** ($\tau_B > 0$) :
   $$\Pi := \frac{\tau_\rho}{\tau_B} \ge \Pi_c \iff \Pi_c\,\tau_B \le \tau_\rho$$
 
+### 5 bis. Fermeture auto-cohérente 1D Helmholtz–Robin (`B ↔` bords)
+Pour tous $L, \alpha, \beta, \varepsilon > 0$ et tous $\mu, D_0 \in \mathbb{R}$, avec $a = 1 + \mu / D_0$ et la normalisation exacte du mode propre $u(x) = \cos(k x)$ sur $[-L, L]$ :
+$$Z_{\text{mode}}(L, a, \varepsilon, k) = \int_{-L}^{L} (\cos^2(k x) + \varepsilon)^{-a}\,dx > 0$$
+
+- **`ZMode_pos` / `rhoEq_mode_normalized`** : positivité stricte et masse totale égale à $1$ pour tout $k \in \mathbb{R}$ ; continuité de $k \mapsto Z_{\text{mode}}(k)$ par convergence dominée.
+- **`fermeture_robin_1d`** (via `intermediate_value_Icc'` sur $G(k) = B(k)\cos(kL) - k\sin(kL)$ entre $0$ et $\pi/(2L)$) : il existe $(k, B)$ avec $0 < k < \frac{\pi}{2L}$ et $B > 0$ tel que $u(x) = \cos(k x)$ vérifie simultanément :
+  - Helmholtz 1D : $u''(x) = -k^2 u(x)$ pour tout $x \in \mathbb{R}$,
+  - Robin symétrique aux bords : $u'(L) + B\,u(L) = 0$ et $-u'(-L) + B\,u(-L) = 0$ (soit $B = k\tan(k L)$),
+  - Plasticité couplée : $B = \frac{\alpha}{\beta}\,\rho_{\text{eq}}\!\left(Z_{\text{mode}}(k), \mu, D_0, \varepsilon, \cos^2(k L)\right)$,
+  - Normalisation : $\int_{-L}^{L} \rho_{\text{eq}}(\cos^2(k x))\,dx = 1$.
+
+### 6. Résultats négatifs (spirale naïve impossible)
+- **`not_spirale_naive_cont_T`** : si $T$ est continue en $x_0$ (espace séparé) et $T(x_0) \neq x_0$, alors $T^{[n]}(x_0) \not\to x_0$.
+- **`not_spirale_naive_cont_eta`** : même si $T$ est discontinue, si $\eta : X \to \mathbb{R}$ est continue en $x_0$ et $\forall x,\; \eta(x) < \eta(T x)$, alors $T^{[n]}(x_0) \not\to x_0$.
+
 ---
 
 ## Vérification Lean 4
@@ -82,4 +97,7 @@ Sortie d'audit des axiomes :
 ```text
 'EmergenceNodale.synthese_emergence_nodale' depends on axioms: [propext, Classical.choice, Quot.sound]
 'EmergenceNodale.ZNodal_seuil' depends on axioms: [propext, Classical.choice, Quot.sound]
+'EmergenceNodale.fermeture_robin_1d' depends on axioms: [propext, Classical.choice, Quot.sound]
+'EmergenceNodale.not_spirale_naive_cont_T' depends on axioms: [propext, Classical.choice, Quot.sound]
+'EmergenceNodale.not_spirale_naive_cont_eta' depends on axioms: [propext, Classical.choice, Quot.sound]
 ```
