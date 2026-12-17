@@ -23,6 +23,9 @@ Contenu (5 actes) :
    et fermeture auto-cohérente 1D Helmholtz–Robin (`B ↔ k`) avec normalisation
    exacte `ZMode(k)` du mode `u(x) = cos(k·x)`.
 6. Résultats négatifs : impossibilité de la « spirale naïve » continue.
+7. Amplification chirale hors équilibre (modèle de Frank, 1953) : équation
+   exacte de `ee' = ½ k₂ (L + D)·ee·(1 - ee²)`, stationnarité racémique et
+   sans annihilation (`k₂ = 0`), amplification stricte dès `L ≠ D`.
 -/
 
 namespace EmergenceNodale
@@ -678,6 +681,92 @@ theorem not_spirale_naive_cont_eta
 
 end FermetureRobin1D
 
+/-! ## Acte VII — Amplification chirale hors équilibre (modèle de Frank, 1953) -/
+
+/-- Excès énantiomérique relatif `ee(L, D) = (L - D) / (L + D)`. -/
+noncomputable def excesEnantiomerique (L D : ℝ) : ℝ :=
+  (L - D) / (L + D)
+
+/-- Loi d'évolution exacte du modèle de Frank (1953) :
+    si `L' = k₁·L - k₂·L·D` et `D' = k₁·D - k₂·L·D` avec `L + D ≠ 0`, alors
+    `ee' = ½·k₂·(L + D)·ee·(1 - ee²)` (le taux `k₁` disparaît exactement). -/
+theorem frank_ee_derivee {L D : ℝ → ℝ} {k₁ k₂ t : ℝ}
+    (hS : L t + D t ≠ 0)
+    (hL : HasDerivAt L (k₁ * L t - k₂ * L t * D t) t)
+    (hD : HasDerivAt D (k₁ * D t - k₂ * L t * D t) t) :
+    HasDerivAt (fun τ => excesEnantiomerique (L τ) (D τ))
+      ((1 / 2) * k₂ * (L t + D t) * excesEnantiomerique (L t) (D t) *
+        (1 - excesEnantiomerique (L t) (D t) ^ 2)) t := by
+  have hnum : HasDerivAt (fun τ => L τ - D τ)
+      ((k₁ * L t - k₂ * L t * D t) - (k₁ * D t - k₂ * L t * D t)) t := hL.sub hD
+  have hden : HasDerivAt (fun τ => L τ + D τ)
+      ((k₁ * L t - k₂ * L t * D t) + (k₁ * D t - k₂ * L t * D t)) t := hL.add hD
+  have hq := hnum.div hden hS
+  have heq :
+      (((k₁ * L t - k₂ * L t * D t) - (k₁ * D t - k₂ * L t * D t)) * (L t + D t) -
+        (L t - D t) * ((k₁ * L t - k₂ * L t * D t) + (k₁ * D t - k₂ * L t * D t))) /
+        (L t + D t) ^ 2 =
+      (1 / 2) * k₂ * (L t + D t) * excesEnantiomerique (L t) (D t) *
+        (1 - excesEnantiomerique (L t) (D t) ^ 2) := by
+    unfold excesEnantiomerique
+    field_simp [hS]
+    ring
+  rw [heq] at hq
+  exact hq
+
+/-- Sans annihilation mutuelle (`k₂ = 0`), l'autocatalyse seule n'amplifie pas
+    l'excès énantiomérique (`ee' = 0`). -/
+theorem frank_ee_derivee_nulle_si_k2_nul {L D : ℝ → ℝ} {k₁ t : ℝ}
+    (hS : L t + D t ≠ 0)
+    (hL : HasDerivAt L (k₁ * L t) t)
+    (hD : HasDerivAt D (k₁ * D t) t) :
+    HasDerivAt (fun τ => excesEnantiomerique (L τ) (D τ)) 0 t := by
+  have h := frank_ee_derivee (k₁ := k₁) (k₂ := 0) hS
+    (by simpa using hL) (by simpa using hD)
+  simpa using h
+
+/-- À symétrie racémique exacte (`L = D`), `ee = 0` et `ee' = 0` :
+    l'état symétrique reste stationnaire sans perturbation. -/
+theorem frank_racemique_stationnaire {L D : ℝ → ℝ} {k₁ k₂ t : ℝ}
+    (heq : L t = D t) (hS : L t + D t ≠ 0)
+    (hL : HasDerivAt L (k₁ * L t - k₂ * L t * D t) t)
+    (hD : HasDerivAt D (k₁ * D t - k₂ * L t * D t) t) :
+    excesEnantiomerique (L t) (D t) = 0 ∧
+    HasDerivAt (fun τ => excesEnantiomerique (L τ) (D τ)) 0 t := by
+  have hee : excesEnantiomerique (L t) (D t) = 0 := by
+    simp [excesEnantiomerique, heq]
+  refine ⟨hee, ?_⟩
+  have h := frank_ee_derivee hS hL hD
+  simpa [hee] using h
+
+/-- Amplification chirale stricte : pour `k₂ > 0` et `L, D > 0`, tout excès `D < L`
+    donne `ee' > 0` (pousse vers `+1`) et tout excès `L < D` donne `ee' < 0`
+    (pousse vers `-1`). -/
+theorem frank_amplification_chirale {k₂ L D : ℝ}
+    (hk : 0 < k₂) (hL : 0 < L) (hD : 0 < D) :
+    (D < L → 0 < (1 / 2) * k₂ * (L + D) * excesEnantiomerique L D *
+      (1 - excesEnantiomerique L D ^ 2)) ∧
+    (L < D → (1 / 2) * k₂ * (L + D) * excesEnantiomerique L D *
+      (1 - excesEnantiomerique L D ^ 2) < 0) := by
+  have hS : L + D ≠ 0 := by linarith
+  have hfact : (1 / 2) * k₂ * (L + D) * excesEnantiomerique L D *
+      (1 - excesEnantiomerique L D ^ 2) =
+      2 * k₂ * L * D * (L - D) / (L + D) ^ 2 := by
+    unfold excesEnantiomerique
+    field_simp [hS]
+    ring
+  rw [hfact]
+  have hden : 0 < (L + D) ^ 2 := by positivity
+  constructor
+  · intro hgt
+    have hdiff : 0 < L - D := by linarith
+    have hnum : 0 < 2 * k₂ * L * D * (L - D) := by positivity
+    exact div_pos hnum hden
+  · intro hlt
+    have h1 : 0 < 2 * k₂ * L * D := by positivity
+    have hnum : 2 * k₂ * L * D * (L - D) < 0 := by nlinarith
+    exact div_neg_of_neg_of_pos hnum hden
+
 /-! ## Synthèse — Chaîne complète cohérente -/
 
 /-- Théorème d'assemblage : pour des paramètres physiques admissibles, la paire
@@ -712,3 +801,7 @@ end EmergenceNodale
 #print axioms EmergenceNodale.fermeture_robin_1d
 #print axioms EmergenceNodale.not_spirale_naive_cont_T
 #print axioms EmergenceNodale.not_spirale_naive_cont_eta
+#print axioms EmergenceNodale.frank_ee_derivee
+#print axioms EmergenceNodale.frank_ee_derivee_nulle_si_k2_nul
+#print axioms EmergenceNodale.frank_racemique_stationnaire
+#print axioms EmergenceNodale.frank_amplification_chirale

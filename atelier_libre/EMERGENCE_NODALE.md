@@ -1,7 +1,7 @@
 # Émergence Nodale — Modèle formel exploratoire (Lean 4)
 
 **Auteurs :** Christian Duguay & Alix · Atelier libre, décembre 2026  
-**Fichier Lean vérifié :** [`EmergenceNodale.lean`](./EmergenceNodale.lean) (`28` théorèmes publics + `7` lemmes privés, `714` lignes, `0 sorry`, `0` axiome personnalisé)  
+**Fichier Lean vérifié :** [`EmergenceNodale.lean`](./EmergenceNodale.lean) (`32` théorèmes publics + `7` lemmes privés, `807` lignes, `0 sorry`, `0` axiome personnalisé)  
 
 > **Statut épistémique :** Ce document et sa formalisation Lean 4 constituent un **modèle mathématique exploratoire (modèle-jouet)** vérifiant la cohérence interne d'une chaîne d'équations. Ils ne constituent **pas** une théorie physique prouvée de la gravité quantique ni de l'origine de l'univers.
 
@@ -82,6 +82,15 @@ $$Z_{\text{mode}}(L, a, \varepsilon, k) = \int_{-L}^{L} (\cos^2(k x) + \varepsil
 - **`not_spirale_naive_cont_T`** : si $T$ est continue en $x_0$ (espace séparé) et $T(x_0) \neq x_0$, alors $T^{[n]}(x_0) \not\to x_0$.
 - **`not_spirale_naive_cont_eta`** : même si $T$ est discontinue, si $\eta : X \to \mathbb{R}$ est continue en $x_0$ et $\forall x,\; \eta(x) < \eta(T x)$, alors $T^{[n]}(x_0) \not\to x_0$.
 
+### 7. Amplification chirale hors équilibre (modèle de Frank, 1953)
+Pour deux énantiomères $L' = k_1 L - k_2 L D$ et $D' = k_1 D - k_2 L D$ ($L + D \neq 0$), avec $\mathrm{ee}(L, D) = \frac{L - D}{L + D}$ :
+- **`frank_ee_derivee`** :
+  $$\mathrm{ee}' = \tfrac{1}{2}\,k_2\,(L + D)\,\mathrm{ee}\,(1 - \mathrm{ee}^2)$$
+  *(le taux d'autocatalyse $k_1$ s'élimine exactement).*
+- **`frank_ee_derivee_nulle_si_k2_nul`** : si $k_2 = 0$, alors $\mathrm{ee}' = 0$ (aucune amplification sans annihilation mutuelle).
+- **`frank_racemique_stationnaire`** : si $L = D$, alors $\mathrm{ee} = 0$ et $\mathrm{ee}' = 0$ (équilibre symétrique stationnaire sans perturbation).
+- **`frank_amplification_chirale`** : pour $k_2, L, D > 0$, $D < L \implies \mathrm{ee}' > 0$ (vers $+1$) et $L < D \implies \mathrm{ee}' < 0$ (vers $-1$).
+
 ---
 
 ## Vérification Lean 4
@@ -100,4 +109,8 @@ Sortie d'audit des axiomes :
 'EmergenceNodale.fermeture_robin_1d' depends on axioms: [propext, Classical.choice, Quot.sound]
 'EmergenceNodale.not_spirale_naive_cont_T' depends on axioms: [propext, Classical.choice, Quot.sound]
 'EmergenceNodale.not_spirale_naive_cont_eta' depends on axioms: [propext, Classical.choice, Quot.sound]
+'EmergenceNodale.frank_ee_derivee' depends on axioms: [propext, Classical.choice, Quot.sound]
+'EmergenceNodale.frank_ee_derivee_nulle_si_k2_nul' depends on axioms: [propext, Classical.choice, Quot.sound]
+'EmergenceNodale.frank_racemique_stationnaire' depends on axioms: [propext, Classical.choice, Quot.sound]
+'EmergenceNodale.frank_amplification_chirale' depends on axioms: [propext, Classical.choice, Quot.sound]
 ```
